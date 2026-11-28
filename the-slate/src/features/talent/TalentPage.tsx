@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { K, useConfig, useMandates, useSettings } from '../../data/hooks';
@@ -10,12 +10,13 @@ import { CandidateForm } from './CandidateForm';
 
 const PAGE = 24;
 export default function TalentPage() {
-  const nav = useNavigate(); const [sp, setSp] = useSearchParams(); const cfg = useConfig(); const mandates = useMandates(); const { settings } = useSettings();
+  const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams(); const cfg = useConfig(); const mandates = useMandates(); const { settings } = useSettings();
   const [text, setText] = useState(sp.get('q') ?? ''); const dq = useDebounced(text, 250);
   const [limit, setLimit] = useState(PAGE); const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
   const f = { q: dq, mandate: sp.get('mandate') ?? '', status: sp.get('status') ?? '', stage: sp.get('stage') ?? '', source: sp.get('source') ?? '', location: sp.get('location') ?? '' };
   const setF = (patch: Partial<typeof f>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace: true }); setLimit(PAGE); };
-  useEffect(() => { setF({ q: dq }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dq]);
+  // Mirror the search text into the URL, but never once the browser has already moved to another page (a lazy page can take a moment to appear).
+  useEffect(() => { if (window.location.pathname === loc.pathname) setF({ q: dq }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dq]);
   const q = useQuery({ queryKey: [...K.candidates, f, limit], queryFn: () => api.searchCandidates({ ...f, limit }), placeholderData: keepPreviousData });
   const stageLabel = (k: string) => cfg.allStages.find((s) => s.key === k)?.label ?? k;
   const locations = distinct((q.data?.rows ?? []).map((c) => c.current_location));

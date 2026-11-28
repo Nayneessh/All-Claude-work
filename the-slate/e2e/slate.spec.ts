@@ -48,6 +48,19 @@ test('mandate: create with every field, consultant, JD; appears as a card with c
   expect(data!.consultants).toEqual([`${T} Search Partners`]); expect(data!.jd_file_name).toBe('jd-v1.pdf'); expect(data!.last_activity_at).toBeTruthy();
 });
 
+test('mandate: opening a card right after typing in search still opens it, even when the next page loads slowly', async ({ page }) => {
+  // Regression: the debounced search→URL sync used to fire while the (slow) detail page was loading and dragged the user back to the list.
+  await page.route(/MandateDetail-[^/]*\.js/, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
+  await openMenu(page, 'Mandates');
+  await page.getByPlaceholder(/Search title/).fill(T);
+  await page.getByRole('button', { name: new RegExp(`${T} Chief Financial Officer`) }).click();
+  await expect(page).toHaveURL(/\/mandates\/[0-9a-f-]{36}/);
+  await page.waitForTimeout(1800); // longer than the delay + debounce: the URL must not be pulled back to the list
+  await expect(page).toHaveURL(/\/mandates\/[0-9a-f-]{36}/);
+  await expect(page.getByText('30-day clock').first()).toBeVisible();
+  await page.unroute(/MandateDetail-[^/]*\.js/);
+});
+
 test('mandate: JD can be viewed, replaced (history kept) and cards show the colour band', async ({ page }) => {
   await openMenu(page, 'Mandates');
   await page.getByPlaceholder(/Search title/).fill(T);
@@ -232,6 +245,8 @@ test('The Slate: detailed task with custom recurrence, reminder, follow-up, diff
   await page.getByRole('button', { name: /30 min later/ }).click(); await page.getByRole('button', { name: /Extra Focus/ }).click(); await page.getByRole('button', { name: '1 h', exact: true }).click();
   await page.getByRole('button', { name: 'Add task' }).click();
   const db = await dbClient();
+  // the save is asynchronous: wait for it to land instead of assuming it already has
+  await expect.poll(async () => (await db.from('slate_tasks').select('id').eq('title', `${T} Pipeline review`)).data?.length, { timeout: 15000 }).toBe(1);
   const { data } = await db.from('slate_tasks').select('*').eq('title', `${T} Pipeline review`).single();
   expect(data).toMatchObject({ repeat: 'custom', rec_days: [1, 4], due_time: '10:00:00', reminder_time: '09:50:00', followup_minutes: 30, difficulty: 'extra_focus', est_minutes: 60 });
 });

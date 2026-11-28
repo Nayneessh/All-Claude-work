@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorBox, Icon, Loading, Empty, Select, TextInput, Seg } from '../../ui/kit';
 import { Kpi } from '../../ui/charts';
 import { useDebounced } from '../../ui/kit';
@@ -14,15 +14,16 @@ const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All ope
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }];
 
 export default function MandatesPage() {
-  const nav = useNavigate(); const [sp, setSp] = useSearchParams();
+  const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams();
   const { settings } = useSettings(); const today = useToday(); const q = useMandates();
   const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
   const f: MandateFilters = { ...DEFAULT_FILTERS, q: sp.get('q') ?? '', view: (sp.get('view') as MandateView) ?? 'open', urgency: sp.get('urgency') ?? '', company: sp.get('company') ?? '', location: sp.get('location') ?? '',
     level: sp.get('level') ?? '', consultant: sp.get('consultant') ?? '', status: sp.get('status') ?? '', sort: (sp.get('sort') as MandateSort) ?? 'priority' };
   const set = (patch: Partial<MandateFilters>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v && v !== (DEFAULT_FILTERS as never as Record<string, string>)[k]) n.set(k, String(v)); else n.delete(k); } setSp(n, { replace: true }); };
   const [text, setText] = useState(f.q); const dq = useDebounced(text, 200);
-  // Push the debounced search text into the URL from an effect (never during render, which can race with a click's navigation).
-  useEffect(() => { if (dq !== (sp.get('q') ?? '')) set({ q: dq }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dq]);
+  // Mirror the debounced search text into the URL from an effect. Skip it once the browser has already moved to another page:
+  // a card click navigates at once, but the next page (a lazy chunk) can take a while to appear, and this timer must not drag the user back.
+  useEffect(() => { if (window.location.pathname === loc.pathname && dq !== (sp.get('q') ?? '')) set({ q: dq }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dq]);
 
   const rows = useMemo(() => withClocks(q.data ?? [], { today, tz: settings.timezone, inactivityDays: settings.inactivityDays, nearCloseDays: settings.nearCloseDays }), [q.data, today, settings]);
   const k = useMemo(() => mandateKpis(rows), [rows]);
