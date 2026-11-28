@@ -1,0 +1,53 @@
+# THE SLATE
+
+Executive recruitment management and personal productivity command centre. One person, one place: mandates, candidates, daily tasks, calendar, SOP.
+
+**Stack:** Vite + React + TypeScript (static front-end) · Supabase (Auth, Postgres with Row Level Security, Storage, Edge Functions, cron) · Vercel (hosting; any static host works).
+
+| Menu | What it does |
+|---|---|
+| **Dashboard** | Mandates and Candidates tabs, switching in place: critical attention, funnel, aging, rejection/drop analytics, activity timeline, joining tracker. All figures come from the database. |
+| **Mandates** | 15-field form, external consultants, JD upload (PDF/Word, versioned), "describe it in a sentence" entry, 30-day clock, inactivity alerts, colour bands, filters. |
+| **Talent Pool** | Instant search (name, company, designation, mandate, location), candidate form, "describe it in a sentence" entry, lifecycle with separate rejection vs drop reasons, append-only history. |
+| **The Slate** | Quick-add and detailed tasks, recurrence, reminders + follow-up, sub-tasks, list and calendar (drag to move, resize to log real duration), productivity dashboard. |
+| **SOP** | Autosaving editor. |
+| **Settings** | Preferences, configurable lists (sources, rejection/drop reasons, levels…), agencies, push notifications, backups, audit log, full export. |
+
+## Quick start
+```bash
+cd the-slate
+npm ci
+cp .env.example .env.local        # fill in VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY
+npm run dev                        # http://localhost:5173
+```
+
+## Commands
+| Command | Purpose |
+|---|---|
+| `npm run build` | type-check + production build into `dist/` (always run before pushing) |
+| `npm test` | unit + database tests (real Postgres via PGlite, no network needed) |
+| `npm run test:e2e` | Playwright against `vite preview` (needs the E2E credentials in `docs/ENVIRONMENT.md`); set `E2E_BASE_URL` to test a deployed URL |
+| `npm run health` | the same read-only health check the 8 AM IST job runs |
+
+## Where to read next
+| Document | Contents |
+|---|---|
+| `docs/HANDOVER.md` | **Start here.** What is live, what you must do, assumptions made, known limits |
+| `docs/ARCHITECTURE.md` | how it is built and why |
+| `docs/ENVIRONMENT.md` | every environment variable, secret and where it lives |
+| `docs/BACKUP_AND_RECOVERY.md` | backup layers and restore procedures |
+| `docs/MIGRATION_GUIDE.md` | moving to your own server and domain |
+| `docs/MONITORING.md` | the daily 8 AM IST health check |
+| `docs/SECURITY.md` | security model and known gaps |
+| `docs/TEST_RESULTS.md` | what was tested and the recorded results |
+| `docs/AUDIT.md` | the state of the original Hiring Copilot app before this work |
+
+## Repository layout
+```
+src/            front-end (features/, domain/ = pure logic, data/ = all Supabase access, ui/, lib/)
+supabase/       migrations/ (plain SQL), hosted/ (Supabase-only SQL), functions/ (edge), tests/ (DB tests)
+e2e/            Playwright tests
+scripts/        health check, restore tool, smoke tests, build helpers
+docs/           documentation
+```
+Other repository folders (Android app, its workflows) belong to a different project and are not touched by THE SLATE.

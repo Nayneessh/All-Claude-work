@@ -1,0 +1,43 @@
+# Handover — what you need to know and do
+
+## 1. What exists
+| Piece | Where | Status |
+|---|---|---|
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb`, commit `60357e7`; verified in `docs/TEST_RESULTS.md` |
+| Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied; 4 edge functions deployed |
+| Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
+| Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
+
+Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-migration snapshot is kept in schema `backup_pre_slate_20261128`.
+
+## 2. Things only you can do (in priority order)
+1. **Merge the branch to `main`** (open a PR when ready). GitHub runs scheduled workflows only from the default branch, so the 8 AM IST health check and CI do not run until then.
+2. **Add GitHub variables/secrets** for the health check: variables `APP_URL`, `SUPABASE_URL`, `SUPABASE_PROJECT_REF`; secrets `SUPABASE_ANON_KEY` (publishable key) and, optionally, `VERCEL_TOKEN`, `SUPABASE_ACCESS_TOKEN`, `ALERT_WEBHOOK_URL`. Full list: `docs/ENVIRONMENT.md`.
+3. **Set the `ANTHROPIC_API_KEY` secret** on the Supabase edge function `slate-parse` (Dashboard → Edge Functions → Secrets). Until then "describe it in a sentence" uses the built-in rule-based reader (it works; the AI reader understands looser phrasing).
+4. **Supabase Auth settings** (dashboard-only): enable *leaked password protection*; set *Site URL* and *Redirect URLs* to the production address (and your future domain).
+5. **Backups:** the Free plan has **no platform backups**. The app makes its own verified nightly backup, but it lives in the same Supabase project. Either upgrade to Pro, or do a monthly *Settings → Data & security → Download everything*, or enable the optional off-platform workflow (`docs/BACKUP_AND_RECOVERY.md`).
+6. **Push reminders:** on each device open Settings → Notifications → *Enable on this device*. On iPhone the app must first be added to the Home Screen.
+7. **Decide the repository home** (inside the Android repo as today, or its own repo via `git subtree split`; `docs/MIGRATION_GUIDE.md`) and connect Vercel's Git integration (root directory `the-slate`) so pushes to `main` deploy automatically.
+
+## 3. Decisions I made where the brief was ambiguous (change them if you disagree)
+| Topic | Decision |
+|---|---|
+| "Open 30+ days with no meaningful activity" (Dark Grey) | open ≥ 30 days **and** idle ≥ the inactivity threshold (default 5 days) |
+| Colour precedence when several apply | Dark Grey › Maroon (Critical) › Golden (Joined) › Green shade (Offered) › Green (Selected) › Purple (with consultant); the others appear as stripes |
+| Mandate state precedence | Closed › On hold › Overdue › Inactive › Active |
+| "Confidential" and "Open for advertisement" | one tick-box, `confidential` |
+| Alert severity | follows urgency; one level higher when idle ≥ 2× the threshold |
+| Users | single owner: only e-mails in `allowed_emails` can sign up |
+| Reminders | web push + in-app bell; **no** e-mail or SMS (needs a provider key) |
+| Logo | text placeholder "YOUR LOGO HERE", top right, as instructed — nothing invented |
+
+## 4. Known limits (stated, not hidden)
+- Backups of the database share a project with the data (see 2.5). JD/CV **files** are not inside the JSON backup.
+- Web push reaches a device only if the browser allows it and (iOS) the app is installed to the Home Screen; the in-app bell and the on-open check cover the rest.
+- The daily health check cannot see Vercel *runtime* errors (not in Vercel's public API) — check the Vercel dashboard occasionally.
+- A Free Supabase project pauses after ~7 days without traffic; the daily jobs keep it awake.
+- The AI reader is unavailable until the key in 2.3 is set.
+- One throw-away E2E test account (`slate-e2e-temp@…`) exists in Supabase Auth with no data; delete it in Dashboard → Authentication → Users when you no longer need to re-run the E2E suite.
+
+## 5. Rollback
+Vercel keeps the previous production deployment (the original Hiring Copilot app, `dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL`): Vercel → Deployments → ⋯ → *Promote to Production*. Database changes are additive; the original columns were never dropped, and the pre-migration snapshot allows a data-level restore.
