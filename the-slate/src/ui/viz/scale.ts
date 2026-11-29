@@ -102,5 +102,8 @@ export function luminance(c: string): number {
   const f = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
   const [r, g, b] = hex(c); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
 }
-/** White or near-black, whichever reads better inside a fill. */
-export const inkOn = (fill: string): string => (luminance(fill) > 0.28 ? '#0b1220' : '#ffffff');
+/** White or near-black, whichever has the higher contrast on this fill (not a fixed brightness cut-off, which fails on mid tones). */
+export const inkOn = (fill: string): string => {
+  const L = luminance(fill); const dark = '#0b1220';
+  return (L + 0.05) / (luminance(dark) + 0.05) >= 1.05 / (L + 0.05) ? dark : '#ffffff';
+};

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaPath, clamp, donutArcs, fmtCompact, inkOn, linePath, mix, nearestIndex, niceTicks, pct, squarify } from './scale';
+import { areaPath, clamp, donutArcs, fmtCompact, inkOn, luminance, linePath, mix, nearestIndex, niceTicks, pct, squarify } from './scale';
 
 describe('niceTicks', () => {
   it('rounds the top up to a clean number and starts at 0', () => {
@@ -54,5 +54,9 @@ describe('squarify', () => {
 describe('paths and colour', () => {
   it('line and area paths', () => { expect(linePath([[0, 1], [2, 3]])).toBe('M0 1L2 3'); expect(areaPath([[0, 1], [2, 3]], 10)).toBe('M0 1L2 3L2 10L0 10Z'); expect(areaPath([], 10)).toBe(''); });
   it('mix blends endpoints', () => { expect(mix('#000000', '#ffffff', 0)).toBe('#000000'); expect(mix('#000000', '#ffffff', 1)).toBe('#ffffff'); expect(mix('#000000', '#ffffff', 0.5)).toBe('#808080'); });
+  it('picks whichever ink has more contrast, also on mid tones', () => {
+    const ratio = (a: string, b: string) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    for (const fill of ['#8F8147', '#A48F43', '#6D6B4F', '#D4AF37', '#1B3563', '#4F8FEA', '#7A8DB3']) expect(ratio(fill, inkOn(fill)), fill).toBeGreaterThanOrEqual(4.5);
+  });
   it('picks readable ink', () => { expect(inkOn('#ffffff')).toBe('#0b1220'); expect(inkOn('#0F1E3A')).toBe('#ffffff'); expect(inkOn('#D4AF37')).toBe('#0b1220'); });
 });

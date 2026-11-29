@@ -76,3 +76,9 @@ Views `v_mandate_overview` and `v_candidate_pipeline` (security-invoker) feed ev
 ## 8. Portability
 
 No code depends on Vercel. Config is by environment variables (`docs/ENVIRONMENT.md`); files go through `FileStore` (`src/lib/storage.ts`); the backend is Supabase, which is open source and self-hostable. See `docs/MIGRATION_GUIDE.md`.
+
+## Theme: the coral page
+- **One token sets the page colour:** `--page` (`#FF6B4A`) in `src/styles/app.css`. It is used by `html`/`body` and by `public/manifest.webmanifest` (`background_color`, the installed-app splash). Change those two and the whole app follows.
+- **What stays dark:** cards, tiles, charts, inputs, dialogs, the top bar and the menu keep the night-blue surface palette. The charts' colours were validated against that dark surface, so they are unaffected by the page colour.
+- **Text on the page** (headings, labels, tabs, empty states) uses night-blue ink `--ink` (6.3 : 1 on coral). Inside `.main` and `.login` the shared text tokens (`--text`, `--text-2`, `--text-3`, `--gold-2`, `--focus`) mean "ink on coral"; every dark surface class listed in the *Canvas theme* block at the end of `app.css` restores the light tokens for its own contents. **A new panel with a dark background must be added to that list**, otherwise its text inherits the ink.
+- **Guard rail:** `scripts/audit/contrast.mjs` measures the real contrast of every visible piece of text against the colour actually behind it (composited alpha, gradients). `node scripts/audit/contrast.mjs <url>` (needs the E2E credentials) lists problems; the E2E test *readability* runs it over every page, the menu and the dialogs and fails below 4.5 : 1 (3 : 1 for large text; disabled controls are exempt).

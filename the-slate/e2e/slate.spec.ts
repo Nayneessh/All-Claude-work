@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { dbClient, MINI_PDF, openMenu } from './helpers';
+import { contrastViolations, summarize } from '../scripts/audit/contrast.mjs';
 
 test.describe.configure({ mode: 'serial' });
 const today = new Date().toISOString().slice(0, 10);
@@ -393,4 +394,16 @@ test('no horizontal overflow and the menu works on a narrow screen', async ({ pa
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(over, `horizontal overflow on ${path}`).toBeLessThanOrEqual(1);
   }
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });
+});
+
+test('readability: no text is below WCAG AA contrast on the coral page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
+  const bad: string[] = [];
+  const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
+  await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
+  await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source mix')).toBeVisible(); await check('dashboard candidates');
+  await page.goto('/?sample=1'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible(); await check('dashboard sample'); await page.goto('/?sample=1&tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); await check('candidates sample');
+  for (const [label, name] of [['mandates', 'Mandates'], ['talent', 'Talent Pool'], ['slate', 'The Slate'], ['sop', 'SOP'], ['settings', 'Settings']] as const) { await openMenu(page, name); await page.waitForTimeout(700); await check(label); }
+  await openMenu(page, 'Mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await check('new mandate dialog'); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Open menu' }).click(); await page.waitForTimeout(300); await check('menu');
+  expect(bad, bad.join('\n')).toEqual([]);
 });

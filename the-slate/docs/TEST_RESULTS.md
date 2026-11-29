@@ -6,7 +6,7 @@ Recorded from real runs, not estimates. Every command is in `package.json`; each
 | Layer | Result |
 |---|---|
 | Unit + database tests | **219 / 219 passed** (15 files) — 159 before the dashboard work, 60 added |
-| End-to-end, local build | **22 / 22 passed** |
+| End-to-end, local build | **23 / 23 passed** (incl. the readability audit) |
 | End-to-end, deployed preview (Vercel) | **22 / 22 passed** |
 | End-to-end, **production URL** (after release) | smoke: shell, sample-preview dashboard, phone layout — **5 / 5 passed** (full 22/22 ran on the identical preview build) |
 | Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
@@ -35,6 +35,7 @@ Run against a real Postgres engine (PGlite) with the actual migration files, wit
 - `src/domain/dash.test.ts` (39): period windows and buckets, previous-period comparison (no percentage when there is nothing to compare), cross-filtering of mandates **and** their candidates/events, event streams, time to fill, location/source/level statistics with spelling merged, the "ever reached" funnel, the biggest-leak rule, every finding rule with its minimum sample size, and consistency of the sample dataset (no future dates, counters equal rows, funnel never grows).
 - `src/domain/slateStats.test.ts` (5): productivity trend, previous-period comparison, difficulty mix, moved occurrences.
 - E2E (5 new): real-data charts and counts equal the database; table view; click-to-focus chips; hover tooltip, legend toggle, ← → / Esc keyboard scrubbing, period selector; sample preview labelled and **never changes the database counts**; Mandates strip filters the list; Slate trends; phone layout has no horizontal scroll (this caught and fixed a real first-paint overflow).
+- **Readability audit** (`e2e/slate.spec.ts` → *readability*, `scripts/audit/contrast.mjs`): every visible text vs its real backdrop, on every page, the menu and a dialog, with real records present — minimum 4.5 : 1 (3 : 1 large text). It found and fixed: labels on treemap tiles, a ghost button on the coral page, and the notification badge (3.4 : 1).
 - Visual review: both tabs, the Mandates strip, the Slate block and the phone layout were rendered and inspected; defects found that way (page overflow, overlapping axis labels, fractional ticks on counts, truncated labels, empty sample funnel) were fixed before release.
 
 ## 2. End-to-end (Playwright, Chromium; desktop + phone-sized profile)
