@@ -396,7 +396,7 @@ test('no horizontal overflow and the menu works on a narrow screen', async ({ pa
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });
 });
 
-test('readability: no text is below WCAG AA contrast on the ivory page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
+test('readability: no text is below WCAG AA contrast on the blue-green page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
   const bad: string[] = [];
   const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
