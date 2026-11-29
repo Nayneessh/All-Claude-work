@@ -3,7 +3,7 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_AM8vdQ7KmnfnMdptdd42Ngyistay`, commit `2704e03` (ivory page, green text); verified in `docs/TEST_RESULTS.md` |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1`, commit `20aa51c` (blue-green page, golden text); verified in `docs/TEST_RESULTS.md` |
 | Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied; 4 edge functions deployed |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |

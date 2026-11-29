@@ -55,7 +55,8 @@ All data written by the tests is in one throw-away account and is removed after 
 | | ID | Result |
 |---|---|---|
 | Preview of this release | `dpl_7KFMyCpAPTa6AG4jK2Hup2uBe6Wi` | 22/22 E2E |
-| **Production (ivory page release)** | `dpl_AM8vdQ7KmnfnMdptdd42Ngyistay` (commit `2704e03`) | built from the commit that passed 23/23 on preview; health ✅, smoke 5/5, contrast audit 0 findings on production |
+| **Production (blue-green page release)** | `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1` (commit `20aa51c`) | built from the commit that passed 23/23 on preview; health ✅, smoke 5/5, isolation 47/47, contrast audit 0 findings on production |
+| Previous production (ivory page) | `dpl_AM8vdQ7KmnfnMdptdd42Ngyistay` (commit `2704e03`) | kept for rollback |
 | Previous production (coral page, one release) | `dpl_EEDfYYUdo1NnxdQm3kzWYnYW2n5b` (commit `700a911`) | kept for rollback |
 | Previous production (dashboards release) | `dpl_2gXuMkCpSn1MR2N9vtDX9AvTsA9D` (commit `9c72b1f`) | built from the commit that passed 22/22 on preview; routes 200, headers present, health check ✅, isolation 47/47, smoke 5/5 |
 | Previous production | `dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb` (commit `60357e7`) | kept for rollback |
