@@ -5,8 +5,8 @@ import { activityGrid, candidateInsights, candidateLocationStats, candidateStatu
   type DashFilter, type Insight, type RangeKey } from '../../domain/dash';
 import { fmtDateShort } from '../../lib/time';
 import { Icon, Section } from '../../ui/kit';
-import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, Trend } from '../../ui/viz';
-import { ENTITY, GroupTitle, metric, toggleDim } from './common';
+import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, TipBody, TipRow, tipProps, Trend } from '../../ui/viz';
+import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
 import { JoinersTable } from './Joiners';
 import type { DashCtx } from './useDash';
 
@@ -26,7 +26,9 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
   const srcAll = useMemo(() => sourceStats(full.pipeline), [full.pipeline]);
   const joiners = useMemo(() => upcomingJoiners(full.pipeline, today, 30, ctx.joiningAlertDays), [full.pipeline, today, ctx.joiningAlertDays]);
   const joiners7 = joiners.filter((j) => j.daysUntil >= 0 && j.daysUntil <= 7).length; const atRisk = full.pipeline.filter((p) => p.joining_status === 'at_risk' && p.status !== 'joined').length;
-  const insights = useMemo(() => candidateInsights({ s: full, days: ev, today, windowDays: days, inactivityDays, locations: [], funnel: funnelRows, sources: srcAll, joiners7, atRisk, tz }), [full, ev, today, days, inactivityDays, funnelRows, srcAll, joiners7, atRisk, tz]);
+  const joinerList = joiners.filter((j) => j.daysUntil >= 0 && j.daysUntil <= 7).slice(0, 5).map((j) => ({ label: `${j.row.name} — ${j.row.mandate_title}`, value: j.daysUntil === 0 ? 'today' : `in ${j.daysUntil} d` }));
+  const atRiskList = full.pipeline.filter((p) => p.joining_status === 'at_risk' && p.status !== 'joined').slice(0, 5).map((p) => ({ label: `${p.name} — ${p.mandate_title}`, value: p.joining_date ? fmtDateShort(p.joining_date) : 'no date' }));
+  const insights = useMemo(() => candidateInsights({ s: full, days: ev, today, windowDays: days, inactivityDays, locations: [], funnel: funnelRows, sources: srcAll, joiners7, atRisk, joinerList, atRiskList, tz }), [full, ev, today, days, inactivityDays, funnelRows, srcAll, joiners7, atRisk, tz]); // eslint-disable-line react-hooks/exhaustive-deps
   const onInsight = (i: Insight) => { if (i.filter) setFilter((f) => ({ ...f, ...i.filter })); else if (i.href) drill(i.href); };
   const people = new Set(full.pipeline.map((p) => p.candidate_id)).size; const live = full.pipeline.filter((p) => p.status === 'active').length; const hold = full.pipeline.filter((p) => p.status === 'on_hold').length;
   const added = metric(ev.candidates, today, days); const sel = metric(ev.selected, today, days); const off = metric(ev.offered, today, days); const join = metric(ev.joined, today, days); const rej = metric(ev.rejected, today, days); const drp = metric(ev.dropped, today, days);
@@ -37,6 +39,12 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
   const statusMix = candidateStatusMix(view('status').pipeline);
   const terminal = new Set(ctx.cfg.allStages.filter((s) => s.meta?.kind === 'rejected' || s.meta?.kind === 'dropped').map((s) => s.key)); // those two live in the status donut
   const stageRows = candidateStats(full.pipeline, ctx.cfg.allStages).byStage.filter((s) => s.n > 0 && !terminal.has(s.key) && s.key !== 'rejected' && s.key !== 'dropped');
+
+  // ---- what each number is made of (shown on hover)
+  const byStatus = candidateStatusMix(full.pipeline);
+  const topReasons = (r: { reason: string; count: number }[]) => r.slice(0, 5).map((x) => <TipRow key={x.reason} value={x.count} label={x.reason} />);
+  const tipPeople = (<TipBody title="Candidates" def="People attached to at least one mandate. The same person on two mandates counts once here, twice in the pipeline."><TipRow value={people} label="people" /><TipRow value={full.pipeline.length} label="pipeline entries (person × mandate)" />{byStatus.filter((x) => x.value > 0).map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} />)}</TipBody>);
+  const tipLive = (<TipBody title="In process now" def="Candidates who are still moving through a mandate's stages (not selected, offered, joined, rejected, dropped or on hold)."><TipRow value={live} label="in process" />{hold > 0 && <TipRow value={hold} label="on hold" />}{stageRows.filter((x) => x.n > 0).slice(0, 6).map((x) => <TipRow key={x.key} value={x.n} label={x.label} />)}</TipBody>);
   // Colour follows the source: ranked once over everyone, so filtering never repaints the survivors.
   const rank = useMemo(() => new Map(sourceStats(data.pipeline).map((s, i) => [s.source.toLowerCase(), i])), [data.pipeline]);
   const srcView = sourceStats(view('source').pipeline); const colorOf = (name: string) => { const i = rank.get(name.toLowerCase()); return i !== undefined && i < 6 ? VIZ[i] : 'var(--viz-other)'; };
@@ -64,14 +72,14 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
     <div className="stack" style={{ gap: 16 }}>
       <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
       <div className="stat-tiles" aria-label="Headline numbers">
-        <StatTile label="Candidates" value={people} tone="gold" sub={`${full.pipeline.length} pipeline entr${full.pipeline.length === 1 ? 'y' : 'ies'}`} />
-        <StatTile label="Added" value={added.cmp.cur} tone="blue" delta={<Delta c={added.cmp} vs={vs} />} spark={added.spark} split={added.split} sub={`vs ${added.cmp.prev} in the previous ${vs}`} />
-        <StatTile label="In process now" value={live} tone="blue" sub={hold ? `${hold} on hold` : 'right now'} />
-        <StatTile label="Selections" value={sel.cmp.cur} tone="green" delta={<Delta c={sel.cmp} vs={vs} />} spark={sel.spark} split={sel.split} sub={`vs ${sel.cmp.prev} in the previous ${vs}`} />
-        <StatTile label="Offers" value={off.cmp.cur} tone="gold" delta={<Delta c={off.cmp} vs={vs} />} spark={off.spark} split={off.split} sub={`vs ${off.cmp.prev} in the previous ${vs}`} />
-        <StatTile label="Joinings" value={join.cmp.cur} tone="green" delta={<Delta c={join.cmp} vs={vs} />} spark={join.spark} split={join.split} sub={`vs ${join.cmp.prev} in the previous ${vs}`} />
-        <StatTile label="Rejections" value={rej.cmp.cur} tone="red" delta={<Delta c={rej.cmp} upIsGood={false} vs={vs} />} spark={rej.spark} split={rej.split} sub={`vs ${rej.cmp.prev} in the previous ${vs}`} />
-        <StatTile label="Drop-outs" value={drp.cmp.cur} tone="amber" delta={<Delta c={drp.cmp} upIsGood={false} vs={vs} />} spark={drp.spark} split={drp.split} sub={`vs ${drp.cmp.prev} in the previous ${vs}`} />
+        <StatTile label="Candidates" value={people} tone="gold" sub={`${full.pipeline.length} pipeline entr${full.pipeline.length === 1 ? 'y' : 'ies'}`} tip={tipPeople} />
+        <StatTile label="Added" value={added.cmp.cur} tone="blue" delta={<Delta c={added.cmp} vs={vs} />} spark={added.spark} split={added.split} sub={`vs ${added.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Candidates added" def="Candidates attached to a mandate in the period." cmp={added.cmp} today={today} days={days} />} sparkLabels={added.labels} />
+        <StatTile label="In process now" value={live} tone="blue" sub={hold ? `${hold} on hold` : 'right now'} tip={tipLive} />
+        <StatTile label="Selections" value={sel.cmp.cur} tone="green" delta={<Delta c={sel.cmp} vs={vs} />} spark={sel.spark} split={sel.split} sub={`vs ${sel.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Selections" def="Candidates moved to Selected in the period." cmp={sel.cmp} today={today} days={days} />} sparkLabels={sel.labels} />
+        <StatTile label="Offers" value={off.cmp.cur} tone="gold" delta={<Delta c={off.cmp} vs={vs} />} spark={off.spark} split={off.split} sub={`vs ${off.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Offers" def="Candidates moved to Offered in the period." cmp={off.cmp} today={today} days={days} />} sparkLabels={off.labels} />
+        <StatTile label="Joinings" value={join.cmp.cur} tone="green" delta={<Delta c={join.cmp} vs={vs} />} spark={join.spark} split={join.split} sub={`vs ${join.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Joinings" def="Candidates recorded as joined in the period." cmp={join.cmp} today={today} days={days} />} sparkLabels={join.labels} />
+        <StatTile label="Rejections" value={rej.cmp.cur} tone="red" delta={<Delta c={rej.cmp} upIsGood={false} vs={vs} />} spark={rej.spark} split={rej.split} sub={`vs ${rej.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Rejections" def="Candidates rejected in the period (a client or recruiter decision). Fewer is better." cmp={rej.cmp} today={today} days={days} rows={topReasons(rd.rejectionReasons)} foot="Reasons below are all-time." />} sparkLabels={rej.labels} />
+        <StatTile label="Drop-outs" value={drp.cmp.cur} tone="amber" delta={<Delta c={drp.cmp} upIsGood={false} vs={vs} />} spark={drp.spark} split={drp.split} sub={`vs ${drp.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Drop-outs" def="Candidates who withdrew in the period (their own decision). Fewer is better." cmp={drp.cmp} today={today} days={days} rows={topReasons(rd.dropReasons)} foot="Reasons below are all-time." />} sparkLabels={drp.labels} />
       </div>
 
       <GroupTitle title="Trends" sub="what is going up or down" />
@@ -122,7 +130,7 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
       </div>
 
       <GroupTitle title="Act on it" />
-      <Section title="Upcoming joiners" sub="next 30 days" actions={<span className="chip gold">{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} readOnly={sample} /></Section>
+      <Section title="Upcoming joiners" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joiners" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} readOnly={sample} /></Section>
     </div>
   );
 }

@@ -245,7 +245,7 @@ export function funnelLeak(steps: FunnelStep[], minBase = 5): FunnelLeak | null 
 }
 
 // ------------------------------------------------------------------------------------------------ insights
-export interface Insight { id: string; tone: 'bad' | 'warn' | 'good' | 'info'; title: string; detail: string; filter?: DashFilter; href?: string }
+export interface Insight { id: string; tone: 'bad' | 'warn' | 'good' | 'info'; title: string; detail: string; filter?: DashFilter; href?: string; /** the numbers the finding is based on (shown on hover) */ evidence?: { label: string; value: string }[] }
 const TONE_RANK = { bad: 0, warn: 1, good: 2, info: 3 } as const;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const dir = (c: Compare) => (c.delta > 0 ? 'up' : c.delta < 0 ? 'down' : 'flat');
@@ -254,52 +254,63 @@ const pctText = (c: Compare) => (c.pct === null ? 'new' : `${Math.abs(c.pct)}%`)
 export interface InsightCtx {
   s: Scoped; days: Record<EventKey, DateStr[]>; today: DateStr; windowDays: number; inactivityDays: number; locations: LocStat[]; funnel?: FunnelStep[]; sources?: SourceStat[]; tz?: string;
 }
-/** Plain-English findings from the numbers on screen. Deterministic rules with minimum sample sizes — never a guess. */
+type Ev = NonNullable<Insight['evidence']>;
+const evRows = (...rows: [string, string | number][]): Ev => rows.map(([label, value]) => ({ label, value: String(value) }));
+const signed = (n: number): string => (n > 0 ? `+${n}` : String(n));
+/** "this period vs the one before" rows for a count comparison. */
+const evCompare = (c: Compare, noun: string, win: string): Ev => evRows([`${noun}, last ${win}`, c.cur], [`${noun}, the ${win} before`, c.prev], ['Change', c.pct === null ? signed(c.delta) : `${signed(c.delta)} (${signed(c.pct)}%)`]);
+/** The mandates behind a finding, worst first (at most 5, then "and n more"). */
+const evMandates = (xs: MC[], value: (x: MC) => string, n = 5): Ev => [...xs.slice(0, n).map((x) => ({ label: `${x.m.title}${x.m.company_name ? ` — ${x.m.company_name}` : ''}`, value: value(x) })), ...(xs.length > n ? [{ label: `and ${xs.length - n} more`, value: '' }] : [])];
+
+/** Plain-English findings from the numbers on screen. Deterministic rules with minimum sample sizes — never a guess. Each carries the numbers it is based on. */
 export function mandateInsights(c: InsightCtx): Insight[] {
   const out: Insight[] = []; const open = c.s.mcs.filter((x) => x.clock.state !== 'closed'); const win = rangeText(c.windowDays);
-  const critIdle = open.filter((x) => x.m.urgency === 'Critical' && x.m.status === 'active' && x.clock.idleDays >= c.inactivityDays);
-  if (critIdle.length) out.push({ id: 'crit-idle', tone: 'bad', title: `${plural(critIdle.length, 'critical mandate')} gone quiet`, detail: `No activity for ${c.inactivityDays}+ days — longest idle ${Math.max(...critIdle.map((x) => x.clock.idleDays))} days.`, href: '/mandates?view=critical' });
-  const overdue = open.filter((x) => x.clock.state === 'overdue');
-  if (overdue.length) out.push({ id: 'overdue', tone: 'bad', title: `${plural(overdue.length, 'mandate')} past target close`, detail: `Furthest behind: ${Math.max(...overdue.map((x) => x.clock.overdueDays))} days over.`, filter: { state: 'overdue' } });
-  const empty = open.filter((x) => x.m.status === 'active' && x.m.candidate_total === 0 && x.clock.daysOpen >= 3);
-  if (empty.length) out.push({ id: 'empty', tone: 'warn', title: `${plural(empty.length, 'open mandate')} with no candidates`, detail: 'Open 3+ days and nobody has been added yet.', href: '/mandates?view=active' });
+  const critIdle = open.filter((x) => x.m.urgency === 'Critical' && x.m.status === 'active' && x.clock.idleDays >= c.inactivityDays).sort((a, b) => b.clock.idleDays - a.clock.idleDays);
+  if (critIdle.length) out.push({ id: 'crit-idle', tone: 'bad', title: `${plural(critIdle.length, 'critical mandate')} gone quiet`, detail: `No activity for ${c.inactivityDays}+ days — longest idle ${critIdle[0].clock.idleDays} days.`, href: '/mandates?view=critical', evidence: evMandates(critIdle, (x) => `${x.clock.idleDays} days idle`) });
+  const overdue = open.filter((x) => x.clock.state === 'overdue').sort((a, b) => b.clock.overdueDays - a.clock.overdueDays);
+  if (overdue.length) out.push({ id: 'overdue', tone: 'bad', title: `${plural(overdue.length, 'mandate')} past target close`, detail: `Furthest behind: ${overdue[0].clock.overdueDays} days over.`, filter: { state: 'overdue' }, evidence: evMandates(overdue, (x) => `${x.clock.overdueDays} days over target`) });
+  const empty = open.filter((x) => x.m.status === 'active' && x.m.candidate_total === 0 && x.clock.daysOpen >= 3).sort((a, b) => b.clock.daysOpen - a.clock.daysOpen);
+  if (empty.length) out.push({ id: 'empty', tone: 'warn', title: `${plural(empty.length, 'open mandate')} with no candidates`, detail: 'Open 3+ days and nobody has been added yet.', href: '/mandates?view=active', evidence: evMandates(empty, (x) => `${x.clock.daysOpen} days open`) });
   const totalOpen = open.length; const top = c.locations[0];
-  if (top && totalOpen >= 3 && top.open / totalOpen >= 0.4) out.push({ id: 'loc-conc', tone: 'info', title: `${top.label} holds ${Math.round((top.open / totalOpen) * 100)}% of open mandates`, detail: `${top.open} of ${totalOpen} open mandates; ${plural(top.critical, 'critical mandate')} among them.`, filter: { location: top.key } });
+  if (top && totalOpen >= 3 && top.open / totalOpen >= 0.4) out.push({ id: 'loc-conc', tone: 'info', title: `${top.label} holds ${Math.round((top.open / totalOpen) * 100)}% of open mandates`, detail: `${top.open} of ${totalOpen} open mandates; ${plural(top.critical, 'critical mandate')} among them.`, filter: { location: top.key },
+    evidence: [...c.locations.filter((l) => l.open > 0).slice(0, 5).map((l) => ({ label: l.label, value: `${l.open} open · avg ${l.avgDays} d` })), { label: 'All locations', value: `${totalOpen} open` }] });
   const allAvg = open.length ? open.reduce((s, x) => s + x.clock.daysOpen, 0) / open.length : 0;
   const slow = c.locations.filter((l) => l.open >= 2 && l.avgDays >= 14 && l.avgDays >= allAvg * 1.25).sort((a, b) => b.avgDays - a.avgDays)[0];
-  if (slow) out.push({ id: 'loc-slow', tone: 'warn', title: `${slow.label} mandates are the oldest`, detail: `Average ${slow.avgDays} days open vs ${Math.round(allAvg)} across all locations.`, filter: { location: slow.key } });
+  if (slow) out.push({ id: 'loc-slow', tone: 'warn', title: `${slow.label} mandates are the oldest`, detail: `Average ${slow.avgDays} days open vs ${Math.round(allAvg)} across all locations.`, filter: { location: slow.key }, evidence: evRows([`${slow.label}: average days open`, slow.avgDays], ['All open mandates: average days open', Math.round(allAvg)], [`Open in ${slow.label}`, slow.open], [`Critical in ${slow.label}`, slow.critical]) });
   const cmp = (k: EventKey) => compareWindows(c.days[k], c.today, c.windowDays);
   const intake = cmp('opened');
-  if (intake.cur + intake.prev >= 4 && intake.pct !== null && Math.abs(intake.pct) >= 30) out.push({ id: 'intake', tone: 'info', title: `New mandates ${dir(intake)} ${pctText(intake)}`, detail: `${intake.cur} opened in the last ${win} vs ${intake.prev} in the ${win} before.` });
+  if (intake.cur + intake.prev >= 4 && intake.pct !== null && Math.abs(intake.pct) >= 30) out.push({ id: 'intake', tone: 'info', title: `New mandates ${dir(intake)} ${pctText(intake)}`, detail: `${intake.cur} opened in the last ${win} vs ${intake.prev} in the ${win} before.`, evidence: evCompare(intake, 'Mandates received', win) });
   const cand = cmp('candidates');
-  if (cand.cur + cand.prev >= 6 && cand.pct !== null && Math.abs(cand.pct) >= 30) out.push({ id: 'sourcing', tone: cand.delta > 0 ? 'good' : 'warn', title: `Candidate sourcing ${dir(cand)} ${pctText(cand)}`, detail: `${cand.cur} added in the last ${win} vs ${cand.prev} before.` });
+  if (cand.cur + cand.prev >= 6 && cand.pct !== null && Math.abs(cand.pct) >= 30) out.push({ id: 'sourcing', tone: cand.delta > 0 ? 'good' : 'warn', title: `Candidate sourcing ${dir(cand)} ${pctText(cand)}`, detail: `${cand.cur} added in the last ${win} vs ${cand.prev} before.`, evidence: evCompare(cand, 'Candidates added', win) });
   const join = cmp('joined');
-  if (join.cur > 0 && join.cur >= join.prev) out.push({ id: 'joins', tone: 'good', title: `${plural(join.cur, 'joining')} in the last ${win}`, detail: join.prev ? `${join.prev} in the ${win} before.` : 'None in the period before.' });
+  if (join.cur > 0 && join.cur >= join.prev) out.push({ id: 'joins', tone: 'good', title: `${plural(join.cur, 'joining')} in the last ${win}`, detail: join.prev ? `${join.prev} in the ${win} before.` : 'None in the period before.', evidence: evCompare(join, 'Joinings', win) });
   const rej = cmp('rejected');
-  if (rej.cur >= 4 && rej.cur >= rej.prev * 1.5) out.push({ id: 'rejects', tone: 'warn', title: `Rejections ${dir(rej)} ${pctText(rej)}`, detail: `${rej.cur} in the last ${win} vs ${rej.prev} before — check the reasons.` });
+  if (rej.cur >= 4 && rej.cur >= rej.prev * 1.5) out.push({ id: 'rejects', tone: 'warn', title: `Rejections ${dir(rej)} ${pctText(rej)}`, detail: `${rej.cur} in the last ${win} vs ${rej.prev} before — check the reasons.`, evidence: evCompare(rej, 'Rejections', win) });
   const ttf = timeToFill(c.s.mcs, c.today, c.windowDays, c.tz);
-  if (ttf.cur !== null && ttf.prev !== null && ttf.prev > 0 && Math.abs(ttf.cur - ttf.prev) / ttf.prev >= 0.2) out.push({ id: 'ttf', tone: ttf.cur < ttf.prev ? 'good' : 'warn', title: `Time to fill ${ttf.cur < ttf.prev ? 'improving' : 'slipping'}`, detail: `${ttf.cur} days on average, vs ${ttf.prev} in the ${win} before.` });
-  if (c.funnel) { const leak = funnelLeak(c.funnel); if (leak && leak.kept <= 50) out.push({ id: 'leak', tone: 'warn', title: `Biggest leak: ${leak.from.label} → ${leak.to.label}`, detail: `Only ${leak.kept}% move on (${leak.lost} lost of ${leak.from.reached}).` }); }
+  if (ttf.cur !== null && ttf.prev !== null && ttf.prev > 0 && Math.abs(ttf.cur - ttf.prev) / ttf.prev >= 0.2) out.push({ id: 'ttf', tone: ttf.cur < ttf.prev ? 'good' : 'warn', title: `Time to fill ${ttf.cur < ttf.prev ? 'improving' : 'slipping'}`, detail: `${ttf.cur} days on average, vs ${ttf.prev} in the ${win} before.`,
+    evidence: evRows([`Average days to fill, last ${win}`, ttf.cur], [`Average days to fill, the ${win} before`, ttf.prev], ['Mandates filled in the last period', ttf.n]) });
+  if (c.funnel) { const leak = funnelLeak(c.funnel); if (leak && leak.kept <= 50) out.push({ id: 'leak', tone: 'warn', title: `Biggest leak: ${leak.from.label} → ${leak.to.label}`, detail: `Only ${leak.kept}% move on (${leak.lost} lost of ${leak.from.reached}).`, evidence: evRows([`Reached ${leak.from.label}`, leak.from.reached], [`Went on to ${leak.to.label}`, leak.to.reached], ['Share that moved on', `${leak.kept}%`], ['Lost at this step', leak.lost]) }); }
   return rank(out);
 }
-export function candidateInsights(c: InsightCtx & { joiners7: number; atRisk: number }): Insight[] {
+export function candidateInsights(c: InsightCtx & { joiners7: number; atRisk: number; joinerList?: Ev; atRiskList?: Ev }): Insight[] {
   const out: Insight[] = []; const win = rangeText(c.windowDays); const cmp = (k: EventKey) => compareWindows(c.days[k], c.today, c.windowDays);
-  if (c.joiners7) out.push({ id: 'join-soon', tone: 'info', title: `${plural(c.joiners7, 'candidate')} joining within 7 days`, detail: 'Confirm dates and documents this week.' });
-  if (c.atRisk) out.push({ id: 'at-risk', tone: 'bad', title: `${plural(c.atRisk, 'joining')} marked at risk`, detail: 'The expected joiner may not arrive — line up a fallback.' });
+  if (c.joiners7) out.push({ id: 'join-soon', tone: 'info', title: `${plural(c.joiners7, 'candidate')} joining within 7 days`, detail: 'Confirm dates and documents this week.', evidence: c.joinerList });
+  if (c.atRisk) out.push({ id: 'at-risk', tone: 'bad', title: `${plural(c.atRisk, 'joining')} marked at risk`, detail: 'The expected joiner may not arrive — line up a fallback.', evidence: c.atRiskList });
   const cand = cmp('candidates');
-  if (cand.cur + cand.prev >= 6 && cand.pct !== null && Math.abs(cand.pct) >= 30) out.push({ id: 'sourcing', tone: cand.delta > 0 ? 'good' : 'warn', title: `Candidate intake ${dir(cand)} ${pctText(cand)}`, detail: `${cand.cur} added in the last ${win} vs ${cand.prev} before.` });
+  if (cand.cur + cand.prev >= 6 && cand.pct !== null && Math.abs(cand.pct) >= 30) out.push({ id: 'sourcing', tone: cand.delta > 0 ? 'good' : 'warn', title: `Candidate intake ${dir(cand)} ${pctText(cand)}`, detail: `${cand.cur} added in the last ${win} vs ${cand.prev} before.`, evidence: evCompare(cand, 'Candidates added', win) });
   const off = cmp('offered');
-  if (off.cur + off.prev >= 3 && off.pct !== null && Math.abs(off.pct) >= 30) out.push({ id: 'offers', tone: off.delta > 0 ? 'good' : 'warn', title: `Offers ${dir(off)} ${pctText(off)}`, detail: `${off.cur} in the last ${win} vs ${off.prev} before.` });
+  if (off.cur + off.prev >= 3 && off.pct !== null && Math.abs(off.pct) >= 30) out.push({ id: 'offers', tone: off.delta > 0 ? 'good' : 'warn', title: `Offers ${dir(off)} ${pctText(off)}`, detail: `${off.cur} in the last ${win} vs ${off.prev} before.`, evidence: evCompare(off, 'Offers', win) });
   const drop = cmp('dropped');
-  if (drop.cur >= 3 && drop.cur >= drop.prev * 1.5) out.push({ id: 'drops', tone: 'warn', title: `Drop-outs ${dir(drop)} ${pctText(drop)}`, detail: `${drop.cur} candidates withdrew in the last ${win} vs ${drop.prev} before.` });
+  if (drop.cur >= 3 && drop.cur >= drop.prev * 1.5) out.push({ id: 'drops', tone: 'warn', title: `Drop-outs ${dir(drop)} ${pctText(drop)}`, detail: `${drop.cur} candidates withdrew in the last ${win} vs ${drop.prev} before.`, evidence: evCompare(drop, 'Drop-outs', win) });
   const rej = cmp('rejected');
-  if (rej.cur >= 4 && rej.cur >= rej.prev * 1.5) out.push({ id: 'rejects', tone: 'warn', title: `Rejections ${dir(rej)} ${pctText(rej)}`, detail: `${rej.cur} in the last ${win} vs ${rej.prev} before.` });
+  if (rej.cur >= 4 && rej.cur >= rej.prev * 1.5) out.push({ id: 'rejects', tone: 'warn', title: `Rejections ${dir(rej)} ${pctText(rej)}`, detail: `${rej.cur} in the last ${win} vs ${rej.prev} before.`, evidence: evCompare(rej, 'Rejections', win) });
   const srcs = c.sources ?? [];
   const big = srcs.find((s) => s.candidates >= 5 && s.shareOfCandidates >= 35);
-  if (big) out.push({ id: 'src-vol', tone: big.joined === 0 ? 'warn' : 'info', title: `${big.source} supplies ${big.shareOfCandidates}% of candidates`, detail: big.joined === 0 ? 'None of them has joined so far — volume is not converting.' : `${big.joined} joined (${big.joinRate}% conversion).` });
+  if (big) out.push({ id: 'src-vol', tone: big.joined === 0 ? 'warn' : 'info', title: `${big.source} supplies ${big.shareOfCandidates}% of candidates`, detail: big.joined === 0 ? 'None of them has joined so far — volume is not converting.' : `${big.joined} joined (${big.joinRate}% conversion).`,
+    evidence: evRows([`Candidates from ${big.source}`, big.candidates], ['Share of all candidates', `${big.shareOfCandidates}%`], ['Advanced (selected, offered or joined)', big.advanced], ['Joined', big.joined], ['Share of all joiners', `${big.shareOfJoiners}%`]) });
   const best = srcs.filter((s) => s.candidates >= 5 && s.joined >= 2).sort((a, b) => b.joinRate - a.joinRate)[0];
-  if (best && best.source !== big?.source) out.push({ id: 'src-best', tone: 'good', title: `${best.source} converts best`, detail: `${best.joinRate}% of its candidates joined (${best.joined} of ${best.candidates}).` });
-  if (c.funnel) { const leak = funnelLeak(c.funnel); if (leak && leak.kept <= 50) out.push({ id: 'leak', tone: 'warn', title: `Biggest leak: ${leak.from.label} → ${leak.to.label}`, detail: `Only ${leak.kept}% move on (${leak.lost} lost of ${leak.from.reached}).` }); }
+  if (best && best.source !== big?.source) out.push({ id: 'src-best', tone: 'good', title: `${best.source} converts best`, detail: `${best.joinRate}% of its candidates joined (${best.joined} of ${best.candidates}).`, evidence: evRows([`Candidates from ${best.source}`, best.candidates], ['Joined', best.joined], ['Join rate', `${best.joinRate}%`], ['Share of all joiners', `${best.shareOfJoiners}%`]) });
+  if (c.funnel) { const leak = funnelLeak(c.funnel); if (leak && leak.kept <= 50) out.push({ id: 'leak', tone: 'warn', title: `Biggest leak: ${leak.from.label} → ${leak.to.label}`, detail: `Only ${leak.kept}% move on (${leak.lost} lost of ${leak.from.reached}).`, evidence: evRows([`Reached ${leak.from.label}`, leak.from.reached], [`Went on to ${leak.to.label}`, leak.to.reached], ['Share that moved on', `${leak.kept}%`], ['Lost at this step', leak.lost]) }); }
   return rank(out);
 }
 const rank = (xs: Insight[]): Insight[] => xs.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]).slice(0, 6);

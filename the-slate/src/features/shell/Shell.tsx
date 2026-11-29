@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { K, useNotifications, useSettings, useToday } from '../../data/hooks';
 import { Icon } from '../../ui/kit';
+import { TipLayer } from '../../ui/viz/parts';
 import { useAuth } from '../auth/AuthProvider';
 import { useIdleLogout, useReminderWatcher } from './watchers';
 import { fmtDateTime } from '../../lib/time';
@@ -73,6 +74,7 @@ export function Shell() {
         </nav>
       </>}
       <main className="main" ref={main} tabIndex={-1} style={{ outline: 'none' }}><Outlet /></main>
+      <TipLayer />
     </div>
   );
 }

@@ -5,8 +5,8 @@ Recorded from real runs, not estimates. Every command is in `package.json`; each
 ## Verdict
 | Layer | Result |
 |---|---|
-| Unit + database tests | **219 / 219 passed** (15 files) — 159 before the dashboard work, 60 added |
-| End-to-end, local build | **23 / 23 passed** (incl. the readability audit) |
+| Unit + database tests | **224 / 224 passed** (15 files) — 159 before the dashboard work, 65 added |
+| End-to-end, local build | **25 / 25 passed** (incl. the readability audit and the hover-everything tests) |
 | End-to-end, deployed preview (Vercel) | **22 / 22 passed** |
 | End-to-end, **production URL** (after release) | smoke: shell, sample-preview dashboard, phone layout — **5 / 5 passed** (full 22/22 ran on the identical preview build) |
 | Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
@@ -36,6 +36,7 @@ Run against a real Postgres engine (PGlite) with the actual migration files, wit
 - `src/domain/slateStats.test.ts` (5): productivity trend, previous-period comparison, difficulty mix, moved occurrences.
 - E2E (5 new): real-data charts and counts equal the database; table view; click-to-focus chips; hover tooltip, legend toggle, ← → / Esc keyboard scrubbing, period selector; sample preview labelled and **never changes the database counts**; Mandates strip filters the list; Slate trends; phone layout has no horizontal scroll (this caught and fixed a real first-paint overflow).
 - **Readability audit** (`e2e/slate.spec.ts` → *readability*, `scripts/audit/contrast.mjs`): every visible text vs its real backdrop, on every page, the menu and a dialog, with real records present — minimum 4.5 : 1 (3 : 1 large text). It found and fixed: labels on treemap tiles, a ghost button directly on the page, and the notification badge (3.4 : 1). Re-run after each page-colour change (coral → ivory/green → blue-green/gold): 0 findings. The auditor now judges the worst colour stop of a gradient page, and a planted dim-gold text on the greenest corner is correctly flagged (2.99 : 1).
+- **Hover coverage** (2 E2E tests + 4 unit tests): every data-bearing mark on both dashboard tabs shows a tooltip with content on hover alone (no clicks), tooltips carry the real numbers (period dates, stacked-segment highlight, sparkline period), the hover never triggers an action, and every finding carries evidence.
 - Visual review: both tabs, the Mandates strip, the Slate block and the phone layout were rendered and inspected; defects found that way (page overflow, overlapping axis labels, fractional ticks on counts, truncated labels, empty sample funnel) were fixed before release.
 
 ## 2. End-to-end (Playwright, Chromium; desktop + phone-sized profile)

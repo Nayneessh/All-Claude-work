@@ -3,16 +3,16 @@ import type { FunnelLeak, HeatWeek } from '../../domain/dash';
 import type { FunnelStep } from '../../domain/analytics';
 import { fmtDateShort } from '../../lib/time';
 import { inkOn, mix, pct, squarify } from './scale';
-import { Tip, TipRow, useSize, useTip } from './parts';
+import { Tip, TipRow, tipProps, useSize, useTip } from './parts';
 
 // ================================================================================================ Treemap
 export interface TreeItem { key: string; label: string; value: number; /** 0..1 position on the colour ramp */ intensity: number; detail?: ReactNode; badge?: string }
 const RAMP_LO = '#1B3563'; const RAMP_HI = '#D4AF37';
 /** Area = how much (e.g. open mandates); colour = how old / how heavy (one-hue ramp, dark → gold). Tiles are buttons: click focuses the dashboard on that place. */
-export function Treemap({ items, onPick, active, height = 270, valueLabel, rampLabels, ariaLabel }: { items: TreeItem[]; onPick?: (key: string) => void; active?: string | null; height?: number; valueLabel: string; rampLabels: [string, string]; ariaLabel: string }) {
+export function Treemap({ items, onPick, active, height = 270, valueLabel, rampLabels, rampTip, ariaLabel }: { items: TreeItem[]; onPick?: (key: string) => void; active?: string | null; height?: number; valueLabel: string; rampLabels: [string, string]; rampTip?: ReactNode; ariaLabel: string }) {
   const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
   const rects = useMemo(() => squarify(items.map((i) => ({ key: i.key, value: i.value })), Math.max(120, w), height), [items, w, height]);
-  const by = new Map(items.map((i) => [i.key, i])); const total = items.reduce((s, i) => s + i.value, 0);
+  const by = new Map(items.map((i) => [i.key, i])); const total = items.reduce((s, i) => s + i.value, 0); const Tile = onPick ? 'button' : 'div';
   return (
     <div ref={(el) => { wrap.current = el; (ref as { current: HTMLDivElement | null }).current = el; }} className="tm-wrap">
       <div className="treemap" style={{ height }} role={onPick ? 'group' : 'list'} aria-label={ariaLabel} onPointerLeave={hide}>
@@ -21,16 +21,16 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
           const content = () => (<><div className="tip-title">{it.label}</div><TipRow value={it.value} label={valueLabel} sub={`${pct(it.value, total)}%`} />{it.detail}</>);
           const big = r.w >= 74 && r.h >= 44;
           return (
-            <button type="button" role={onPick ? undefined : 'listitem'} key={it.key} className={`tm-tile ${active === it.key ? 'on' : ''}`} aria-pressed={onPick ? active === it.key : undefined} disabled={!onPick}
+            <Tile key={it.key} {...(onPick ? { type: 'button' as const, 'aria-pressed': active === it.key } : { tabIndex: 0 })} role={onPick ? undefined : 'listitem'} className={`tm-tile ${active === it.key ? 'on' : ''}`}
               style={{ left: r.x + 1, top: r.y + 1, width: Math.max(0, r.w - 2), height: Math.max(0, r.h - 2), background: fill, color: ink, opacity: dim ? 0.45 : 1 }}
               onClick={() => onPick?.(it.key)} onPointerMove={(e) => show(e, content())} onPointerLeave={hide}
               onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }, content()); }} onBlur={hide}>
               {big ? <><span className="tm-name trunc">{it.label}</span><span className="tm-num">{it.value}</span>{it.badge && r.h >= 66 && <span className="tm-badge">{it.badge}</span>}</> : <span className="sr-only">{it.label} {it.value}</span>}
-            </button>
+            </Tile>
           );
         })}
       </div>
-      <div className="tm-ramp" aria-hidden="true"><span>{rampLabels[0]}</span><i style={{ background: `linear-gradient(90deg, ${mix(RAMP_LO, RAMP_HI, 0.12)}, ${RAMP_HI})` }} /><span>{rampLabels[1]}</span></div>
+      <div className="tm-ramp" tabIndex={rampTip ? 0 : undefined} {...(rampTip ? tipProps(() => rampTip) : {})}><span>{rampLabels[0]}</span><i style={{ background: `linear-gradient(90deg, ${mix(RAMP_LO, RAMP_HI, 0.12)}, ${RAMP_HI})` }} /><span>{rampLabels[1]}</span></div>
       <Tip tip={tip} wrapWidth={w} />
     </div>
   );
@@ -74,7 +74,7 @@ export function Funnel({ steps, leak, onPick, ariaLabel }: { steps: FunnelStep[]
         return (
           <Tag key={s.stage_key} {...(onPick ? { type: 'button' as const, onClick: () => onPick(s.stage_key) } : {})} role={onPick ? undefined : 'listitem'} className={`fn-row ${onPick ? 'click' : ''} ${isLeak ? 'leak' : ''}`}
             onPointerMove={(e) => show(e, content())} onPointerLeave={hide} onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }, content()); }} onBlur={hide}>
-            <span className="fn-label trunc" title={s.label}>{s.label}</span>
+            <span className="fn-label trunc">{s.label}</span>
             <span className="fn-track"><span className="fn-bar" style={{ width: `${Math.max(s.reached > 0 ? 1 : 0, wd)}%`, opacity: 0.55 + 0.45 * (1 - i / Math.max(1, steps.length)) }} /><span className="fn-val" style={{ left: `calc(${wd}% + 8px)` }}>{s.reached}</span></span>
             <span className="fn-chip">{s.pctOfPrev === null ? '' : <>{isLeak && <span aria-label="biggest leak">⚠ </span>}{s.pctOfPrev}%</>}</span>
           </Tag>

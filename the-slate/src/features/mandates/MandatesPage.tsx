@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorBox, Icon, Loading, Empty, Select, TextInput, Seg } from '../../ui/kit';
 import { Kpi } from '../../ui/charts';
+import { TipBody, TipRow } from '../../ui/viz';
 import { useDebounced } from '../../ui/kit';
 import { useMandates, useSettings, useToday } from '../../data/hooks';
 import { mandateKpis, withClocks } from '../../domain/analytics';
@@ -39,14 +40,14 @@ export default function MandatesPage() {
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
       {q.data && <>
         <div className="kpis" aria-label="Mandate summary">
-          <Kpi n={k.total} label="Total" onClick={() => set({ view: 'all' })} />
-          <Kpi n={k.active} label="Active" tone="green" onClick={() => set({ view: 'active' })} />
-          <Kpi n={k.critical} label="Critical" tone="red" onClick={() => set({ view: 'critical' })} />
-          <Kpi n={k.inactive} label="Inactive" tone="amber" onClick={() => set({ view: 'inactive' })} sub={`no activity ${settings.inactivityDays}+ days`} />
-          <Kpi n={k.onHold} label="On hold" tone="info" onClick={() => set({ view: 'on_hold' })} />
-          <Kpi n={k.overdue} label="Overdue" tone="red" onClick={() => set({ view: 'overdue' })} />
-          <Kpi n={k.closed} label="Closed" tone="grey" onClick={() => set({ view: 'closed' })} />
-          <Kpi n={k.nearClose} label="Nearing close" tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
+          <Kpi n={k.total} label="Total" tip={<TipBody title="Total mandates" def="Every mandate you have created — open and closed."><TipRow value={k.total} label="mandates" sub={k.total ? `${Math.round((k.total / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} onClick={() => set({ view: 'all' })} />
+          <Kpi n={k.active} label="Active" tip={<TipBody title="Active" def="Open, being worked on, with recent activity and not past its target close."><TipRow value={k.active} label="mandates" sub={k.total ? `${Math.round((k.active / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="green" onClick={() => set({ view: 'active' })} />
+          <Kpi n={k.critical} label="Critical" tip={<TipBody title="Critical" def="Open mandates with Critical priority."><TipRow value={k.critical} label="mandates" sub={k.total ? `${Math.round((k.critical / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="red" onClick={() => set({ view: 'critical' })} />
+          <Kpi n={k.inactive} label="Inactive" tip={<TipBody title="Inactive" def="Open and active, but with no activity for the inactivity threshold (see Settings)."><TipRow value={k.inactive} label="mandates" sub={k.total ? `${Math.round((k.inactive / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="amber" onClick={() => set({ view: 'inactive' })} sub={`no activity ${settings.inactivityDays}+ days`} />
+          <Kpi n={k.onHold} label="On hold" tip={<TipBody title="On hold" def="Mandates you have paused."><TipRow value={k.onHold} label="mandates" sub={k.total ? `${Math.round((k.onHold / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="info" onClick={() => set({ view: 'on_hold' })} />
+          <Kpi n={k.overdue} label="Overdue" tip={<TipBody title="Overdue" def="Open mandates past their target close date."><TipRow value={k.overdue} label="mandates" sub={k.total ? `${Math.round((k.overdue / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="red" onClick={() => set({ view: 'overdue' })} />
+          <Kpi n={k.closed} label="Closed" tip={<TipBody title="Closed" def="Filled or cancelled mandates."><TipRow value={k.closed} label="mandates" sub={k.total ? `${Math.round((k.closed / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="grey" onClick={() => set({ view: 'closed' })} />
+          <Kpi n={k.nearClose} label="Nearing close" tip={<TipBody title="Nearing close" def="Open mandates whose target close date is within the warning window (see Settings)."><TipRow value={k.nearClose} label="mandates" sub={k.total ? `${Math.round((k.nearClose / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
         </div>
         <MandatesStrip rows={rows} today={today} inactivityDays={settings.inactivityDays} filters={f} onFilter={set} />
         <div className="card pad stack">

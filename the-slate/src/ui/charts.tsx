@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { FunnelStep } from '../domain/analytics';
+import { tipProps } from './viz/parts';
 
 export function FunnelChart({ steps, onPick }: { steps: FunnelStep[]; onPick?: (key: string) => void }) {
   const max = Math.max(1, ...steps.map((s) => s.reached));
@@ -36,8 +37,8 @@ export function ActivityBars({ data, height = 70 }: { data: { day: string; n: nu
   if (!data.length) return <div className="muted small">No recorded activity in this period.</div>;
   return <div className="spark" style={{ height }} role="img" aria-label="Activity per day">{data.map((d) => <i key={d.day} style={{ height: `${Math.max(4, (d.n / max) * 100)}%` }} title={`${d.day}: ${d.n}`} />)}</div>;
 }
-export const Kpi = ({ n, label, tone, onClick, sub }: { n: ReactNode; label: string; tone?: 'green' | 'red' | 'amber' | 'grey' | 'info'; onClick?: () => void; sub?: ReactNode }) => {
-  const cls = `kpi ${tone ? 'k-' + tone : ''}`;
+export const Kpi = ({ n, label, tone, onClick, sub, tip }: { n: ReactNode; label: string; tone?: 'green' | 'red' | 'amber' | 'grey' | 'info'; onClick?: () => void; sub?: ReactNode; /** what the number is made of — shown on hover */ tip?: ReactNode }) => {
+  const cls = `kpi ${tone ? 'k-' + tone : ''}`; const hover = tip ? tipProps(() => tip) : {};
   const inner = <><div className="n">{n}</div><div className="l">{label}</div>{sub && <div className="tiny muted">{sub}</div>}</>;
-  return onClick ? <button className={cls} onClick={onClick}>{inner}</button> : <div className={cls}>{inner}</div>;
+  return onClick ? <button className={cls} onClick={onClick} {...hover}>{inner}</button> : <div className={cls} tabIndex={tip ? 0 : undefined} {...hover}>{inner}</div>;
 };

@@ -190,3 +190,27 @@ describe('computeFunnel', () => {
     expect(f.map((x) => x.stage_key)).toEqual(['sourced', 'contacted', 'interested']); expect(f[0].reached).toBe(2); expect(f[2].reached).toBe(1);
   });
 });
+
+describe('finding evidence (shown on hover)', () => {
+  const ctxFor = (mcs: ReturnType<typeof clocks>, pl: ReturnType<typeof pipeline>[] = [], flow: FlowEvent[] = []) => { const s = { mcs, pipeline: pl, flow }; return { s, days: eventDays(s, 'Asia/Kolkata'), today: TODAY, windowDays: 30, inactivityDays: 5, locations: locationStats(mcs, pl, 5), tz: 'Asia/Kolkata' }; };
+  it('lists the mandates behind a finding, worst first, with what is wrong with each', () => {
+    const mcs = clocks([mandate({ id: 'a', title: 'CFO', company_name: 'Acme', urgency: 'Critical', last_activity_at: '2026-11-10T05:00:00Z' }), mandate({ id: 'b', title: 'COO', company_name: 'Zed', urgency: 'Critical', last_activity_at: '2026-11-02T05:00:00Z' })]);
+    const f = mandateInsights(ctxFor(mcs)).find((i) => i.id === 'crit-idle')!;
+    expect(f.evidence![0].label).toBe('COO — Zed'); expect(f.evidence![0].value).toMatch(/days idle/); expect(f.evidence).toHaveLength(2);
+  });
+  it('caps long lists and says how many more there are', () => {
+    const mcs = clocks(Array.from({ length: 8 }, (_, i) => mandate({ id: `m${i}`, title: `T${i}`, target_close: '2026-11-01', last_activity_at: '2026-11-27T05:00:00Z' })));
+    const ev = mandateInsights(ctxFor(mcs)).find((i) => i.id === 'overdue')!.evidence!; expect(ev).toHaveLength(6); expect(ev[5]).toEqual({ label: 'and 3 more', value: '' });
+  });
+  it('comparison findings show both periods and the change', () => {
+    const recent = Array.from({ length: 6 }, (_, i) => mandate({ id: `r${i}`, received_on: '2026-11-20' })); const before = Array.from({ length: 2 }, (_, i) => mandate({ id: `p${i}`, received_on: '2026-10-20' }));
+    const ev = mandateInsights(ctxFor(clocks([...recent, ...before]))).find((i) => i.id === 'intake')!.evidence!;
+    expect(ev.map((e) => e.value)).toEqual(['6', '2', '+4 (+200%)']);
+  });
+  it('every finding the sample dataset produces carries evidence', () => {
+    const d = sampleData({ today: TODAY, stages: STAGES, sources: [], levels: [], rejection: [], drop: [] }); const mcs = clocks(d.mandates); const s = { mcs, pipeline: d.pipeline, flow: d.flow };
+    const base = { s, days: eventDays(s, 'Asia/Kolkata'), today: TODAY, windowDays: 30, inactivityDays: 5, locations: locationStats(mcs, d.pipeline, 5), funnel: funnelSteps(computeFunnel(STAGES, d.pipeline, d.flow)), sources: sourceStats(d.pipeline), tz: 'Asia/Kolkata' };
+    const all = [...mandateInsights(base), ...candidateInsights({ ...base, joiners7: 0, atRisk: 0 })]; expect(all.length).toBeGreaterThan(3);
+    for (const i of all) expect(i.evidence?.length, i.id).toBeGreaterThan(0);
+  });
+});

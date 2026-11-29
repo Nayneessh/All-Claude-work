@@ -3,6 +3,29 @@ import { dbClient, MINI_PDF, openMenu } from './helpers';
 import { contrastViolations, summarize } from '../scripts/audit/contrast.mjs';
 
 test.describe.configure({ mode: 'serial' });
+/** Every data-bearing thing on the dashboard must explain itself on HOVER alone (no click). */
+async function hoverShowsData(page: import('@playwright/test').Page, selector: string, label = selector) {
+  const loc = page.locator(selector); const n = await loc.count(); expect(n, `${label}: nothing to hover`).toBeGreaterThan(0);
+  for (const i of [...new Set([0, Math.floor(n / 2), n - 1])]) {
+    await page.mouse.move(0, 0); const el = loc.nth(i); await el.scrollIntoViewIfNeeded(); await el.hover({ timeout: 10_000 });
+    const tip = page.locator('.viz-tip'); await expect(tip, `${label}[${i}] shows a tooltip on hover`).toBeVisible(); expect((await tip.innerText()).trim().length, `${label}[${i}] tooltip has content`).toBeGreaterThan(2);
+  }
+  await page.mouse.move(0, 0); await expect(page.locator('.viz-tip'), `${label}: tooltip hides when the pointer leaves`).toHaveCount(0);
+}
+/** Donut slices are rings, so aim at a point that is really inside each slice, then hover it. */
+async function hoverArcs(page: import('@playwright/test').Page) {
+  const arcs = page.locator('.dn-arc'); const n = await arcs.count(); expect(n).toBeGreaterThan(0); let shown = 0;
+  for (let i = 0; i < n; i++) {
+    const pt = await arcs.nth(i).evaluate((p: SVGPathElement) => {
+      const svg = p.ownerSVGElement!; svg.scrollIntoView({ block: 'center' }); const len = p.getTotalLength(); const m = svg.getScreenCTM()!;
+      for (let f = 0.01; f < 0.6; f += 0.01) { const a = p.getPointAtLength(len * f); const ang = Math.atan2(a.y - 100, a.x - 100); const q = svg.createSVGPoint(); q.x = 100 + 78 * Math.cos(ang); q.y = 100 + 78 * Math.sin(ang);
+        if (p.isPointInFill(q)) { const s = q.matrixTransform(m); return { x: s.x, y: s.y }; } }
+      return null; });
+    if (!pt) continue; await page.mouse.move(0, 0); await page.mouse.move(pt.x, pt.y); await expect(page.locator('.viz-tip'), `donut slice ${i}`).toBeVisible(); shown++;
+  }
+  expect(shown, 'at least one donut slice is hoverable').toBeGreaterThan(0); await page.mouse.move(0, 0);
+}
+
 const today = new Date().toISOString().slice(0, 10);
 const T = `E2E-${Date.now().toString().slice(-6)}`; // unique marker so reruns never collide
 const TA = 'E' + T.slice(4).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]); // letters-only variant for person names
@@ -264,6 +287,41 @@ test('dashboard: sample preview fills every chart, is clearly labelled, and neve
   await page.getByRole('button', { name: 'Back to my data' }).click(); await expect(page).not.toHaveURL(/sample=1/); await expect(page.getByText('SAMPLE', { exact: true })).toHaveCount(0);
   const after = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
   expect(after).toEqual(before);
+});
+
+
+test('dashboard: hovering anything that carries data shows that data — no click needed (both tabs, every kind of mark)', async ({ page }) => {
+  await page.goto('/?sample=1'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
+  // headline tiles, the findings, sparklines, the colour scale and the count chips
+  for (const [sel, label] of [['.stat-tile', 'stat tiles'], ['.stat-tile .spark-svg', 'sparklines'], ['.insight', 'findings'], ['.tm-ramp', 'treemap colour scale'], ['.chip.gold', 'count chips']] as const) await hoverShowsData(page, sel, label);
+  // charts: donuts (slices, legend, centre), bars and their segments, columns and their bars, treemap, funnel, heatmap, trend line + legend, table rows
+  await hoverArcs(page); await hoverShowsData(page, '.dn-row', 'donut legend rows'); await hoverShowsData(page, '.dn-hole', 'donut centre');
+  await hoverShowsData(page, '.hb-row', 'bar rows'); await hoverShowsData(page, '.hb-bar > i[data-seg]', 'stacked-bar segments');
+  await hoverShowsData(page, '.col-g', 'column groups'); await hoverShowsData(page, '.col-g [data-s]', 'single columns');
+  await hoverShowsData(page, '.tm-tile', 'treemap tiles'); await hoverShowsData(page, '.fn-row', 'funnel steps'); await hoverShowsData(page, '.heat-cell', 'heatmap days');
+  await hoverShowsData(page, '.trend-wrap .lg', 'trend legend'); await hoverShowsData(page, 'section:has-text("Critical attention") tbody tr', 'critical-attention rows'); await hoverShowsData(page, 'section:has-text("joining tracker") tbody tr', 'joining rows');
+  await page.locator('.trend-svg').scrollIntoViewIfNeeded(); await page.waitForTimeout(250) /* let the scroll event pass: scrolling hides a tooltip, by design */; const t = (await page.locator('.trend-svg').boundingBox())!; await page.mouse.move(t.x + t.width * 0.6, t.y + t.height / 2); await expect(page.locator('.viz-tip')).toBeVisible(); await page.mouse.move(0, 0);
+  // the same on the candidates tab
+  await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source quality')).toBeVisible();
+  for (const [sel, label] of [['.stat-tile', 'stat tiles (candidates)'], ['.stat-tile .spark-svg', 'sparklines (candidates)'], ['.insight', 'findings (candidates)'], ['.hb-row', 'bar rows (candidates)'], ['.col-g', 'columns (candidates)'], ['.col-g [data-s]', 'single columns (candidates)'], ['.fn-row', 'funnel (candidates)'], ['.heat-cell', 'heatmap (candidates)'], ['.dn-row', 'donut legends (candidates)'], ['.dn-hole', 'donut centres (candidates)'], ['.trend-wrap .lg', 'trend legend (candidates)']] as const) await hoverShowsData(page, sel, label);
+  await hoverArcs(page);
+  // hovering must never act: nothing was clicked, so no focus chip appeared and the page did not move
+  await expect(page.locator('.fchip')).toHaveCount(0); expect(page.url()).toMatch(/sample=1/);
+});
+
+test('dashboard: tooltips carry the real numbers (tile, finding, stacked segment, spark point)', async ({ page }) => {
+  await page.goto('/?sample=1'); await expect(page.locator('.stat-tile').first()).toBeVisible();
+  const tip = page.locator('.viz-tip');
+  /** scroll first and let the scroll event pass (scrolling hides a tooltip, by design), then hover */
+  const hover = async (sel: import('@playwright/test').Locator) => { await page.mouse.move(0, 0); await sel.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await sel.hover(); };
+  await hover(page.locator('.stat-tile', { hasText: 'Open mandates' })); await expect(tip).toContainText('Every mandate that is not closed'); await expect(tip).toContainText('Active'); await expect(tip).toContainText('critical');
+  await hover(page.locator('.stat-tile', { hasText: 'Opened' }).first()); await expect(tip).toContainText('this period'); await expect(tip).toContainText('previous period'); await expect(tip).toContainText('change');
+  await hover(page.locator('.insight').first()); await expect(tip).toContainText('The numbers behind this finding');
+  // a stacked-bar segment: the hovered part is highlighted and the row total is listed
+  await hover(page.locator('.hb-bar > i[data-seg]').first()); await expect(tip.locator('.tip-row.hot')).toHaveCount(1); await expect(tip).toContainText('Total');
+  // a sparkline point names its period
+  const sp = page.locator('.stat-tile .spark-svg').first(); await page.mouse.move(0, 0); await sp.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); const b = (await sp.boundingBox())!; await page.mouse.move(b.x + 6, b.y + b.height / 2); await expect(tip).toContainText(/\d/); await expect(tip.locator('.tip-title')).not.toBeEmpty();
+  await page.mouse.move(0, 0);
 });
 
 test('mandates page: charts strip filters the list', async ({ page }) => {

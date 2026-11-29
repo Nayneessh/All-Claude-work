@@ -5,7 +5,7 @@ Three places show charts: **Dashboard** (Mandates and Candidates tabs), the stri
 ## How to read and use them
 | You want to… | Do this |
 |---|---|
-| See exact values | Hover (or Tab to) any bar, slice, tile or point. Line charts: hover, or focus the chart and use **← →**, **Esc** to leave |
+| See what any number or mark is made of | **Just hover** — no click. Every data-bearing element explains itself in a tooltip: headline tiles (what it counts, the exact dates compared, both values), their trend lines (the value of the period under the pointer), the findings (the numbers they are based on), donut slices, centres and legends, every bar and each part of a stacked bar (the hovered part is highlighted), each column, treemap tile, funnel step and heatmap day, the trend line and its legend, and table rows (full mandate or candidate detail). Tab/keyboard focus shows the same. Line charts: also **← →**, **Esc** to leave. Scrolling hides a tooltip |
 | Focus every chart on one thing | Click a slice, bar or tile (a status, priority, level, location, company, source). A gold chip appears above the charts; every other chart follows. Click again, or press **×** on the chip, to release |
 | Change the period | Dashboard → **Period** (7 days · 30 days · 3 months · 6 months · 1 year). Daily buckets up to 31 days, weekly up to 26 weeks, then 4-week buckets |
 | See what changed | Every headline tile shows ▲/▼ and a % against the **previous period of the same length**. Colour = direction × whether up is good (more rejections is red; more joinings is green). The arrow and the words carry it without colour |
@@ -38,3 +38,8 @@ critical mandate idle ≥ your inactivity threshold · mandates past target clos
 
 ## Extending
 Pure calculations: `src/domain/dash.ts` (+ `dash.test.ts`). Chart components: `src/ui/viz/` (`scale.ts` geometry, `parts.tsx` tiles/tooltip/legend/card, `charts.tsx` donut/bars/columns/trend, `charts2.tsx` treemap/heatmap/funnel). Data bundle for both real and sample data: `src/features/dashboard/useDash.ts`.
+
+## Hover tooltips — how they work (and how to keep them complete)
+- One tooltip layer for the whole app (`TipLayer` in the shell, `src/ui/viz/parts.tsx`) draws above everything at the pointer, flips to stay on screen, and hides on scroll, `Esc`, or if the element it belongs to disappears. Content is React nodes, so names from your data are always escaped.
+- Any element can opt in with `tipProps(() => <TipBody …/>)` (hover **and** keyboard focus); charts and `StatTile`/`Kpi` take it as a prop. Findings carry an `evidence` list in `src/domain/dash.ts`.
+- **Guard rail:** the E2E tests *hovering anything that carries data…* and *tooltips carry the real numbers…* hover every kind of mark on both tabs (tiles, sparklines, findings, donut slices/legends/centres, bar rows and segments, columns and single bars, treemap, funnel, heatmap, trend legend, table rows) with **no clicks** and fail if a tooltip is missing or empty. A new chart type must be added there.
