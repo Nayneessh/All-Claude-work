@@ -1,6 +1,6 @@
 # Progress
 
-**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1`, commit `20aa51c`: interactive dashboards, blue-green page with golden text).
+**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_C5kvSdkmD7r316xLh3k38n9j4cQJ`, commit `d588c61`: interactive dashboards with hover tooltips on everything, blue-green page with golden text).
 
 | Phase | State |
 |---|---|
