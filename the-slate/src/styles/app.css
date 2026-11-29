@@ -10,8 +10,8 @@
   --radius: 12px; --radius-sm: 8px; --shadow: 0 8px 28px rgba(0,0,0,.35); --shadow-sm: 0 2px 10px rgba(0,0,0,.28);
   --font: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --pad: 20px; --topbar: 58px;
-  /* Canvas: the page itself is warm coral. Anything printed directly on it uses night-blue ink (6.3:1 on coral); the cards, top bar and menu stay night blue. */
-  --page: #FF6B4A; --ink: #0B1730; --ink-2: rgba(11,23,48,.92); --ink-3: rgba(11,23,48,.78); --focus: var(--gold);
+  /* Canvas: the page itself is ivory. Anything printed directly on it is deep green (8:1 on ivory); the dark blue panels, top bar and menu keep their own light text. */
+  --page: #FFFFF0; --ink: #0F5C3A; --ink-2: rgba(15,92,58,.94); --ink-3: rgba(15,92,58,.82); --focus: var(--gold);
 }
 [data-density="compact"] { --pad: 12px; }
 *, *::before, *::after { box-sizing: border-box; }
@@ -176,11 +176,11 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 
 
 /* ================================================================================================
-   Canvas theme — warm coral page (#FF6B4A). Surfaces keep the night-blue look.
-   Inside .main and .login the shared text tokens mean "ink on coral"; every dark surface below restores the light tokens for its own contents.
+   Canvas theme — ivory page (#FFFFF0) with green text. Surfaces keep the night-blue look and their light text.
+   Inside .main and .login the shared text tokens mean "green ink on ivory"; every dark surface below restores the light tokens for its own contents.
    If something ever shows dark text on a dark panel, add its class to the list. (scripts/audit/contrast.mjs finds these.)
    ================================================================================================ */
-.main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(11,23,48,.30); --line-2: rgba(11,23,48,.42); }
+.main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(15,92,58,.30); --line-2: rgba(15,92,58,.45); }
 .main :is(.card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .tm-tile, .cb, .progress, .skeleton, .toast),
 .login .box {
   --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --gold-2: #EBCB63; --focus: var(--gold); --line: #1F3560; --line-2: #2B4678;
@@ -188,8 +188,8 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 /* containers that take their text colour by inheritance must not inherit the page ink */
 .main :is(.card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
 .main a, .login a { text-decoration: underline; text-underline-offset: 2px; } .main .btn, .main .card a.btn, .main a.btn { text-decoration: none; }
-.tabs button.on { border-bottom-color: var(--ink); } .main .tabs { border-bottom-color: rgba(11,23,48,.35); }
+.tabs button.on { border-bottom-color: var(--ink); } .main .tabs { border-bottom-color: rgba(15,92,58,.38); }
 
-/* A transparent (ghost) button is as readable as whatever it sits on: ink on the coral page, light inside a dark panel. */
-.main .btn.ghost { --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --focus: var(--ink); border-color: rgba(11,23,48,.45); }
+/* A transparent (ghost) button is as readable as whatever it sits on: green ink on the ivory page, light inside a dark panel. */
+.main .btn.ghost { --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --focus: var(--ink); border-color: rgba(15,92,58,.5); }
 .main :is(.card, .banner, .sample-banner, .dash-bar, .insight, .task, .cal, .mcard, .ccard, .kpi, .search-hero) .btn.ghost { --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --focus: var(--gold); border-color: var(--line-2); }

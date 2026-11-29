@@ -383,7 +383,7 @@ test('settings: preferences persist, a new source is usable, push state shown, e
   await page.getByRole('button', { name: 'Rejection reasons' }).click(); await expect(page.locator('input[aria-label="Reason name"]').first()).toHaveValue('Interview rejection');
   await page.getByRole('tab', { name: 'Notifications' }).click(); await expect(page.getByText(/devices? registered/)).toBeVisible(); await expect(page.getByText('Push reminders')).toBeVisible();
   await page.getByRole('tab', { name: 'Data & security' }).click();
-  const dl = page.waitForEvent('download'); await page.getByRole('button', { name: /Download everything/ }).click(); const d = await dl; expect(d.suggestedFilename()).toMatch(/the-slate-export-.*\.json/);
+  const dl = page.waitForEvent('download', { timeout: 60_000 }); /* the export reads every table, so it grows with the audit log */ await page.getByRole('button', { name: /Download everything/ }).click(); const d = await dl; expect(d.suggestedFilename()).toMatch(/the-slate-export-.*\.json/);
   await page.screenshot({ path: 'test-results/shots/settings.png', fullPage: true });
 });
 
@@ -396,7 +396,7 @@ test('no horizontal overflow and the menu works on a narrow screen', async ({ pa
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });
 });
 
-test('readability: no text is below WCAG AA contrast on the coral page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
+test('readability: no text is below WCAG AA contrast on the ivory page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
   const bad: string[] = [];
   const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
