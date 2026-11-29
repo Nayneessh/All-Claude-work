@@ -184,27 +184,93 @@ test('candidate lifecycle: stage change, reject needs a reason, drop is separate
   await expect(page.getByText(/Joining \d+ \w+/).first()).toBeVisible();
 });
 
-test('dashboard: live numbers on both tabs, funnel, joining tracker, drill-down', async ({ page }) => {
+test('dashboard: live numbers and real charts on both tabs, funnel, joining tracker, click-to-focus', async ({ page }) => {
   await page.goto('/');
   const db = await dbClient();
-  const { count: total } = await db.from('mandates').select('*', { count: 'exact', head: true });
-  await expect(page.getByRole('button', { name: /Total mandates/ }).locator('.n')).toHaveText(String(total));
-  await expect(page.getByText('Critical attention')).toBeVisible();
-  await expect(page.getByText('Conversion funnel')).toBeVisible();
-  await expect(page.locator('.funnel .f-row').first()).toBeVisible();
+  const { count: open } = await db.from('mandates').select('*', { count: 'exact', head: true }).in('status', ['active', 'on_hold']);
+  await expect(page.getByText('What stands out')).toBeVisible();
+  await expect(page.locator('.stat-tile', { hasText: 'Open mandates' }).locator('.st-value')).toHaveText(String(open));
+  // real charts, drawn from the records created above
+  await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.trend-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
+  await expect(page.getByText('Critical attention')).toBeVisible(); await expect(page.getByText('Conversion funnel')).toBeVisible(); await expect(page.locator('.fn-row').first()).toBeVisible();
   await expect(page.getByText('Upcoming joining tracker')).toBeVisible();
   await expect(page.getByRole('cell', { name: `${TA} Rahul Sharma` })).toBeVisible();
   await expect(page.getByText(/This week|Joins today|Upcoming/).first()).toBeVisible();
+  // the donut's centre total equals the number of mandates, and its legend names every state
+  const { count: total } = await db.from('mandates').select('*', { count: 'exact', head: true });
+  await expect(page.locator('.donut').first().locator('.dn-big')).toHaveText(String(total));
+  for (const n of ['Active', 'Inactive', 'On hold', 'Overdue', 'Closed']) await expect(page.locator('.donut').first().getByRole('button', { name: new RegExp(`^${n}`) })).toBeVisible();
+  // every chart has a table view with the same numbers
+  await page.locator('.viz-card', { hasText: 'Mandate health' }).getByRole('button', { name: 'Table' }).click();
+  await expect(page.locator('.viz-card', { hasText: 'Mandate health' }).getByRole('table')).toBeVisible();
+  await page.locator('.viz-card', { hasText: 'Mandate health' }).getByRole('button', { name: 'Chart' }).click();
+  // click-to-focus: pick the location tile; a chip appears, every chart follows, and removing it restores everything
+  await page.locator('.tm-tile').first().click();
+  await expect(page.locator('.fchip')).toContainText('Location:');
+  await expect(page.locator('.tm-tile.on')).toHaveCount(1);
+  await page.getByRole('button', { name: /Remove Location focus/ }).click(); await expect(page.locator('.fchip')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/shots/dashboard-mandates.png', fullPage: true });
-  const url = page.url(); await page.getByRole('tab', { name: 'Candidates' }).click();
+  const url = page.url(); await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click();
   expect(page.url().split('?')[0]).toBe(url.split('?')[0]); // same page, no navigation
-  await expect(page.getByRole('button', { name: /Total candidates/ })).toBeVisible();
   const { count: people } = await db.from('candidates').select('*', { count: 'exact', head: true });
-  await expect(page.getByRole('button', { name: /Total candidates/ }).locator('.n')).toHaveText(String(people));
-  await expect(page.getByText('Source-wise distribution')).toBeVisible();
+  await expect(page.locator('.stat-tile', { hasText: 'Candidates' }).first().locator('.st-value')).toHaveText(String(people));
+  await expect(page.getByText('Source mix')).toBeVisible(); await expect(page.getByText('Source quality')).toBeVisible(); await expect(page.locator('.trend-svg').first()).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/dashboard-candidates.png', fullPage: true });
-  await page.getByRole('button', { name: /Dropped out/ }).click(); await expect(page).toHaveURL(/status=dropped/);
-  await expect(page.getByRole('button', { name: /Asha Kapoor/ })).toBeVisible();
+  // focusing on a status narrows the numbers instead of leaving the page
+  const { count: dropped } = await db.from('candidate_mandates').select('*', { count: 'exact', head: true }).eq('status', 'dropped');
+  await page.locator('.donut').first().getByRole('button', { name: /^Dropped out/ }).click();
+  await expect(page.locator('.fchip')).toContainText('Candidate status: Dropped out');
+  await expect(page.locator('.stat-tile', { hasText: 'Candidates' }).first().locator('.sub, .st-sub')).toContainText(`${dropped} pipeline entr`);
+  await page.getByRole('button', { name: /Remove Candidate status focus/ }).click();
+});
+
+test('dashboard: hovering shows exact values, the period changes the numbers, and keyboard works', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.trend-svg')).toBeVisible();
+  const box = (await page.locator('.trend-svg').boundingBox())!;
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
+  await expect(page.locator('.viz-tip')).toBeVisible(); await expect(page.locator('.viz-tip .tip-row').first()).toBeVisible();
+  await page.mouse.move(box.x + box.width / 2, box.y - 60); await expect(page.locator('.viz-tip')).toHaveCount(0);
+  // legend toggles a series off and on
+  const leg = page.locator('.trend-wrap').getByRole('button', { name: /Mandates opened/ }); await expect(leg).toHaveAttribute('aria-pressed', 'true'); await leg.click(); await expect(leg).toHaveAttribute('aria-pressed', 'false'); await leg.click();
+  // keyboard: focus the chart and scrub with the arrow keys
+  await page.locator('.trend-svg').focus(); await page.keyboard.press('ArrowLeft'); await expect(page.locator('.viz-tip')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.viz-tip')).toHaveCount(0);
+  // period selector re-draws and is reflected in the URL
+  await page.getByRole('tab', { name: '1 year' }).click(); await expect(page).toHaveURL(/range=1y/); await expect(page.locator('.trend-svg')).toBeVisible();
+  await page.getByRole('tab', { name: '7 days' }).click(); await expect(page).toHaveURL(/range=7d/);
+});
+
+test('dashboard: sample preview fills every chart, is clearly labelled, and never touches your data', async ({ page }) => {
+  const db = await dbClient();
+  const before = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
+  await page.goto('/'); await page.getByRole('checkbox', { name: /Preview with sample data/ }).check();
+  await expect(page).toHaveURL(/sample=1/); await expect(page.getByText('SAMPLE', { exact: true })).toBeVisible(); await expect(page.getByText(/not your data and nothing is saved/)).toBeVisible();
+  await expect(page.getByText('Showing made-up sample records')).toBeVisible();
+  // mandates tab
+  await expect(page.locator('.stat-tile')).toHaveCount(8); await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile')).not.toHaveCount(0); await expect(page.locator('.fn-row')).not.toHaveCount(0);
+  await expect(page.locator('.heat-cell').first()).toBeVisible(); await expect(page.locator('.insight')).not.toHaveCount(0); await expect(page.locator('.delta').first()).toBeVisible();
+  await expect(page.locator('.donut').first().locator('.dn-big')).not.toHaveText('0');
+  // clicking a slice focuses every chart; clearing restores them
+  await page.locator('.donut').first().getByRole('button', { name: /^Overdue/ }).click(); await expect(page.locator('.fchip')).toContainText('Status: Overdue');
+  await page.getByRole('button', { name: /Remove Status focus/ }).click();
+  // candidates tab
+  await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source quality')).toBeVisible(); await expect(page.locator('.fn-row')).not.toHaveCount(0);
+  await expect(page.locator('.stat-tile .delta').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/shots/dashboard-sample.png', fullPage: true });
+  // sample rows must not navigate to real records
+  const url = page.url(); await page.locator('.hb-row').first().click({ force: true }); expect(page.url()).toBe(url);
+  // leave the preview
+  await page.getByRole('button', { name: 'Back to my data' }).click(); await expect(page).not.toHaveURL(/sample=1/); await expect(page.getByText('SAMPLE', { exact: true })).toHaveCount(0);
+  const after = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
+  expect(after).toEqual(before);
+});
+
+test('mandates page: charts strip filters the list', async ({ page }) => {
+  await openMenu(page, 'Mandates');
+  await expect(page.getByText('At a glance')).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
+  await page.locator('.donut').first().getByRole('button', { name: /^Active/ }).click(); await expect(page).toHaveURL(/view=active/);
+  await page.locator('.donut').first().getByRole('button', { name: /^Active/ }).click(); await expect(page).not.toHaveURL(/view=active/);
+  await page.getByRole('button', { name: 'Hide charts' }).click(); await expect(page.locator('.donut-svg')).toHaveCount(0); await page.getByRole('button', { name: 'Show charts' }).click(); await expect(page.locator('.donut-svg').first()).toBeVisible();
 });
 
 test('The Slate: quick add, tick/strike/persist, sub-tasks with progress, reopen', async ({ page }) => {
@@ -249,6 +315,13 @@ test('The Slate: detailed task with custom recurrence, reminder, follow-up, diff
   await expect.poll(async () => (await db.from('slate_tasks').select('id').eq('title', `${T} Pipeline review`)).data?.length, { timeout: 15000 }).toBe(1);
   const { data } = await db.from('slate_tasks').select('*').eq('title', `${T} Pipeline review`).single();
   expect(data).toMatchObject({ repeat: 'custom', rec_days: [1, 4], due_time: '10:00:00', reminder_time: '09:50:00', followup_minutes: 30, difficulty: 'extra_focus', est_minutes: 60 });
+});
+
+test('The Slate: productivity trends render from real completions', async ({ page }) => {
+  await openMenu(page, 'The Slate');
+  await expect(page.getByText('Productivity trends')).toBeVisible(); await expect(page.locator('.trend-svg')).toBeVisible(); await expect(page.getByText('Completion rate')).toBeVisible();
+  await expect(page.getByText('Effort mix')).toBeVisible(); await expect(page.getByText('Consistency')).toBeVisible();
+  await page.getByRole('button', { name: '7 days' }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
 });
 
 test('calendar: drag moves a task, resizing stores the real duration and keeps the estimate', async ({ page }) => {

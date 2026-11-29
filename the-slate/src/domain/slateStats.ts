@@ -42,3 +42,31 @@ export function slateStats(allTasks: Task[], overrides: TaskOverride[], done: Ta
   };
 }
 export { progressFor, diffDays };
+
+// ------------------------------------------------------------------------------------------------ trends
+export interface TrendDay { day: DateStr; planned: number; done: number; pct: number; minutesDone: number; estDone: number; points: number }
+export interface SlateTrend {
+  days: TrendDay[]; planned: number; done: number; pct: number; prevPct: number | null; prevDone: number; points: number;
+  byDifficulty: { key: string; label: string; value: number }[]; /** completions per day, for a consistency calendar */ heat: { day: DateStr; kind: string; n: number }[];
+}
+/**
+ * How the last `days` days went (and the `days` before, for comparison): what was planned, what got done, how much effort,
+ * and how the real scheduled time compared with the original estimate. Skips days in the future.
+ */
+export function slateTrend(allTasks: Task[], overrides: TaskOverride[], done: TaskDone[], today: DateStr, days = 30): SlateTrend {
+  const top = allTasks.filter((t) => !t.archived_at && !t.parent_id); const from = addDays(today, -(days * 2 - 1));
+  const occ = expandOccurrences(top, overrides, done, from, today); const by = new Map<DateStr, typeof occ>();
+  for (const o of occ) by.set(o.day, [...(by.get(o.day) ?? []), o]);
+  const row = (day: DateStr): TrendDay => {
+    const xs = by.get(day) ?? []; const d = xs.filter((o) => o.done);
+    return { day, planned: xs.length, done: d.length, pct: xs.length ? Math.round((d.length / xs.length) * 100) : 0, minutesDone: d.reduce((s, o) => s + o.minutes, 0), estDone: d.reduce((s, o) => s + o.estMinutes, 0), points: d.reduce((s, o) => s + points(o.task), 0) };
+  };
+  const all = Array.from({ length: days * 2 }, (_, i) => row(addDays(from, i))); const cur = all.slice(days); const prev = all.slice(0, days);
+  const sum = (xs: TrendDay[], k: 'planned' | 'done' | 'points') => xs.reduce((s, x) => s + x[k], 0);
+  const planned = sum(cur, 'planned'); const dn = sum(cur, 'done'); const pPlanned = sum(prev, 'planned'); const pDone = sum(prev, 'done');
+  const diff = DIFFICULTIES.map((d) => ({ key: d.value as string, label: d.label, value: occ.filter((o) => o.done && o.day > addDays(today, -days) && o.task.difficulty === d.value).length }));
+  return {
+    days: cur, planned, done: dn, pct: planned ? Math.round((dn / planned) * 100) : 0, prevPct: pPlanned ? Math.round((pDone / pPlanned) * 100) : null, prevDone: pDone, points: sum(cur, 'points'),
+    byDifficulty: diff, heat: all.filter((d) => d.done > 0).map((d) => ({ day: d.day, kind: 'done', n: d.done })),
+  };
+}

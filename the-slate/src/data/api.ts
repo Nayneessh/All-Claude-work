@@ -8,6 +8,7 @@ import type { CandidateInput } from '../domain/nl/candidateParser';
 import type { FunnelRow, ActivityRow } from '../domain/analytics';
 import type { DateStr } from '../lib/time';
 
+export interface FlowRaw { candidate_id: string; mandate_id: string | null; from_stage: string | null; to_stage: string; to_status: string; changed_at: string }
 const PAGE = 1000;
 /** PostgREST caps responses; fetch every page so dashboards never silently truncate. */
 async function all<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
@@ -102,6 +103,8 @@ export const api = {
   },
   activities: (mandateId: string) => must(supabase.from('recruitment_activities').select('id,mandate_id,candidate_id,kind,meaningful,summary,detail,occurred_at').eq('mandate_id', mandateId).order('occurred_at', { ascending: false }).limit(100)) as Promise<Activity[]>,
   activitySummary: async (sinceIso: string) => ((await must(supabase.rpc('slate_activity_summary', { p_since: sinceIso }))) as ActivityRow[]),
+  /** Every status/stage change, reduced to what the dashboards plot (trends and the "ever reached" funnel). Paged so nothing is silently cut off. */
+  flowRaw: () => all<FlowRaw>((a, b) => supabase.from('candidate_status_history').select('candidate_id,mandate_id,from_stage,to_stage,to_status,changed_at').order('changed_at').order('id').range(a, b)),
   funnel: async (mandate?: string) => (await must(supabase.rpc('slate_funnel', { p_mandate: mandate ?? null }))) as FunnelRow[],
 
   // ---------------------------------------------------------------- config / settings

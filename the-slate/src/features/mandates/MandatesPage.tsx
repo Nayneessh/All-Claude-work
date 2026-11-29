@@ -9,6 +9,7 @@ import { applyMandateFilters, DEFAULT_FILTERS, distinct, type MandateFilters, ty
 import { URGENCIES } from '../../domain/types';
 import { BandLegend, MandateCard } from './MandateCard';
 import { MandateForm } from './MandateForm';
+import { MandatesStrip } from './MandatesStrip';
 
 const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'idle', label: 'Idle' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'overdue', label: 'Overdue' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }];
@@ -47,6 +48,7 @@ export default function MandatesPage() {
           <Kpi n={k.closed} label="Closed" tone="grey" onClick={() => set({ view: 'closed' })} />
           <Kpi n={k.nearClose} label="Nearing close" tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
         </div>
+        <MandatesStrip rows={rows} today={today} inactivityDays={settings.inactivityDays} filters={f} onFilter={set} />
         <div className="card pad stack">
           <div className="row wrap">
             <div className="grow" style={{ minWidth: 220 }}><TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="Search title, company, location, consultant…" aria-label="Search mandates" /></div>

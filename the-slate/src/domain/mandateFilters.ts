@@ -6,6 +6,8 @@ export interface MandateFilters { q: string; view: MandateView; urgency: string;
 export const DEFAULT_FILTERS: MandateFilters = { q: '', view: 'open', urgency: '', company: '', location: '', level: '', consultant: '', status: '', sort: 'priority' };
 const URG = { Critical: 4, High: 3, Medium: 2, Low: 1 } as const;
 
+/** Same value regardless of capitalisation and stray spaces ("mumbai " = "Mumbai"). */
+const same = (a: string | null | undefined, b: string): boolean => (a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Pure filter + sort over the mandate rows loaded from the database. */
 export function applyMandateFilters(rows: MC[], f: MandateFilters, inactivityDays: number): MC[] {
   const q = f.q.trim().toLowerCase();
@@ -25,9 +27,9 @@ export function applyMandateFilters(rows: MC[], f: MandateFilters, inactivityDay
       case 'all': break;
     }
     if (f.urgency && m.urgency !== f.urgency) return false;
-    if (f.company && m.company_name !== f.company) return false;
-    if (f.location && m.location !== f.location) return false;
-    if (f.level && m.level !== f.level) return false;
+    if (f.company && !same(m.company_name, f.company)) return false;
+    if (f.location && !same(m.location, f.location)) return false;
+    if (f.level && !same(m.level, f.level)) return false;
     if (f.status && m.status !== f.status) return false;
     if (f.consultant && !m.consultants.includes(f.consultant)) return false;
     if (q) {

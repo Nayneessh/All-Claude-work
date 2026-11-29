@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
-import { slateStats } from '../../domain/slateStats';
+import { useMemo, useState } from 'react';
+import { slateStats, slateTrend } from '../../domain/slateStats';
+import { activityGrid, bucketsFor, countByBucket } from '../../domain/dash';
+import { ChartCard, Columns, Delta, Donut, Heat, StatTile, Trend } from '../../ui/viz';
 import type { Task, TaskDone, TaskOverride } from '../../domain/types';
-import { dayName, dow, fmtDuration, type DateStr } from '../../lib/time';
+import { dayName, dow, fmtDateShort, fmtDuration, type DateStr } from '../../lib/time';
 import { Kpi } from '../../ui/charts';
 import { Progress, Ring } from '../../ui/kit';
 
@@ -9,6 +11,7 @@ import { Progress, Ring } from '../../ui/kit';
 export function SlateDashboard({ tasks, overrides, done, today, weekStartsOn }: { tasks: Task[]; overrides: TaskOverride[]; done: TaskDone[]; today: DateStr; weekStartsOn: 0 | 1 }) {
   const s = useMemo(() => slateStats(tasks, overrides, done, today, weekStartsOn), [tasks, overrides, done, today, weekStartsOn]);
   return (
+    <>
     <div className="card pad stack">
       <div className="row wrap gap-l">
         <div className="row"><Ring pct={s.completionPct} color="var(--green-2)" /><div><div className="bold">Today</div><div className="small muted">{s.todayDone} of {s.todayTotal} done</div></div></div>
@@ -24,6 +27,43 @@ export function SlateDashboard({ tasks, overrides, done, today, weekStartsOn }: 
             <div className="tiny muted">{dayName(dow(d.day)).slice(0, 2)}</div></div>)}</div></div>
         <div><div className="lbl" style={{ marginBottom: 6 }}>Recurring tasks · last 14 days</div>
           {s.recurring.length === 0 ? <div className="muted small">No recurring tasks yet.</div> : <div className="stack-s">{s.recurring.slice(0, 4).map((r) => <div key={r.id} className="row small"><span className="grow trunc">{r.title}</span><div style={{ width: 90 }}><Progress pct={r.pct} tone={r.pct < 50 ? 'red' : undefined} /></div><b style={{ width: 38, textAlign: 'right' }}>{r.pct}%</b></div>)}</div>}</div>
+      </div>
+    </div>
+    <SlateTrends tasks={tasks} overrides={overrides} done={done} today={today} />
+    </>
+  );
+}
+
+const DIFF_COLOR: Record<string, string> = { easy: 'var(--viz-6)', moderate: 'var(--viz-2)', focus: 'var(--viz-1)', extra_focus: 'var(--viz-5)' };
+/** Productivity over time: planned vs completed per day, how effort splits by difficulty, estimate vs real time, and a consistency calendar. */
+function SlateTrends({ tasks, overrides, done, today }: { tasks: Task[]; overrides: TaskOverride[]; done: TaskDone[]; today: DateStr }) {
+  const [days, setDays] = useState<7 | 30>(30); const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const t = useMemo(() => slateTrend(tasks, overrides, done, today, days), [tasks, overrides, done, today, days]);
+  const buckets = useMemo(() => bucketsFor(today, days), [today, days]);
+  const heat = useMemo(() => activityGrid(done.filter((d) => !d.undone_at).map((d) => ({ day: d.day, kind: 'done', n: 1 })), today, 13), [done, today]);
+  const week = useMemo(() => slateTrend(tasks, overrides, done, today, 7).days, [tasks, overrides, done, today]);
+  const series = [{ key: 'planned', label: 'Planned', color: 'var(--viz-1)', values: t.days.map((d) => d.planned) }, { key: 'done', label: 'Completed', color: 'var(--viz-3)', values: t.days.map((d) => d.done) }];
+  const empty = t.planned === 0 && t.prevDone === 0; const vs = days === 7 ? '7 days' : '30 days';
+  const cmp = { cur: t.pct, prev: t.prevPct ?? 0, delta: t.prevPct === null ? 0 : t.pct - t.prevPct, pct: t.prevPct === null || t.prevPct === 0 ? null : Math.round(((t.pct - t.prevPct) / t.prevPct) * 100) };
+  const doneSeries = countByBucket(done.filter((d) => !d.undone_at).map((d) => d.day), bucketsFor(today, days * 2));
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <div className="row wrap"><h2 style={{ fontSize: 14, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--gold-2)' }}>Productivity trends</h2>
+        <div className="right"><div className="seg" role="group" aria-label="Period">{([7, 30] as const).map((d) => <button type="button" key={d} className={days === d ? 'on' : ''} aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>)}</div></div></div>
+      <div className="stat-tiles" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        <StatTile label="Completion rate" value={`${t.pct}%`} tone="green" delta={t.prevPct === null ? undefined : <Delta c={cmp} vs={vs} />} sub={t.prevPct === null ? `${t.done} of ${t.planned} planned` : `${t.done} of ${t.planned} · was ${t.prevPct}% before`} />
+        <StatTile label="Tasks completed" value={t.done} tone="gold" spark={doneSeries} split={Math.floor(doneSeries.length / 2)} sub={`${t.prevDone} in the previous ${vs}`} />
+        <StatTile label="Points earned" value={t.points} tone="blue" sub={`from ${t.done} completed tasks`} />
+      </div>
+      <div className="viz-grid">
+        <div className="c12"><ChartCard title="Planned vs completed" sub={`per day · last ${vs}`} wide empty={empty} emptyText="No tasks yet — add one above and your trend will appear here." table={{ head: ['Day', 'Planned', 'Completed', 'Rate'], rows: t.days.map((d) => [fmtDateShort(d.day), d.planned, d.done, `${d.pct}%`]) }}>
+          <Trend buckets={buckets.length === t.days.length ? buckets : t.days.map((d) => ({ label: fmtDateShort(d.day), long: fmtDateShort(d.day) }))} series={series} hidden={hidden} onToggle={(k) => setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; })} ariaLabel="Tasks planned and completed per day" height={220} /></ChartCard></div>
+        <div className="c4"><ChartCard title="Effort mix" sub={`completed tasks by difficulty · last ${vs}`} empty={t.byDifficulty.every((x) => x.value === 0)} emptyText="Nothing completed in this period." table={{ head: ['Difficulty', 'Completed'], rows: t.byDifficulty.map((x) => [x.label, x.value]) }}>
+          <Donut data={t.byDifficulty.map((x) => ({ key: x.key, label: x.label, value: x.value, color: DIFF_COLOR[x.key] }))} centerLabel="completed" ariaLabel="Completed tasks by difficulty" /></ChartCard></div>
+        <div className="c4"><ChartCard title="Estimate vs real time" sub="last 7 days · minutes on tasks you completed" empty={week.every((d) => d.done === 0)} emptyText="Complete a task to compare." table={{ head: ['Day', 'Estimated (min)', 'Scheduled (min)'], rows: week.map((d) => [fmtDateShort(d.day), d.estDone, d.minutesDone]) }}>
+          <Columns ariaLabel="Estimated and scheduled minutes per day" series={[{ key: 'est', label: 'Estimated', color: 'var(--viz-2)' }, { key: 'real', label: 'Scheduled', color: 'var(--viz-1)' }]} cats={week.map((d) => ({ key: d.day, label: dayName(dow(d.day)).slice(0, 3), values: { est: d.estDone, real: d.minutesDone } }))} height={200} /></ChartCard></div>
+        <div className="c4"><ChartCard title="Consistency" sub="completions per day · last 13 weeks" empty={heat.every((w) => w.cells.every((c) => c.n === 0))} emptyText="Nothing completed yet." table={{ head: ['Week starting', 'Completed'], rows: heat.map((w) => [fmtDateShort(w.start), w.cells.reduce((a, c) => a + c.n, 0)]) }}>
+          <Heat weeks={heat} ariaLabel="Tasks completed per day" unit="completed" /></ChartCard></div>
       </div>
     </div>
   );

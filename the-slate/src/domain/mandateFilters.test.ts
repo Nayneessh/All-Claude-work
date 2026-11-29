@@ -28,4 +28,7 @@ describe('mandate filters (on loaded database rows)', () => {
     expect(ids({ q: 'michael' })).toEqual(['a']); expect(ids({ q: 'infinx cfo' })).toEqual(['a']); expect(ids({ q: 'infinx coo' })).toEqual([]); expect(ids({ q: 'chen' })).toEqual(['b']);
   });
   it('"most idle" sorts by days without activity', () => { expect(ids({ sort: 'idle' })[0]).toBe('a'); });
+  it('company and location match whatever capitalisation or spacing was typed', () => {
+    expect(ids({ view: 'all', company: 'infinx' })).toEqual(expect.arrayContaining(['a', 'e'])); expect(ids({ view: 'all', location: ' mumbai ' })).not.toContain('b'); expect(ids({ view: 'all', location: 'MUMBAI', company: 'Infinx' }).sort()).toEqual(['a', 'e']);
+  });
 });
