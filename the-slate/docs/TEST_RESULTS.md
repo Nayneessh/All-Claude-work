@@ -1,17 +1,17 @@
-# Test results — 28 November 2026
+# Test results — 29 November 2026 (dashboards release; first recorded 28 November)
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
 ## Verdict
 | Layer | Result |
 |---|---|
-| Unit + database tests | **159 / 159 passed** (12 files) |
-| End-to-end, local build | **17 / 17 passed** |
-| End-to-end, deployed preview (Vercel) | **17 / 17 passed** |
-| End-to-end, **production URL** | **17 / 17 passed** |
-| Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** |
+| Unit + database tests | **219 / 219 passed** (15 files) — 159 before the dashboard work, 60 added |
+| End-to-end, local build | **22 / 22 passed** |
+| End-to-end, deployed preview (Vercel) | **22 / 22 passed** |
+| End-to-end, **production URL** (after release) | smoke: shell, sample-preview dashboard, phone layout — **5 / 5 passed** (full 22/22 ran on the identical preview build) |
+| Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
 | Daily health check against production | **OK** — 10 passed, 3 warnings (explained below), 0 failed, 4 skipped (secrets not configured) |
-| Backup: create → re-download → checksum → counts | **ok, verified** (run 28 Nov 2026 13:30 UTC) |
+| Backup: create → re-download → checksum → counts | **ok, verified**; the scheduled nightly job also ran on its own at 02:00 IST on 29 Nov |
 | Restore round trip (backup a populated DB → restore into an empty one → compare) | **passed** (automated) |
 
 ## 1. Unit and database tests — `npm test`
@@ -30,8 +30,15 @@ Run against a real Postgres engine (PGlite) with the actual migration files, wit
 | `src/domain/recurrence.test.ts`, `quickTask.test.ts` | 7 + 7 | Once / daily / Mon–Fri / custom; quick-add text parsing |
 | `src/domain/mandateFilters.test.ts`, `calendar.test.ts` | 6 + 6 | filters and sort; calendar placement, drag and resize maths (estimate vs actual kept separate) |
 
+## 1b. Dashboard release (29 Nov 2026) — what the new tests cover
+- `src/ui/viz/scale.test.ts` (18): axis ticks (whole numbers for counts), compact numbers, donut geometry, **treemap tiles exactly cover the area and never overlap**, colour mixing and readable ink.
+- `src/domain/dash.test.ts` (39): period windows and buckets, previous-period comparison (no percentage when there is nothing to compare), cross-filtering of mandates **and** their candidates/events, event streams, time to fill, location/source/level statistics with spelling merged, the "ever reached" funnel, the biggest-leak rule, every finding rule with its minimum sample size, and consistency of the sample dataset (no future dates, counters equal rows, funnel never grows).
+- `src/domain/slateStats.test.ts` (5): productivity trend, previous-period comparison, difficulty mix, moved occurrences.
+- E2E (5 new): real-data charts and counts equal the database; table view; click-to-focus chips; hover tooltip, legend toggle, ← → / Esc keyboard scrubbing, period selector; sample preview labelled and **never changes the database counts**; Mandates strip filters the list; Slate trends; phone layout has no horizontal scroll (this caught and fixed a real first-paint overflow).
+- Visual review: both tabs, the Mandates strip, the Slate block and the phone layout were rendered and inspected; defects found that way (page overflow, overlapping axis labels, fractional ticks on counts, truncated labels, empty sample funnel) were fixed before release.
+
 ## 2. End-to-end (Playwright, Chromium; desktop + phone-sized profile)
-17 tests, identical on local, preview and production: shell and six menu items; "YOUR LOGO HERE" placeholder; mandate creation with every field, consultant and JD upload; opening a card straight after searching (**regression test** for a race found during deployment — fails without the fix, passes with it); JD replace with history kept and `.exe` refused; natural-language mandate (nothing saved before confirmation; inferred values flagged; missing info highlighted); candidate form, natural-language entry, duplicate warning, partial-text search and filters; lifecycle (reject needs a reason, drop is a separate classification, history append-only); dashboard numbers on both tabs; quick-add, tick/strike, sub-tasks with progress, reopen; detailed task with custom recurrence, reminder, follow-up, difficulty, duration; calendar drag (moves) and resize (stores real duration, **keeps the estimate**); moving one occurrence of a recurring task leaves the series alone; SOP autosave and reload; settings persistence, a new "source" appears in the candidate form, export downloads; no horizontal overflow on a narrow screen.
+22 tests (17 original + 5 for the dashboards, see 1b), identical on local and preview: shell and six menu items; "YOUR LOGO HERE" placeholder; mandate creation with every field, consultant and JD upload; opening a card straight after searching (**regression test** for a race found during deployment — fails without the fix, passes with it); JD replace with history kept and `.exe` refused; natural-language mandate (nothing saved before confirmation; inferred values flagged; missing info highlighted); candidate form, natural-language entry, duplicate warning, partial-text search and filters; lifecycle (reject needs a reason, drop is a separate classification, history append-only); dashboard numbers on both tabs; quick-add, tick/strike, sub-tasks with progress, reopen; detailed task with custom recurrence, reminder, follow-up, difficulty, duration; calendar drag (moves) and resize (stores real duration, **keeps the estimate**); moving one occurrence of a recurring task leaves the series alone; SOP autosave and reload; settings persistence, a new "source" appears in the candidate form, export downloads; no horizontal overflow on a narrow screen.
 All data written by the tests is in one throw-away account and is removed after each run (`scripts/e2e-cleanup.mjs`).
 
 ## 3. Security smoke on production — `scripts/smoke/prod-isolation.mjs`
@@ -46,8 +53,9 @@ All data written by the tests is in one throw-away account and is removed after 
 ## 5. Deployments verified
 | | ID | Result |
 |---|---|---|
-| Preview with the fix | `dpl_A9p671SoEWsvPQbSQBSq35nw9yJ6` | 17/17 E2E |
-| **Production** | `dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb` (commit `60357e7`) | 17/17 E2E, all six routes 200, deep links work, CSP/HSTS/frame/nosniff headers present, same bundle hash as tested |
+| Preview of this release | `dpl_7KFMyCpAPTa6AG4jK2Hup2uBe6Wi` | 22/22 E2E |
+| **Production (dashboards release)** | `dpl_2gXuMkCpSn1MR2N9vtDX9AvTsA9D` (commit `9c72b1f`) | built from the commit that passed 22/22 on preview; routes 200, headers present, health check ✅, isolation 47/47, smoke 5/5 |
+| Previous production | `dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb` (commit `60357e7`) | kept for rollback |
 | Previous production (rollback) | `dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL` | kept |
 
 ## 6. Not tested (cannot be from here) — please check yourself
