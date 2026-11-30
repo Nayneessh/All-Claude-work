@@ -211,9 +211,12 @@ test('candidate lifecycle: stage change, reject needs a reason, drop is separate
 test('dashboard: live numbers and real charts on both tabs, funnel, joining tracker, click-to-focus', async ({ page }) => {
   await page.goto('/');
   const db = await dbClient();
-  const { count: open } = await db.from('mandates').select('*', { count: 'exact', head: true }).in('status', ['active', 'on_hold']);
   await expect(page.getByText('What stands out')).toBeVisible();
-  await expect(page.locator('.stat-tile', { hasText: 'Open mandates' }).locator('.st-value')).toHaveText(String(open));
+  // Total mandates = every mandate in the database; Active mandates = the donut's "Active" slice (never more than the total)
+  const { count: allMandates } = await db.from('mandates').select('*', { count: 'exact', head: true });
+  await expect(page.locator('.stat-tile', { hasText: 'Total mandates' }).locator('.st-value')).toHaveText(String(allMandates));
+  const activeValue = await page.locator('.stat-tile', { hasText: 'Active mandates' }).locator('.st-value').innerText(); expect(Number(activeValue)).toBeLessThanOrEqual(allMandates!);
+  await expect(page.locator('.donut').first().locator('.dn-row', { hasText: 'Active' }).first().locator('b')).toHaveText(activeValue);
   // real charts, drawn from the records created above
   await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.trend-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
   await expect(page.getByText('Critical attention')).toBeVisible(); await expect(page.getByText('Conversion funnel')).toBeVisible(); await expect(page.locator('.fn-row').first()).toBeVisible();
@@ -314,8 +317,9 @@ test('dashboard: tooltips carry the real numbers (tile, finding, stacked segment
   const tip = page.locator('.viz-tip');
   /** scroll first and let the scroll event pass (scrolling hides a tooltip, by design), then hover */
   const hover = async (sel: import('@playwright/test').Locator) => { await page.mouse.move(0, 0); await sel.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await sel.hover(); };
-  await hover(page.locator('.stat-tile', { hasText: 'Open mandates' })); await expect(tip).toContainText('Every mandate that is not closed'); await expect(tip).toContainText('Active'); await expect(tip).toContainText('critical');
-  await hover(page.locator('.stat-tile', { hasText: 'Opened' }).first()); await expect(tip).toContainText('this period'); await expect(tip).toContainText('previous period'); await expect(tip).toContainText('change');
+  await hover(page.locator('.stat-tile', { hasText: 'Total mandates' })); await expect(tip).toContainText('Every mandate you have'); await expect(tip).toContainText('Active'); await expect(tip).toContainText('Closed');
+  await hover(page.locator('.stat-tile', { hasText: 'Active mandates' })); await expect(tip).toContainText('Never more than the total'); await expect(tip).toContainText('Inactive');
+  await hover(page.locator('.stat-tile', { hasText: 'Candidates added' }).first()); await expect(tip).toContainText('this period'); await expect(tip).toContainText('previous period'); await expect(tip).toContainText('change');
   await hover(page.locator('.insight').first()); await expect(tip).toContainText('The numbers behind this finding');
   // a stacked-bar segment: the hovered part is highlighted and the row total is listed
   await hover(page.locator('.hb-bar > i[data-seg]').first()); await expect(tip.locator('.tip-row.hot')).toHaveCount(1); await expect(tip).toContainText('Total');

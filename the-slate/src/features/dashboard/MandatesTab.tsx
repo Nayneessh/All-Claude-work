@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agencyStats, agingBy, criticalAttention, funnelSteps, summarizeActivity, upcomingJoiners, type ActivityRangeKey, type AgingBy } from '../../domain/analytics';
-import { activityGrid, computeFunnel, countByBucket, eventDays, foldStacks, locationStats, mandateInsights, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, without, STATE_META,
+import { activityGrid, bucketsFor, computeFunnel, countByBucket, eventDays, foldStacks, locationStats, mandateInsights, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, without, STATE_META,
   type DashFilter, type Insight, type RangeKey } from '../../domain/dash';
-import { fmtDateShort } from '../../lib/time';
+import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
 import { Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, Trend, Treemap, ChartCard, TipBody, TipRow, tipProps, type BarRow, type TreeItem } from '../../ui/viz';
 import { urgencyChip } from '../mandates/MandateCard';
@@ -31,25 +31,29 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const onInsight = (i: Insight) => { if (i.filter) setFilter((f) => ({ ...f, ...i.filter })); else if (i.href) drill(i.href); };
 
   // ---- headline tiles
-  const opened = metric(ev.opened, today, days); const filled = metric(ev.filled, today, days); const cands = metric(ev.candidates, today, days); const offers = metric(ev.offered, today, days); const joins = metric(ev.joined, today, days);
+  const filled = metric(ev.filled, today, days); const cands = metric(ev.candidates, today, days); const offers = metric(ev.offered, today, days); const joins = metric(ev.joined, today, days);
   const ttf = useMemo(() => timeToFill(full.mcs, today, days, tz), [full.mcs, today, days, tz]);
-  const openAt = (d: string) => ev.opened.filter((x) => x <= d).length - ev.filled.filter((x) => x <= d).length - ev.cancelled.filter((x) => x <= d).length;
-  const winStart = buckets[0].from; const openStart = Math.max(0, openAt(new Date(new Date(winStart + 'T00:00:00Z').getTime() - 86_400_000).toISOString().slice(0, 10)));
-  const openSpark = useMemo(() => buckets.map((b) => Math.max(0, openAt(b.to))), [buckets, ev]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openLabels = buckets.map((b) => `Open at the end of ${b.long}`);
+  // Total = every mandate. Each has exactly one received day (clamped to today so a later-dated one is still counted, not lost). Active = the healthy state only.
+  const received = ev.opened.map((d) => (d > today ? today : d)); const totalAt = (d: string) => received.filter((x) => x <= d).length;
+  const winStart = buckets[0].from; const total = full.mcs.length; const totalStart = totalAt(addDays(winStart, -1)); const activeN = full.mcs.filter((x) => x.clock.state === 'active').length;
+  const sb2 = bucketsFor(today, days * 2); const totalSpark = sb2.map((b) => totalAt(b.to)); const totalLabels = sb2.map((b) => `Total at the end of ${b.long}`);
   const attention = useMemo(() => criticalAttention(full.mcs, { inactivityDays, limit: 8 }), [full.mcs, inactivityDays]);
-  const idleN = open.filter((x) => x.m.status === 'active' && x.clock.idleDays >= inactivityDays).length;
 
 
   // ---- what each number is made of (shown on hover)
-  const states = stateMix(full.mcs); const later = ev.opened.filter((d) => d > today).length; const futureOpen = open.filter((x) => (x.m.received_on ?? '') > today).length;
-  const tipOpen = (
-    <TipBody title="Open mandates" def="Every mandate that is not closed right now — whatever its received date.">
-      {states.filter((x) => x.key !== 'closed').map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} />)}
-      <TipRow value={open.filter((x) => x.m.urgency === 'Critical').length} label="of them critical" /><TipRow value={openStart} label={`were already open at the start of the period (${fmtDateShort(winStart)})`} />
-      {futureOpen > 0 && <TipRow value={futureOpen} label="have a received date after today (open, but not yet “received”)" />}
+  const states = stateMix(full.mcs); const later = ev.opened.filter((d) => d > today).length;
+  const notActive = states.filter((x) => x.key !== 'active' && x.value > 0).map((x) => `${x.value} ${x.label.toLowerCase()}`).join(' · ');
+  const tipTotal = (
+    <TipBody title="Total mandates" def="Every mandate you have, open or closed. Total = Active + Inactive + On hold + Overdue + Closed.">
+      {states.map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} />)}
+      <TipRow value={totalStart} label={`already existed at the start of the period (${fmtDateShort(winStart)})`} />
+      {later > 0 && <TipRow value={later} label="have a received date after today" />}
     </TipBody>);
-  const tipOpened = <PeriodTip title="Opened (received)" def="Mandates whose received date — or, if that is blank, the day they were created — falls in the period." cmp={opened.cmp} today={today} days={days} foot={later > 0 ? `${later} more ${later === 1 ? 'mandate has' : 'mandates have'} a received date after today and ${later === 1 ? 'is' : 'are'} not counted yet.` : undefined} />;
+  const tipActive = (
+    <TipBody title="Active mandates" def="Open, with recent activity, not on hold and not past their target close. Never more than the total — the others below are the difference.">
+      {states.map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} hot={x.key === 'active'} />)}
+      <TipRow value={total} label="total mandates" />
+    </TipBody>);
   const tipFilled = <PeriodTip title="Filled" def="Mandates closed as filled in the period." cmp={filled.cmp} today={today} days={days} />;
   const tipTtf = (
     <TipBody title="Average time to fill" def="Days from the work-start date (or received date) to the day the mandate closed, for mandates filled in the period.">
@@ -106,8 +110,8 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
       <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
 
       <div className="stat-tiles" aria-label="Headline numbers">
-        <StatTile label="Open mandates" value={open.length} tone="gold" delta={<Delta c={{ cur: open.length, prev: openStart, delta: open.length - openStart, pct: openStart ? Math.round(((open.length - openStart) / openStart) * 100) : null }} neutral vs={vs} />} spark={openSpark} split={Math.max(1, Math.floor(openSpark.length / 2))} sub={`${idleN} idle · ${open.filter((x) => x.m.urgency === 'Critical').length} critical`} tip={tipOpen} sparkLabels={openLabels} />
-        <StatTile label="Opened" value={opened.cmp.cur} tone="gold" delta={<Delta c={opened.cmp} vs={vs} />} spark={opened.spark} split={opened.split} sub={`vs ${opened.cmp.prev} in the previous ${vs}`} tip={tipOpened} sparkLabels={opened.labels} />
+        <StatTile label="Total mandates" value={total} tone="gold" delta={<Delta c={{ cur: total, prev: totalStart, delta: total - totalStart, pct: totalStart ? Math.round(((total - totalStart) / totalStart) * 100) : null }} neutral vs={vs} />} spark={totalSpark} split={Math.floor(totalSpark.length / 2)} sparkLabels={totalLabels} sub={`${open.length} open · ${total - open.length} closed`} tip={tipTotal} />
+        <StatTile label="Active mandates" value={activeN} tone="green" sub={notActive ? `not active: ${notActive}` : total ? 'every mandate is active' : 'no mandates yet'} tip={tipActive} />
         <StatTile label="Filled" value={filled.cmp.cur} tone="green" delta={<Delta c={filled.cmp} vs={vs} />} spark={filled.spark} split={filled.split} sub={`vs ${filled.cmp.prev} in the previous ${vs}`} tip={tipFilled} sparkLabels={filled.labels} />
         <StatTile label="Avg time to fill" value={ttf.cur === null ? '—' : `${ttf.cur} d`} tone="blue" delta={ttf.cur !== null && ttf.prev !== null ? <Delta c={{ cur: ttf.cur, prev: ttf.prev, delta: ttf.cur - ttf.prev, pct: ttf.prev ? Math.round(((ttf.cur - ttf.prev) / ttf.prev) * 100) : null }} upIsGood={false} vs={vs} unit=" d" /> : undefined} sub={ttf.n ? `${ttf.n} filled in this period` : 'No mandate filled in this period'} tip={tipTtf} />
         <StatTile label="Candidates added" value={cands.cmp.cur} tone="blue" delta={<Delta c={cands.cmp} vs={vs} />} spark={cands.spark} split={cands.split} sub={`vs ${cands.cmp.prev} in the previous ${vs}`} tip={tipCands} sparkLabels={cands.labels} />

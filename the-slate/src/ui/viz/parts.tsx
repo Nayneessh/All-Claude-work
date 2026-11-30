@@ -66,8 +66,9 @@ export const TipBody = ({ title, def, children, foot }: { title: ReactNode; def?
 const ARROW = { up: '▲', down: '▼', flat: '▬' } as const;
 /** Change vs the previous period. Colour = direction × whether up is good; the arrow and the words carry it without colour. */
 export function Delta({ c, upIsGood = true, neutral, vs, unit = '' }: { c: Compare; upIsGood?: boolean; neutral?: boolean; vs: string; unit?: string }) {
+  if (c.pct === null || (c.cur === 0 && c.prev === 0)) return null; // nothing to compare (no earlier value, or nothing at all): a "New" or "No change" pill adds nothing — the tile's own text gives the earlier value
   const d = c.delta === 0 ? 'flat' : c.delta > 0 ? 'up' : 'down'; const good = d === 'flat' || neutral ? null : (d === 'up') === upIsGood;
-  const text = d === 'flat' ? 'No change' : c.pct === null ? 'New' : `${Math.abs(c.pct)}%`;
+  const text = d === 'flat' ? 'No change' : `${Math.abs(c.pct)}%`;
   return <span className={`delta ${good === null ? 'flat' : good ? 'good' : 'bad'}`} aria-label={`${d === 'flat' ? 'unchanged' : d} ${text}, ${c.cur}${unit} now vs ${c.prev}${unit} in the ${vs} before`}>
     <span aria-hidden="true">{ARROW[d]}</span> {text}</span>;
 }
