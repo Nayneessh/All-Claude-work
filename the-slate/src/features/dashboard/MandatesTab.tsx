@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agencyStats, agingBy, criticalAttention, funnelSteps, summarizeActivity, upcomingJoiners, type ActivityRangeKey, type AgingBy } from '../../domain/analytics';
-import { activityGrid, bucketsFor, computeFunnel, countByBucket, eventDays, foldStacks, locationStats, mandateInsights, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, without, STATE_META,
-  type DashFilter, type Insight, type RangeKey } from '../../domain/dash';
+import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket, eventDays, eventNames, foldStacks, locationStats, locKey, mandateInsights, mandateNames, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, withStackNames, without, STATE_META,
+  type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey } from '../../domain/dash';
 import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
 import { Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, Trend, Treemap, ChartCard, TipBody, TipRow, tipProps, type BarRow, type TreeItem } from '../../ui/viz';
@@ -83,19 +83,27 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   // ---- trend
   const trend = SERIES.map((s) => ({ key: s.key, label: s.label, color: ENTITY[s.key], values: countByBucket(ev[s.key], buckets) }));
   const trendEmpty = trend.every((s) => s.values.every((v) => v === 0));
+  const trendNames = (k: string, i: number) => eventNames(full, k as never, buckets[i].from, buckets[i].to, tz);
   const toggle = (k: string) => setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   // ---- mixes (each chart ignores its own dimension so you can always switch)
-  const mixState = stateMix(view('state').mcs); const mixUrg = urgencyByState(view('urgency').mcs);
-  const levels = foldStacks(stateStacks(view('level').mcs, (m) => m.level, '(no level)'), 7);
-  const companies = foldStacks(stateStacks(view('company').mcs, (m) => m.company_name, '(no company)'), 8);
+  // Every number below also carries the role titles behind it, listed on hover.
+  const sv = view('state'); const mixState = stateMix(sv.mcs).map((x) => ({ ...x, items: mandateNames(sv.mcs.filter((c) => c.clock.state === x.key)) }));
+  const uv = view('urgency'); const mixUrg = urgencyByState(uv.mcs).map((r) => { const mine = uv.mcs.filter((c) => c.m.urgency === r.urgency); return { ...r, items: mandateNames(mine), segItems: Object.fromEntries(STATE_META.map((x) => [x.key, mandateNames(mine.filter((c) => c.clock.state === x.key))])) as Record<string, NameItem[]> }; });
+  const lvl = view('level'); const levels = withStackNames(foldStacks(stateStacks(lvl.mcs, (m) => m.level, '(no level)'), 7), lvl.mcs, (m) => m.level, '(no level)');
+  const cpv = view('company'); const companies = withStackNames(foldStacks(stateStacks(cpv.mcs, (m) => m.company_name, '(no company)'), 8), cpv.mcs, (m) => m.company_name, '(no company)', false);
   const lv = view('location'); const locs = useMemo(() => locationStats(lv.mcs, lv.pipeline, inactivityDays), [lv.mcs, lv.pipeline, inactivityDays]);
   const treeLocs = locs.filter((l) => (metricKind === 'open' ? l.open : l.candidates) > 0); const maxAge = Math.max(1, ...treeLocs.map((l) => l.avgDays));
-  const treeItems: TreeItem[] = treeLocs.map((l) => ({ key: l.key, label: l.label, value: metricKind === 'open' ? l.open : l.candidates, intensity: l.avgDays / maxAge, badge: `avg ${l.avgDays} d open`,
+  const locOf = new Map(lv.mcs.map((x) => [x.m.id, locKey(x.m.location)]));
+  const openAt = (key: string) => mandateNames(lv.mcs.filter((x) => x.clock.state !== 'closed' && locKey(x.m.location) === key));
+  const peopleAt = (key: string) => candidateNames(lv.pipeline.filter((p) => (locOf.get(p.mandate_id) ?? locKey(p.mandate_location)) === key));
+  const treeItems: TreeItem[] = treeLocs.map((l) => ({ key: l.key, label: l.label, value: metricKind === 'open' ? l.open : l.candidates, intensity: l.avgDays / maxAge, badge: `avg ${l.avgDays} d open`, items: metricKind === 'open' ? openAt(l.key) : peopleAt(l.key),
     detail: <><TipRow value={l.avgDays} label="days open on average" /><TipRow value={l.critical} label="critical" /><TipRow value={l.idle} label={`idle ${inactivityDays}+ days`} /><TipRow value={l.candidates} label="candidates" sub={`${l.joined} joined`} /></> }));
   const av = view(aging === 'company' ? 'company' : aging === 'location' ? 'location' : aging === 'level' ? 'level' : 'state');
   const ages = useMemo(() => agingBy(av.mcs, aging, data.links, data.agencies), [av.mcs, aging, data.links, data.agencies]);
   const agingKey = (label: string) => (aging === 'company' ? normKey(label === '(no company)' ? null : label, '(no company)') : aging === 'location' ? normKey(label === '(no location)' ? null : label, '(no location)') : normKey(label === '(no level)' ? null : label, '(no level)'));
+  const ageBand = (d: number) => (d <= 15 ? 'b0' : d <= 30 ? 'b16' : d <= 60 ? 'b31' : 'b61');
+  const agedNames = (rows: { text: string; sub?: string; days: number }[], dropCompany: boolean): NameItem[] => rows.map((d) => ({ text: d.text, sub: dropCompany ? `${d.days} d` : [d.sub, `${d.days} d`].filter(Boolean).join(' · ') }));
   const ag = useMemo(() => agencyStats(full.mcs, data.links, data.agencies, full.pipeline), [full, data.links, data.agencies]);
   const joiners = useMemo(() => upcomingJoiners(full.pipeline, today, 30, ctx.joiningAlertDays), [full.pipeline, today, ctx.joiningAlertDays]);
   const actTl = useMemo(() => summarizeActivity(data.activity, today, ACT_RANGE[range]), [data.activity, today, range]);
@@ -104,7 +112,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const leak = funnelLeak(funnelRows);
   const stateLegend = STATE_META.map((s) => ({ key: s.key, label: s.label, color: s.color }));
 
-  const toRows = (rows: { key: string; label: string; value: number; stack?: { key: string; label: string; value: number; color: string }[]; folded?: boolean }[]): BarRow[] => rows.map((r) => ({ key: r.key, label: r.label, value: r.value, stack: r.stack }));
+  const toRows = (rows: NamedStackRow[]): BarRow[] => rows.map((r) => ({ key: r.key, label: r.label, value: r.value, items: r.items, stack: r.stack }));
   return (
     <div className="stack" style={{ gap: 16 }}>
       <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
@@ -123,33 +131,33 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
       <GroupTitle title="Trends" sub="what is going up or down" />
       <ChartCard title="Flow over time" sub={`${days <= 31 ? 'per day' : days <= 182 ? 'per week' : 'per 4 weeks'} · hover or use ← → to read any point · click a name to show or hide it`} wide empty={trendEmpty} emptyText="No mandates opened and no candidate movement in this period."
         table={{ head: ['Period', ...trend.map((t) => t.label)], rows: buckets.map((b, i) => [b.long, ...trend.map((t) => t.values[i])]) }}>
-        <Trend buckets={buckets} series={trend} hidden={hidden} onToggle={toggle} ariaLabel="Mandates opened, candidates added, offers and joinings over time" />
+        <Trend buckets={buckets} series={trend} hidden={hidden} onToggle={toggle} itemsAt={trendNames} itemsLabel="Names" ariaLabel="Mandates opened, candidates added, offers and joinings over time" />
       </ChartCard>
 
       <GroupTitle title="Portfolio" sub="click any slice, bar or tile to focus every chart on it" />
       <div className="viz-grid">
         <div className="c4"><ChartCard title="Mandate health" sub="every mandate is in exactly one state" empty={mixState.every((s) => s.value === 0)} emptyText="No mandates yet." table={{ head: ['State', 'Mandates'], rows: mixState.map((s) => [s.label, s.value]) }}>
-          <Donut data={mixState} centerLabel="mandates" active={filter.state ?? null} onPick={(k) => pick('state', k)} ariaLabel="Mandates by state" /></ChartCard></div>
+          <Donut data={mixState} centerLabel="mandates" itemsLabel="Roles" active={filter.state ?? null} onPick={(k) => pick('state', k)} ariaLabel="Mandates by state" /></ChartCard></div>
         <div className="c4"><ChartCard title="Priority × status" sub="how urgent work is progressing" empty={mixUrg.every((r) => r.total === 0)} emptyText="No mandates yet." table={{ head: ['Priority', ...STATE_META.map((s) => s.label)], rows: mixUrg.map((r) => [r.urgency, ...STATE_META.map((s) => r[s.key])]) }}>
-          <HBars legend={stateLegend} active={filter.urgency ?? null} onPick={(k) => pick('urgency', k)} labelWidth={72} rows={mixUrg.map((r) => ({ key: r.urgency, label: r.urgency, value: r.total, stack: STATE_META.map((s) => ({ key: s.key, label: s.label, value: r[s.key], color: s.color })) }))} /></ChartCard></div>
+          <HBars legend={stateLegend} itemsLabel="Roles" active={filter.urgency ?? null} onPick={(k) => pick('urgency', k)} labelWidth={72} rows={mixUrg.map((r) => ({ key: r.urgency, label: r.urgency, value: r.total, items: r.items, stack: STATE_META.map((s) => ({ key: s.key, label: s.label, value: r[s.key], color: s.color, items: r.segItems[s.key] })) }))} /></ChartCard></div>
         <div className="c4"><ChartCard title="Hiring level" sub="seniority of the roles" empty={levels.length === 0} emptyText="No mandates yet." table={{ head: ['Level', 'Mandates'], rows: levels.map((l) => [l.label, l.value]) }}>
-          <HBars legend={stateLegend} active={filter.level ?? null} onPick={(k) => k !== '__other' && pick('level', k)} labelWidth={96} rows={toRows(levels)} /></ChartCard></div>
+          <HBars legend={stateLegend} itemsLabel="Roles" active={filter.level ?? null} onPick={(k) => k !== '__other' && pick('level', k)} labelWidth={96} rows={toRows(levels)} /></ChartCard></div>
 
         <div className="c7"><ChartCard title="Where the work is" sub="tile size = how many · colour = how long they have been open (darker → older)" empty={treeItems.length === 0} emptyText="No mandates with a location yet."
           actions={<Seg value={metricKind} onChange={setMetricKind} options={[{ value: 'open', label: 'Open mandates' }, { value: 'candidates', label: 'Candidates' }]} />}
           table={{ head: ['Location', 'Open', 'Avg days open', 'Critical', `Idle ${inactivityDays}+ d`, 'Candidates', 'Joined'], rows: treeLocs.map((l) => [l.label, l.open, l.avgDays, l.critical, l.idle, l.candidates, l.joined]) }}>
-          <Treemap items={treeItems} active={filter.location ?? null} onPick={(k) => pick('location', k)} valueLabel={metricKind === 'open' ? 'open mandates' : 'candidates'} rampLabels={['newer', 'older']} rampTip={<TipBody title="Colour = how old" def="The average number of days the open mandates in a place have been open."><TipRow value={`${Math.min(...treeLocs.map((l) => l.avgDays), 0)} d`} label="palest tile (newest)" /><TipRow value={`${maxAge} d`} label="brightest tile (oldest)" /></TipBody>} ariaLabel="Open mandates by location" /></ChartCard></div>
+          <Treemap items={treeItems} active={filter.location ?? null} onPick={(k) => pick('location', k)} itemsLabel={metricKind === 'open' ? 'Roles' : 'Candidates'} valueLabel={metricKind === 'open' ? 'open mandates' : 'candidates'} rampLabels={['newer', 'older']} rampTip={<TipBody title="Colour = how old" def="The average number of days the open mandates in a place have been open."><TipRow value={`${Math.min(...treeLocs.map((l) => l.avgDays), 0)} d`} label="palest tile (newest)" /><TipRow value={`${maxAge} d`} label="brightest tile (oldest)" /></TipBody>} ariaLabel="Open mandates by location" /></ChartCard></div>
         <div className="c5"><ChartCard title="Location league" sub="ranked by open mandates" empty={locs.filter((l) => l.open > 0).length === 0} emptyText="No open mandates." >
-          <HBars active={filter.location ?? null} onPick={(k) => pick('location', k)} labelWidth={96} rows={locs.filter((l) => l.open > 0).slice(0, 8).map((l) => ({ key: l.key, label: l.label, value: l.open, sub: `avg ${l.avgDays} d${l.critical ? ` · ${l.critical} critical` : ''}` }))} /></ChartCard></div>
+          <HBars itemsLabel="Roles" active={filter.location ?? null} onPick={(k) => pick('location', k)} labelWidth={96} rows={locs.filter((l) => l.open > 0).slice(0, 8).map((l) => ({ key: l.key, label: l.label, value: l.open, items: openAt(l.key), sub: `avg ${l.avgDays} d${l.critical ? ` · ${l.critical} critical` : ''}` }))} /></ChartCard></div>
 
         <div className="c6"><ChartCard title="Company-wise" sub="mandates per company, by status" empty={companies.length === 0} emptyText="No mandates yet." table={{ head: ['Company', 'Mandates', ...STATE_META.map((s) => s.label)], rows: companies.map((c) => [c.label, c.value, ...STATE_META.map((s) => c.stack.find((x) => x.key === s.key)?.value ?? 0)]) }}>
-          <HBars legend={stateLegend} active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} labelWidth={130} rows={toRows(companies)} /></ChartCard></div>
+          <HBars legend={stateLegend} itemsLabel="Roles" active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} labelWidth={130} rows={toRows(companies)} /></ChartCard></div>
         <div className="c6"><ChartCard title="Requirement aging" sub="open mandates: days since work started" actions={<Seg value={aging} onChange={setAging} options={[{ value: 'company', label: 'Company' }, { value: 'location', label: 'Location' }, { value: 'level', label: 'Level' }, { value: 'agency', label: 'Agency' }, { value: 'mandate', label: 'Mandate' }]} />}
           empty={ages.length === 0} emptyText="No open mandates." table={{ head: [aging, 'Open', 'Avg days', 'Oldest', '0–15', '16–30', '31–60', '60+'], rows: ages.map((a) => [a.label, a.count, a.avgDays, a.maxDays, a.b0, a.b16, a.b31, a.b61]) }}>
-          <HBars legend={AGE.map((a) => ({ key: a.key, label: a.label, color: a.color }))} labelWidth={130} max={Math.max(1, ...ages.slice(0, 8).map((a) => a.count))}
+          <HBars itemsLabel="Roles" legend={AGE.map((a) => ({ key: a.key, label: a.label, color: a.color }))} labelWidth={130} max={Math.max(1, ...ages.slice(0, 8).map((a) => a.count))}
             onPick={aging === 'company' || aging === 'location' || aging === 'level' ? (k) => pick(aging === 'company' ? 'company' : aging === 'location' ? 'location' : 'level', k) : undefined}
             active={aging === 'company' ? filter.company ?? null : aging === 'location' ? filter.location ?? null : aging === 'level' ? filter.level ?? null : null}
-            rows={ages.slice(0, 8).map((a) => ({ key: agingKey(a.label), label: a.label, value: a.count, sub: `avg ${a.avgDays} d`, stack: AGE.map((x) => ({ key: x.key, label: x.label, value: a[x.key], color: x.color })) }))} /></ChartCard></div>
+            rows={ages.slice(0, 8).map((a) => ({ key: agingKey(a.label), label: a.label, value: a.count, sub: `avg ${a.avgDays} d`, items: agedNames(a.mandates, aging === 'company'), stack: AGE.map((x) => ({ key: x.key, label: x.label, value: a[x.key], color: x.color, items: agedNames(a.mandates.filter((d) => ageBand(d.days) === x.key), aging === 'company') })) }))} /></ChartCard></div>
       </div>
 
       <GroupTitle title="Pipeline" sub="how candidates move and who delivers" />
@@ -161,7 +169,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
           table={{ head: ['Agency', 'Mandates', 'Submitted', 'Selected', 'Offered', 'Joined', 'Avg age (d)'], rows: ag.stats.map((s) => [s.agency, s.assigned, s.submitted, s.selected, s.offered, s.joined, s.avgAging]) }}>
           <Columns ariaLabel="Candidates by agency and outcome" onPick={sample ? undefined : (k) => { const s = ag.stats.find((x) => x.agencyId === k); if (s) nav(`/mandates?view=all&consultant=${encodeURIComponent(s.agency)}`); }}
             series={[{ key: 'submitted', label: 'Submitted', color: ENTITY.candidates }, { key: 'selected', label: 'Selected', color: ENTITY.selected }, { key: 'offered', label: 'Offered', color: ENTITY.offered }, { key: 'joined', label: 'Joined', color: ENTITY.joined }]}
-            cats={ag.stats.map((s) => ({ key: s.agencyId, label: s.agency, sub: `${s.assigned} mandate${s.assigned === 1 ? '' : 's'}`, values: { submitted: s.submitted, selected: s.selected, offered: s.offered, joined: s.joined } }))} /></ChartCard></div>
+            itemsLabel="Mandates" cats={ag.stats.map((s) => ({ key: s.agencyId, label: s.agency, sub: `${s.assigned} mandate${s.assigned === 1 ? '' : 's'}`, items: mandateNames(full.mcs.filter((c) => data.links.some((l) => l.agency_id === s.agencyId && l.mandate_id === c.m.id))), values: { submitted: s.submitted, selected: s.selected, offered: s.offered, joined: s.joined } }))} /></ChartCard></div>
       </div>
 
       <GroupTitle title="Activity" sub="what you actually did — recorded events only" />

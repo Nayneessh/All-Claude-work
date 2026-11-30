@@ -88,14 +88,15 @@ export function agencyStats(rows: MC[], links: MandateAgency[], agencies: Agency
 }
 
 export type AgingBy = 'agency' | 'location' | 'level' | 'company' | 'mandate';
-export interface AgingRow { label: string; count: number; avgDays: number; maxDays: number; b0: number; b16: number; b31: number; b61: number }
+export interface AgingRow { label: string; count: number; avgDays: number; maxDays: number; b0: number; b16: number; b31: number; b61: number; /** the open mandates in this row (role title + company) with their age in days — for hover lists */ mandates: { text: string; sub?: string; days: number }[] }
 /** Aging of OPEN mandates (days since work started / received), bucketed 0–15, 16–30, 31–60, 61+. */
 export function agingBy(rows: MC[], by: AgingBy, links: MandateAgency[] = [], agencies: Agency[] = []): AgingRow[] {
   const nameOf = new Map(agencies.map((a) => [a.id, a.name]));
-  const groups = new Map<string, number[]>();
-  const add = (label: string, days: number) => groups.set(label, [...(groups.get(label) ?? []), days]);
+  const groups = new Map<string, { days: number; text: string; sub?: string }[]>(); let cur: MC['m'] | null = null;
+  const add = (label: string, days: number) => groups.set(label, [...(groups.get(label) ?? []), { days, text: cur!.title, ...(cur!.company_name ? { sub: cur!.company_name } : {}) }]);
   for (const { m, clock } of rows) {
     if (clock.state === 'closed') continue;
+    cur = m;
     if (by === 'agency') {
       const ls = links.filter((l) => l.mandate_id === m.id);
       if (!ls.length) add('(no agency)', clock.daysOpen); else for (const l of ls) add(nameOf.get(l.agency_id) ?? '(unknown)', clock.daysOpen);
@@ -104,10 +105,10 @@ export function agingBy(rows: MC[], by: AgingBy, links: MandateAgency[] = [], ag
     else if (by === 'company') add(m.company_name ?? '(no company)', clock.daysOpen);
     else add(`${m.title}${m.company_name ? ' — ' + m.company_name : ''}`, clock.daysOpen);
   }
-  return [...groups.entries()].map(([label, d]) => ({
-    label, count: d.length, avgDays: Math.round(d.reduce((a, b) => a + b, 0) / d.length), maxDays: Math.max(...d),
+  return [...groups.entries()].map(([label, rows]) => { const d = rows.map((r) => r.days); return {
+    label, count: d.length, mandates: [...rows].sort((a, b) => b.days - a.days).map(({ text, sub, days }) => ({ text, sub, days })), avgDays: Math.round(d.reduce((a, b) => a + b, 0) / d.length), maxDays: Math.max(...d),
     b0: d.filter((x) => x <= 15).length, b16: d.filter((x) => x > 15 && x <= 30).length, b31: d.filter((x) => x > 30 && x <= 60).length, b61: d.filter((x) => x > 60).length,
-  })).sort((a, b) => b.avgDays - a.avgDays);
+  }; }).sort((a, b) => b.avgDays - a.avgDays);
 }
 
 // ------------------------------------------------------------------------------------------------

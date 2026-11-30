@@ -1,25 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { api } from '../../data/api';
-import { friendlyError } from '../../lib/supabase';
-import { useToast } from '../../ui/Toast';
+import { useMemo, useState } from 'react';
 import { descendants, expandOccurrences, isDone, progressFor, type Occurrence } from '../../domain/recurrence';
 import type { Task, TaskDone, TaskOverride } from '../../domain/types';
 import { addDays, dayName, dow, fmtDateShort, fmtDuration, fmtTime, type DateStr } from '../../lib/time';
 import { Chip, Empty, Icon, Progress, Seg } from '../../ui/kit';
-import { DIFF_COLOR } from './useSlate';
+import { DIFF_COLOR, type OccRef, type ToggleDone } from './useSlate';
 
 type View = 'today' | 'upcoming' | 'overdue' | 'all' | 'done';
 const repeatLabel = (t: Task) => t.repeat === 'once' ? '' : t.repeat === 'daily' ? 'Every day' : t.repeat === 'weekdays' ? 'Mon–Fri' : `${(t.rec_days ?? []).map((d) => dayName(d)).join(' ')}${t.rec_every_weeks > 1 ? ` · every ${t.rec_every_weeks}w` : ''}`;
 
-export function TaskList({ tasks, done: doneRaw, overrides, today, onEdit, onAdd }: { tasks: Task[]; done: TaskDone[]; overrides: TaskOverride[]; today: DateStr; doneKey?: readonly unknown[]; onEdit: (t: Task) => void; onAdd: (preset: { parent_id?: string; title?: string }) => void }) {
-  const [view, setView] = useState<View>('today'); const qc = useQueryClient(); const toast = useToast();
-  // Pending ticks overlay the server data until the server confirms, so a background refresh can never flip a checkbox back.
-  const [pending, setPending] = useState<Record<string, { v: boolean; n: number }>>({}); const seq = useRef(0);
-  const done = useMemo(() => {
-    const keys = Object.keys(pending); if (!keys.length) return doneRaw;
-    return [...doneRaw.filter((d) => !(`${d.task_id}|${d.day}` in pending)), ...keys.map((k) => { const [task_id, day] = k.split('|'); return { task_id, day, completed_at: '', undone_at: pending[k].v ? null : 'pending' }; })];
-  }, [doneRaw, pending]);
+export function TaskList({ tasks, done, overrides, today, toggle, onEdit, onAdd }: { tasks: Task[]; done: TaskDone[]; overrides: TaskOverride[]; today: DateStr; toggle: ToggleDone; onEdit: (t: Task, occ?: OccRef) => void; onAdd: (preset: { parent_id?: string; title?: string }) => void }) {
+  const [view, setView] = useState<View>('today');
   const top = useMemo(() => tasks.filter((t) => !t.parent_id), [tasks]);
   const occ = (from: DateStr, to: DateStr) => expandOccurrences(top, overrides, done, from, to);
   const todayOcc = useMemo(() => occ(today, today), [top, overrides, done, today]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -28,13 +18,6 @@ export function TaskList({ tasks, done: doneRaw, overrides, today, onEdit, onAdd
   const recentDone = useMemo(() => done.filter((d) => !d.undone_at && d.day >= addDays(today, -7)).sort((a, b) => b.completed_at.localeCompare(a.completed_at)), [done, today]);
   const counts = { today: todayOcc.filter((o) => !o.done).length, upcoming: upcoming.length, overdue: overdue.length };
 
-  /** Instant, concurrent ticking: the overlay shows the new state immediately; a failure rolls back just that row. */
-  const toggle = (taskId: string, day: DateStr, value: boolean) => {
-    const key = `${taskId}|${day}`; const n = ++seq.current;
-    setPending((p) => ({ ...p, [key]: { v: value, n } }));
-    const settle = () => setPending((p) => { if (p[key]?.n !== n) return p; const { [key]: _drop, ...rest } = p; void _drop; return rest; });
-    api.setDone(taskId, day, value).then(() => qc.invalidateQueries({ queryKey: ['slate'] })).then(settle).catch((e) => { settle(); toast.error(friendlyError(e)); });
-  };
   const row = (o: Occurrence) => <TaskRow key={`${o.task.id}|${o.originDay}`} task={o.task} day={o.originDay} shownDay={o.day} start={o.start} minutes={o.minutes} est={o.estMinutes} done={o.done} tasks={tasks} doneRows={done} toggle={toggle} onEdit={onEdit} onAdd={onAdd} today={today} />;
 
   return (
@@ -51,8 +34,8 @@ export function TaskList({ tasks, done: doneRaw, overrides, today, onEdit, onAdd
 }
 
 function TaskRow({ task, day, shownDay, start, minutes, est, done, tasks, doneRows, toggle, onEdit, onAdd, today, overdue, series }: {
-  task: Task; day: DateStr; shownDay: DateStr; start: string | null; minutes: number; est: number; done: boolean; tasks: Task[]; doneRows: TaskDone[]; toggle: (id: string, day: DateStr, v: boolean) => void;
-  onEdit: (t: Task) => void; onAdd: (p: { parent_id?: string }) => void; today: DateStr; overdue?: boolean; series?: boolean;
+  task: Task; day: DateStr; shownDay: DateStr; start: string | null; minutes: number; est: number; done: boolean; tasks: Task[]; doneRows: TaskDone[]; toggle: ToggleDone;
+  onEdit: (t: Task, occ?: OccRef) => void; onAdd: (p: { parent_id?: string }) => void; today: DateStr; overdue?: boolean; series?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const kids = tasks.filter((t) => t.parent_id === task.id);
@@ -71,18 +54,18 @@ function TaskRow({ task, day, shownDay, start, minutes, est, done, tasks, doneRo
         </div>
         {(kids.length > 0 || open) && <button className="btn xs ghost" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Toggle sub-tasks"><span style={{ display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none' }}><Icon n="chev" size={14} /></span> {kids.length}</button>}
         <button className="btn xs" onClick={() => { setOpen(true); onAdd({ parent_id: task.id }); }} title="Add a sub-task" aria-label="Add sub-task"><Icon n="plus" size={13} /></button>
-        <button className="btn xs" onClick={() => onEdit(task)} aria-label={`Edit ${task.title}`}><Icon n="edit" size={13} /></button>
+        <button className="btn xs" onClick={() => onEdit(task, { originDay: day, day: shownDay, start, minutes, done })} aria-label={`Edit ${task.title}`}><Icon n="edit" size={13} /></button>
       </div>
       {(open || (kids.length > 0 && !done && false)) && kids.length > 0 && <div className="sub-tasks">{kids.map((k) => <SubTask key={k.id} t={k} day={day} tasks={tasks} doneRows={doneRows} toggle={toggle} onEdit={onEdit} onAdd={onAdd} today={today} />)}</div>}
     </div>
   );
 }
-function SubTask({ t, day, tasks, doneRows, toggle, onEdit, onAdd, today }: { t: Task; day: DateStr; tasks: Task[]; doneRows: TaskDone[]; toggle: (id: string, day: DateStr, v: boolean) => void; onEdit: (t: Task) => void; onAdd: (p: { parent_id?: string }) => void; today: DateStr }) {
+function SubTask({ t, day, tasks, doneRows, toggle, onEdit, onAdd, today }: { t: Task; day: DateStr; tasks: Task[]; doneRows: TaskDone[]; toggle: ToggleDone; onEdit: (t: Task, occ?: OccRef) => void; onAdd: (p: { parent_id?: string }) => void; today: DateStr }) {
   const d = isDone(doneRows, t.id, day); const kids = tasks.filter((x) => x.parent_id === t.id); const prog = progressFor(tasks, doneRows, t.id, day);
   return (
     <div className={`task ${d ? 'done' : ''}`}>
       <div className="task-main"><input className="cb" type="checkbox" checked={d} onChange={(e) => toggle(t.id, day, e.target.checked)} aria-label={t.title} /><span className="title grow">{t.title}{prog.total > 0 && <span className="tiny muted"> · {prog.done}/{prog.total}</span>}</span>
-        <button className="btn xs" onClick={() => onAdd({ parent_id: t.id })} aria-label="Add nested sub-task"><Icon n="plus" size={12} /></button><button className="btn xs" onClick={() => onEdit(t)} aria-label="Edit"><Icon n="edit" size={12} /></button></div>
+        <button className="btn xs" onClick={() => onAdd({ parent_id: t.id })} aria-label="Add nested sub-task"><Icon n="plus" size={12} /></button><button className="btn xs" onClick={() => onEdit(t, { originDay: day, day, start: t.due_time, minutes: t.sched_minutes ?? t.est_minutes, done: d })} aria-label="Edit"><Icon n="edit" size={12} /></button></div>
       {kids.length > 0 && <div className="sub-tasks" style={{ paddingLeft: 26 }}>{kids.map((k) => <SubTask key={k.id} t={k} day={day} tasks={tasks} doneRows={doneRows} toggle={toggle} onEdit={onEdit} onAdd={onAdd} today={today} />)}</div>}
     </div>
   );

@@ -76,10 +76,36 @@ export const EVENT_LABELS: Record<EventKey, string> = {
   joined: 'Joinings', rejected: 'Rejections', dropped: 'Drop-outs', moves: 'Stage movements',
 };
 /** The day each event happened, per stream. Opened = the received date (or the day it was created); filled/cancelled = the day it closed. */
+/** The day a mandate counts as "opened": the date it was received, else the day it was created. */
+export const openedDay = (m: MandateRow, tz?: string): DateStr => m.received_on ?? dayOf(m.created_at, tz);
+
+// ------------------------------------------------------------------------------------------------ the names behind a number
+/** One line in a hover list: just the name (a role title, a person), with an optional muted note such as the company. */
+export interface NameItem { text: string; sub?: string }
+const URGENCY_RANK: Record<Urgency, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+/** Role titles of the mandates — most urgent first, then A–Z. `withCompany` adds the company as a note; leave it off when the chart is already grouped by company. */
+export function mandateNames(mcs: MC[], withCompany = true): NameItem[] {
+  return [...mcs].sort((a, b) => URGENCY_RANK[a.m.urgency] - URGENCY_RANK[b.m.urgency] || a.m.title.localeCompare(b.m.title))
+    .map(({ m }) => (withCompany && m.company_name ? { text: m.title, sub: m.company_name } : { text: m.title }));
+}
+/** Candidates by name; the mandate they are on is the muted note (a person on two mandates appears once per mandate). */
+export function candidateNames(rows: PipelineRow[], withMandate = true): NameItem[] {
+  return [...rows].sort((a, b) => a.name.localeCompare(b.name)).map((p) => (withMandate && p.mandate_title ? { text: p.name, sub: p.mandate_title } : { text: p.name }));
+}
+export type NamedStackRow = Omit<StackRow, 'stack'> & { items: NameItem[]; stack: (StackRow['stack'][number] & { items: NameItem[] })[] };
+/** Adds the role titles to stacked-bar rows: the whole row, and each status segment inside it. The folded "Other" row gathers every mandate not shown by name. */
+export function withStackNames(rows: StackRow[], mcs: MC[], keyOf: (m: MandateRow) => string | null | undefined, none: string, withCompany = true): NamedStackRow[] {
+  const named = new Set(rows.filter((r) => !r.folded).map((r) => r.key));
+  return rows.map((r) => {
+    const mine = mcs.filter((x) => { const k = normKey(keyOf(x.m), none); return r.folded ? !named.has(k) : k === r.key; });
+    return { ...r, items: mandateNames(mine, withCompany), stack: r.stack.map((sg) => ({ ...sg, items: mandateNames(mine.filter((x) => x.clock.state === sg.key), withCompany) })) };
+  });
+}
+
 export function eventDays(s: Scoped, tz?: string): Record<EventKey, DateStr[]> {
   const out: Record<EventKey, DateStr[]> = { opened: [], filled: [], cancelled: [], candidates: [], selected: [], offered: [], joined: [], rejected: [], dropped: [], moves: [] };
   for (const { m } of s.mcs) {
-    out.opened.push(m.received_on ?? dayOf(m.created_at, tz));
+    out.opened.push(openedDay(m, tz));
     if (m.closed_at) (m.close_outcome === 'cancelled' || m.status === 'cancelled' ? out.cancelled : out.filled).push(dayOf(m.closed_at, tz));
   }
   for (const p of s.pipeline) out.candidates.push(dayOf(p.added_at, tz));
@@ -89,6 +115,22 @@ export function eventDays(s: Scoped, tz?: string): Record<EventKey, DateStr[]> {
     if (e.stage_move) out.moves.push(e.day);
   }
   return out;
+}
+
+/**
+ * The names behind one point of a time series: which role titles were opened, or which candidates were added / selected / offered / joined / rejected / dropped,
+ * between `from` and `to` (inclusive). Uses the same rules as `eventDays`, so the list always matches the count shown next to it.
+ */
+export function eventNames(s: Scoped, key: EventKey, from: DateStr, to: DateStr, tz?: string): NameItem[] {
+  const inRange = (d: DateStr) => d >= from && d <= to;
+  if (key === 'opened') return mandateNames(s.mcs.filter(({ m }) => inRange(openedDay(m, tz))));
+  if (key === 'candidates') return candidateNames(s.pipeline.filter((p) => inRange(dayOf(p.added_at, tz))));
+  const status = key === 'selected' || key === 'offered' || key === 'joined' || key === 'rejected' || key === 'dropped' ? key : null;
+  if (!status) return [];
+  const nameOf = new Map(s.pipeline.map((p) => [p.candidate_id, p.name])); const mandateOf = new Map(s.mcs.map(({ m }) => [m.id, m.title]));
+  return s.flow.filter((e) => e.to_status === status && inRange(e.day))
+    .map((e) => ({ text: nameOf.get(e.candidate_id) ?? 'A candidate', sub: (e.mandate_id && mandateOf.get(e.mandate_id)) || undefined }))
+    .sort((a, b) => a.text.localeCompare(b.text));
 }
 
 /** Average days from work start to close for mandates filled in the window, and in the window before it. */

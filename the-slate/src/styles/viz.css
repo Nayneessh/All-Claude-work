@@ -117,3 +117,13 @@ button.insight { cursor: pointer; transition: border-color .15s, transform .15s;
 button.dn-row { cursor: pointer; } div.dn-row { cursor: default; } .stat-tile:not(button) { cursor: default; } .spark-svg { cursor: crosshair; } .heat-cell, .insight { cursor: default; } button.insight { cursor: pointer; } tr[data-tip-row] { cursor: default; }
 .dn-big, .dn-small { pointer-events: none; }
 .tip-line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 2px 0; } .tip-line span { color: #B3C0DA; min-width: 0; } .tip-line b { color: #EEF1F8; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* Names behind a bar / slice / tile — the role titles, tasks or candidates a number is made of */
+.tip-list { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(127,147,184,.28); }
+.tip-list-h { color: #7F93B8; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 3px; }
+.tip-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.tip-list li { display: flex; align-items: baseline; gap: 6px; color: #EEF1F8; font-size: 12.5px; line-height: 1.35; min-width: 0; }
+.tip-list li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #BC9619; flex: none; align-self: center; }
+.tip-list li span { min-width: 0; overflow-wrap: anywhere; }
+.tip-list li em { font-style: normal; color: #7F93B8; font-size: 11.5px; margin-left: auto; padding-left: 8px; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.tip-more { color: #7F93B8; font-size: 11.5px; margin-top: 3px; }

@@ -9,7 +9,7 @@ Executive recruitment management and personal productivity command centre. One p
 | **Dashboard** | Mandates and Candidates tabs, switching in place. Interactive charts (donuts, ranked and stacked bars, trend lines, location treemap, funnel, calendar heatmap) with up/down arrows against the previous period, click-to-focus, plain-English findings, critical attention and the joining tracker. All figures come from the database; a labelled sample preview lets you see the charts on an empty database. See `docs/DASHBOARDS.md`. |
 | **Mandates** | 15-field form, external consultants, JD upload (PDF/Word, versioned), "describe it in a sentence" entry, 30-day clock, inactivity alerts, colour bands, filters. |
 | **Talent Pool** | Instant search (name, company, designation, mandate, location), candidate form, "describe it in a sentence" entry, lifecycle with separate rejection vs drop reasons, append-only history. |
-| **The Slate** | Quick-add and detailed tasks, recurrence, reminders + follow-up, sub-tasks, list and calendar (drag to move, resize to log real duration), productivity dashboard. |
+| **The Slate** | Opens on your tasks. Quick-add and detailed tasks, recurrence, reminders + follow-up, sub-tasks, list and calendar (tick any task done right on the calendar; drag to another day or time to move it; resize to log real duration; a **Move to** date in the editor), and a productivity dashboard that slides in from the right when you ask for it. |
 | **SOP** | Autosaving editor. |
 | **Settings** | Preferences, configurable lists (sources, rejection/drop reasons, levels…), agencies, push notifications, backups, audit log, full export. |
 
@@ -34,6 +34,7 @@ npm run dev                        # http://localhost:5173
 |---|---|
 | `docs/HANDOVER.md` | **Start here.** What is live, what you must do, assumptions made, known limits |
 | `docs/DASHBOARDS.md` | what every chart shows, how up/down is calculated, the rules behind the findings |
+| `docs/SLATE.md` | how The Slate screen works: ticking tasks, changing dates, the slide-in dashboard |
 | `docs/ARCHITECTURE.md` | how it is built and why |
 | `docs/ENVIRONMENT.md` | every environment variable, secret and where it lives |
 | `docs/BACKUP_AND_RECOVERY.md` | backup layers and restore procedures |

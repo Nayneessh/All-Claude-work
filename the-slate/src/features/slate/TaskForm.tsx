@@ -3,18 +3,19 @@ import { api } from '../../data/api';
 import { useAction, useConfig, useSettings } from '../../data/hooks';
 import { descendants } from '../../domain/recurrence';
 import { DIFFICULTIES, type Difficulty, type Repeat, type Task } from '../../domain/types';
-import { dayName, fmtDuration, fromMin, toMin, type DateStr } from '../../lib/time';
+import { addDays, dayName, dow, fmtDateShort, fmtDuration, fromMin, toMin, type DateStr } from '../../lib/time';
 import { Field, Select, TextArea, TextInput } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
 import { useConfirm } from '../../ui/Confirm';
-import { DIFF_COLOR } from './useSlate';
+import { DIFF_COLOR, type OccRef, type ToggleDone } from './useSlate';
 
+const fromMinLabel = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const DURS = [15, 30, 60];
 const LEADS = [{ v: 0, l: 'At the task time' }, { v: 5, l: '5 min before' }, { v: 10, l: '10 min before' }, { v: 15, l: '15 min before' }, { v: 30, l: '30 min before' }, { v: 60, l: '1 hour before' }];
 const FOLLOW = [15, 30, 60, 120];
 
 export interface TaskPreset { title?: string; start_date?: DateStr; due_time?: string | null; parent_id?: string | null; repeat?: Repeat }
-export function TaskForm({ task, preset, tasks, today, onClose, onSaved }: { task?: Task; preset?: TaskPreset; tasks: Task[]; today: DateStr; onClose: () => void; onSaved: () => void }) {
+export function TaskForm({ task, preset, occ, onToggleDone, tasks, today, onClose, onSaved }: { task?: Task; preset?: TaskPreset; /** the occurrence you opened (a day of a recurring task, or the task's one day) */ occ?: OccRef; onToggleDone?: ToggleDone; tasks: Task[]; today: DateStr; onClose: () => void; onSaved: () => void }) {
   const editing = !!task; const { settings } = useSettings(); const cfg = useConfig(); const { run, busy } = useAction(); const confirm = useConfirm();
   const init = task ?? ({ title: preset?.title ?? '', repeat: preset?.repeat ?? 'once', start_date: preset?.start_date ?? today, due_time: preset?.due_time ?? null, difficulty: 'moderate', est_minutes: 30, category: null, notes: null,
     reminder_time: null, followup_minutes: null, rec_days: null, rec_every_weeks: 1, end_date: null, parent_id: preset?.parent_id ?? null, sched_minutes: null, xp: 10 } as unknown as Task);
@@ -30,6 +31,11 @@ export function TaskForm({ task, preset, tasks, today, onClose, onSaved }: { tas
   const lead = f.due_time && f.reminder_time ? toMin(f.due_time) - toMin(f.reminder_time) : null;
   const cats = cfg.labels('task_category'); const catOpts = f.category && !cats.includes(f.category) ? [f.category, ...cats] : cats;
   const sub = !!parent;
+  // "This occurrence": tick it and/or move just this day (date and time). Independent of the series settings below.
+  const [occDone, setOccDone] = useState(occ?.done ?? false);
+  const [moveDay, setMoveDay] = useState<DateStr>(occ?.day ?? today); const [moveTime, setMoveTime] = useState(occ?.start ? occ.start.slice(0, 5) : '');
+  const recurring = !!task && task.repeat !== 'once'; const needsTime = recurring; // a single day of a series can only be moved with a start time
+  const moved = !!occ && (moveDay !== occ.day || (moveTime || '') !== (occ.start ? occ.start.slice(0, 5) : ''));
 
   function setLead(v: string) { if (v === '') return set('reminder_time', ''); if (!f.due_time) return; set('reminder_time', fromMin(Math.max(0, toMin(f.due_time) - Number(v)))); }
   async function save() {
@@ -43,8 +49,26 @@ export function TaskForm({ task, preset, tasks, today, onClose, onSaved }: { tas
     if (!f.est_minutes || f.est_minutes < 5 || f.est_minutes > 1440) e.est_minutes = 'Use 5–1440 minutes.';
     setErrors(e); if (Object.keys(e).length) return;
     const pts = DIFFICULTIES.find((d) => d.value === f.difficulty)?.points ?? 10;
-    const ok = await run(() => api.saveTask({ ...f, id: task?.id, title: f.title, due_time: f.due_time || null, reminder_time: f.reminder_time || null, end_date: f.end_date || null, notes: f.notes || null, category: f.category || null,
-      parent_id: f.parent_id || null, rec_days: f.repeat === 'custom' ? rdays : null, xp: pts, followup_minutes: f.reminder_time ? f.followup_minutes : null }), { success: editing ? 'Task updated' : 'Task added', invalidate: [['slate']] });
+    const oldDay = task && task.repeat === 'once' && f.repeat === 'once' && f.start_date !== task.start_date ? task.start_date : null;
+    const wasDone = oldDay ? (await api.done(oldDay, oldDay).catch(() => [])).some((d) => d.task_id === task!.id && !d.undone_at) : false;
+    const ok = await run(async () => { const r = await api.saveTask({ ...f, id: task?.id, title: f.title, due_time: f.due_time || null, reminder_time: f.reminder_time || null, end_date: f.end_date || null, notes: f.notes || null, category: f.category || null,
+      parent_id: f.parent_id || null, rec_days: f.repeat === 'custom' ? rdays : null, xp: pts, followup_minutes: f.reminder_time ? f.followup_minutes : null });
+      if (wasDone && oldDay) { await api.setDone(task!.id, f.start_date, true); await api.setDone(task!.id, oldDay, false); }
+      return r; }, { success: editing ? 'Task updated' : 'Task added', invalidate: [['slate']] });
+    if (ok) { setDirty(false); onSaved(); }
+  }
+  function tick(v: boolean) { if (!task || !occ) return; setOccDone(v); onToggleDone?.(task.id, occ.originDay, v); }
+  async function moveOccurrence() {
+    if (!task || !occ) return;
+    if (!moveDay) return setErrors({ ...errors, move: 'Pick a date.' });
+    if (needsTime && !moveTime) return setErrors({ ...errors, move: 'Pick a start time to move just this day — or change “Starts on” below to move the whole series.' });
+    const ok = await run(async () => {
+      if (moveTime) await api.moveTask({ task: task.id, day: occ.originDay, newDay: moveDay, start: moveTime, minutes: occ.minutes, scope: 'this' });
+      else await api.setTaskDate(task.id, moveDay);
+      // a one-off task's tick belongs to its date: carry it to the new date so a moved, finished task stays finished
+      if (!recurring && occDone && moveDay !== occ.originDay) { await api.setDone(task.id, moveDay, true); await api.setDone(task.id, occ.originDay, false); }
+      return true as const; // run() hands back this value: the editor closes only when it is truthy
+    }, { success: `Moved to ${dayName(dow(moveDay))}, ${fmtDateShort(moveDay)}${moveTime ? ` at ${fromMinLabel(moveTime)}` : ''}`, invalidate: [['slate']] });
     if (ok) { setDirty(false); onSaved(); }
   }
   async function archive() {
@@ -55,6 +79,25 @@ export function TaskForm({ task, preset, tasks, today, onClose, onSaved }: { tas
   return (
     <Modal drawer dirty={dirty} onClose={onClose} title={editing ? 'Edit task' : 'New task'}
       footer={<>{editing && <button className="btn danger" onClick={archive} type="button" style={{ marginRight: 'auto' }}>Archive</button>}<button className="btn" onClick={onClose} type="button">Cancel</button><button className="btn primary" onClick={save} disabled={busy} type="button">{busy ? <span className="spinner" /> : editing ? 'Save task' : 'Add task'}</button></>}>
+      {editing && occ && (
+        <section className="occ-panel" aria-label="This occurrence">
+          <div className="occ-head"><b>{recurring ? 'This day only' : 'This task'}</b><span className="muted small">{dayName(dow(occ.originDay))}, {fmtDateShort(occ.originDay)}{occ.day !== occ.originDay ? ` · now on ${fmtDateShort(occ.day)}` : ''}</span></div>
+          <label className="occ-done"><input type="checkbox" className="cb" checked={occDone} onChange={(e) => tick(e.target.checked)} /> <span>{occDone ? 'Done — untick to reopen' : 'Mark as done'}</span></label>
+          {sub ? <div className="hint">This is a sub-task: it follows “{parent!.title}”. To change its date, open the parent task.</div> : (
+            <div className="occ-move">
+              <div className="row wrap">
+                <label className="occ-lbl" htmlFor="occ-date">Move to</label>
+                <input id="occ-date" className="input" type="date" value={moveDay} onChange={(e) => { setMoveDay(e.target.value); setErrors({ ...errors, move: '' }); }} style={{ maxWidth: 170 }} aria-label="Move this occurrence to" />
+                <input className="input" type="time" value={moveTime} onChange={(e) => { setMoveTime(e.target.value); setErrors({ ...errors, move: '' }); }} style={{ maxWidth: 130 }} aria-label="Start time" />
+                <button type="button" className="btn primary sm" onClick={moveOccurrence} disabled={busy || !moved}>Move</button>
+              </div>
+              <div className="opt-row" aria-label="Quick dates">
+                {([['Today', today], ['Tomorrow', addDays(today, 1)], ['In a week', addDays(today, 7)]] as [string, DateStr][]).map(([l, d]) => <button type="button" key={l} className={`opt ${moveDay === d ? 'on' : ''}`} onClick={() => { setMoveDay(d); setErrors({ ...errors, move: '' }); }}>{l}</button>)}
+              </div>
+              {errors.move && <div className="err" role="alert">{errors.move}</div>}
+              <div className="hint">{recurring ? 'Moves only this day; the rest of the series stays where it is. To shift the whole series, change “Starts on” below.' : 'Changes the date of this task. Its time, length and reminder come with it.'}</div>
+            </div>)}
+        </section>)}
       <div className="form-grid">
         <Field label="Task name" required error={errors.title} full><TextInput value={f.title} onChange={(e) => set('title', e.target.value)} maxLength={200} autoFocus /></Field>
         <Field label="Parent task" hint="Sub-tasks follow their parent's date and repeat." full><Select value={f.parent_id ?? ''} onChange={(e) => set('parent_id', e.target.value || null)} options={parentOptions} placeholder="None — a top-level task" /></Field>
@@ -62,7 +105,7 @@ export function TaskForm({ task, preset, tasks, today, onClose, onSaved }: { tas
           <div className="opt-row">{([['once', 'Once'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['custom', 'Custom']] as [Repeat, string][]).map(([v, l]) => <button type="button" key={v} disabled={sub} className={`opt ${f.repeat === v ? 'on' : ''}`} onClick={() => set('repeat', v)}>{l}</button>)}</div>
           {sub && <div className="hint">Following “{parent!.title}”: {parent!.repeat === 'once' ? 'once' : parent!.repeat}.</div>}
         </Field>
-        <Field label={f.repeat === 'once' ? 'Date' : 'Starts on'} required error={errors.start_date}><TextInput type="date" value={f.start_date} disabled={sub} onChange={(e) => set('start_date', e.target.value)} /></Field>
+        <Field label={f.repeat === 'once' ? 'Date' : 'Starts on'} required error={errors.start_date} hint={editing && f.repeat !== 'once' ? 'Moves the whole series. To move only one day, use “This day only” above.' : undefined}><TextInput type="date" value={f.start_date} disabled={sub} onChange={(e) => set('start_date', e.target.value)} /></Field>
         <Field label="Start time" hint="Leave empty for an all-day task"><TextInput type="time" value={f.due_time} onChange={(e) => { const v = e.target.value; setF({ ...f, due_time: v, reminder_time: f.reminder_time && f.due_time && v ? fromMin(Math.max(0, toMin(v) - (toMin(f.due_time) - toMin(f.reminder_time)))) : f.reminder_time }); setDirty(true); }} /></Field>
         {f.repeat === 'custom' && !sub && (<>
           <Field label="Repeat on" error={errors.rec_days} full><div className="daychips">{[1, 2, 3, 4, 5, 6, 0].map((d) => <button type="button" key={d} className={rdays.includes(d) ? 'on' : ''} onClick={() => set('rec_days', rdays.includes(d) ? rdays.filter((x) => x !== d) : [...rdays, d].sort())} aria-pressed={rdays.includes(d)}>{dayName(d)}</button>)}</div></Field>

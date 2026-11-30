@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ACTIVITY_GROUPS, candidateStats, funnelSteps, rejectDropStats, summarizeActivity, upcomingJoiners, type ActivityRangeKey } from '../../domain/analytics';
-import { activityGrid, candidateInsights, candidateLocationStats, candidateStatusMix, computeFunnel, countBy, countByBucket, eventDays, foldTop, scoped, sourceStats, without, funnelLeak,
-  type DashFilter, type Insight, type RangeKey } from '../../domain/dash';
+import { activityGrid, candidateInsights, candidateLocationStats, candidateNames, candidateStatusMix, computeFunnel, countBy, countByBucket, eventDays, eventNames, foldTop, locKey, normKey, scoped, sourceStats, without, funnelLeak,
+  type DashFilter, type Insight, type NameItem, type RangeKey } from '../../domain/dash';
 import { fmtDateShort } from '../../lib/time';
 import { Icon, Section } from '../../ui/kit';
 import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, TipBody, TipRow, tipProps, Trend } from '../../ui/viz';
@@ -36,7 +36,7 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
   const trend = SERIES.map((s) => ({ key: s.key, label: s.label, color: ENTITY[s.key], values: countByBucket(ev[s.key], buckets) })); const trendEmpty = trend.every((s) => s.values.every((v) => v === 0));
   const toggle = (k: string) => setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
-  const statusMix = candidateStatusMix(view('status').pipeline);
+  const stv = view('status'); const statusMix = candidateStatusMix(stv.pipeline).map((x) => ({ ...x, items: candidateNames(stv.pipeline.filter((p) => p.status === x.key)) }));
   const terminal = new Set(ctx.cfg.allStages.filter((s) => s.meta?.kind === 'rejected' || s.meta?.kind === 'dropped').map((s) => s.key)); // those two live in the status donut
   const stageRows = candidateStats(full.pipeline, ctx.cfg.allStages).byStage.filter((s) => s.n > 0 && !terminal.has(s.key) && s.key !== 'rejected' && s.key !== 'dropped');
 
@@ -47,26 +47,34 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
   const tipLive = (<TipBody title="In process now" def="Candidates who are still moving through a mandate's stages (not selected, offered, joined, rejected, dropped or on hold)."><TipRow value={live} label="in process" />{hold > 0 && <TipRow value={hold} label="on hold" />}{stageRows.filter((x) => x.n > 0).slice(0, 6).map((x) => <TipRow key={x.key} value={x.n} label={x.label} />)}</TipBody>);
   // Colour follows the source: ranked once over everyone, so filtering never repaints the survivors.
   const rank = useMemo(() => new Map(sourceStats(data.pipeline).map((s, i) => [s.source.toLowerCase(), i])), [data.pipeline]);
-  const srcView = sourceStats(view('source').pipeline); const colorOf = (name: string) => { const i = rank.get(name.toLowerCase()); return i !== undefined && i < 6 ? VIZ[i] : 'var(--viz-other)'; };
-  const srcSlices = foldTop(srcView.map((s) => ({ key: s.source.trim().toLowerCase() || '(not recorded)', label: s.source, value: s.candidates })), 6).map((s) => ({ ...s, color: s.key === '__other' ? 'var(--viz-other)' : colorOf(s.label) }));
+  const sv2 = view('source'); const srcView = sourceStats(sv2.pipeline); const colorOf = (name: string) => { const i = rank.get(name.toLowerCase()); return i !== undefined && i < 6 ? VIZ[i] : 'var(--viz-other)'; };
+  const srcKey = (v: string | null | undefined) => (v ?? '').trim().toLowerCase() || '(not recorded)';
+  const srcSlices0 = foldTop(srcView.map((s) => ({ key: s.source.trim().toLowerCase() || '(not recorded)', label: s.source, value: s.candidates })), 6); const srcShown = new Set(srcSlices0.filter((x) => x.key !== '__other').map((x) => x.key));
+  const srcPeople = (key: string) => candidateNames(sv2.pipeline.filter((p) => (key === '__other' ? !srcShown.has(srcKey(p.source)) : srcKey(p.source) === key)));
+  const srcSlices = srcSlices0.map((s) => ({ ...s, color: s.key === '__other' ? 'var(--viz-other)' : colorOf(s.label), items: srcPeople(s.key) }));
   const quality = srcView.filter((s) => s.candidates > 0).slice(0, 6);
   const locs = (() => {
-    const all = candidateLocationStats(full.pipeline).map((l) => ({ key: l.key, label: l.label, value: l.people, adv: l.advanced, joined: l.joined })); if (all.length <= 8) return all;
-    const tail = all.slice(7); return [...all.slice(0, 7), { key: '__other', label: `Other (${tail.length})`, value: tail.reduce((s, x) => s + x.value, 0), adv: tail.reduce((s, x) => s + x.adv, 0), joined: tail.reduce((s, x) => s + x.joined, 0) }];
+    const base = candidateLocationStats(full.pipeline).map((l) => ({ key: l.key, label: l.label, value: l.people, adv: l.advanced, joined: l.joined }));
+    const all = base.length <= 8 ? base : [...base.slice(0, 7), (() => { const tail = base.slice(7); return { key: '__other', label: `Other (${tail.length})`, value: tail.reduce((s, x) => s + x.value, 0), adv: tail.reduce((s, x) => s + x.adv, 0), joined: tail.reduce((s, x) => s + x.joined, 0) }; })()];
+    const named = new Set(all.filter((x) => x.key !== '__other').map((x) => x.key));
+    // each person once (a person on two mandates is one person here), listed by name
+    const peopleIn = (key: string): NameItem[] => { const seen = new Set<string>(); const rows = full.pipeline.filter((p) => { const k = locKey(p.current_location); if (key === '__other' ? named.has(k) : k !== key) return false; if (seen.has(p.candidate_id)) return false; seen.add(p.candidate_id); return true; }); return candidateNames(rows, false); };
+    return all.map((l) => ({ ...l, items: peopleIn(l.key) }));
   })();
   const byMandate = useMemo(() => {
     const m = new Map<string, { id: string; label: string; active: number; adv: number; joined: number; out: number; total: number }>();
     for (const p of full.pipeline) { const e = m.get(p.mandate_id) ?? { id: p.mandate_id, label: `${p.mandate_title}${p.mandate_company ? ` — ${p.mandate_company}` : ''}`, active: 0, adv: 0, joined: 0, out: 0, total: 0 }; e.total++; if (p.status === 'joined') e.joined++; else if (p.status === 'selected' || p.status === 'offered') e.adv++; else if (p.status === 'rejected' || p.status === 'dropped') e.out++; else e.active++; m.set(p.mandate_id, e); }
     return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10);
   }, [full.pipeline]);
-  const companies = foldTop(countBy(view('company').pipeline, (p) => p.mandate_company, '(no company)'), 8);
+  const outcomeOf = (st: string) => (st === 'joined' ? 'c' : st === 'selected' || st === 'offered' ? 'b' : st === 'rejected' || st === 'dropped' ? 'd' : 'a');
+  const cpvPipe = view('company').pipeline; const companies = foldTop(countBy(cpvPipe, (p) => p.mandate_company, '(no company)'), 8); const companyShown = new Set(companies.filter((c) => c.key !== '__other').map((c) => c.key));
   const rd = useMemo(() => rejectDropStats(full.pipeline), [full.pipeline]);
   const actTl = useMemo(() => summarizeActivity(data.activity, today, ACT_RANGE[range]), [data.activity, today, range]);
   const candKinds = new Set(ACTIVITY_GROUPS.filter((g) => CAND_GROUPS.includes(g.key)).flatMap((g) => g.kinds)); const weeks = useMemo(() => activityGrid(data.activity.filter((a) => candKinds.has(a.kind)), today, 26), [data.activity, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const candActs = actTl.byGroup.filter((g) => CAND_GROUPS.includes(g.key) && g.n > 0).sort((a, b) => b.n - a.n);
   const stageLabel = (k: string) => ctx.cfg.allStages.find((s) => s.key === k)?.label ?? k;
   const statusLegend = [{ key: 'a', label: 'In process', color: 'var(--info)' }, { key: 'b', label: 'Selected / offered', color: 'var(--band-selected)' }, { key: 'c', label: 'Joined', color: 'var(--band-joined)' }, { key: 'd', label: 'Rejected / dropped', color: 'var(--viz-other)' }];
-  const reasonRows = (r: { reason: string; count: number }[], color: string) => r.slice(0, 6).map((x) => ({ key: x.reason, label: x.reason, value: x.count, color }));
+  const reasonRows = (r: { reason: string; count: number }[], color: string, status: 'rejected' | 'dropped') => r.slice(0, 6).map((x) => ({ key: x.reason, label: x.reason, value: x.count, color, items: candidateNames(rd.rows.filter((p) => p.status === status && (p.closed_reason ?? '(no reason recorded)') === x.reason)) }));
 
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -85,39 +93,39 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
       <GroupTitle title="Trends" sub="what is going up or down" />
       <ChartCard title="Candidate movement over time" sub={`${days <= 31 ? 'per day' : days <= 182 ? 'per week' : 'per 4 weeks'} · hover or use ← → to read any point · click a name to show or hide it`} wide empty={trendEmpty} emptyText="No candidate added or moved in this period."
         table={{ head: ['Period', ...trend.map((t) => t.label)], rows: buckets.map((b, i) => [b.long, ...trend.map((t) => t.values[i])]) }}>
-        <Trend buckets={buckets} series={trend} hidden={hidden} onToggle={toggle} ariaLabel="Candidates added, selected, offered, joined and rejected over time" />
+        <Trend buckets={buckets} series={trend} hidden={hidden} onToggle={toggle} itemsLabel="Candidates" itemsAt={(k, i) => eventNames(full, k as never, buckets[i].from, buckets[i].to, tz)} ariaLabel="Candidates added, selected, offered, joined and rejected over time" />
       </ChartCard>
 
       <GroupTitle title="Where candidates stand" sub="click any slice or bar to focus every chart on it" />
       <div className="viz-grid">
         <div className="c6"><ChartCard title="Status mix" sub="every candidate-in-a-mandate is in one status" empty={statusMix.every((s) => s.value === 0)} emptyText="No candidates yet." table={{ head: ['Status', 'Candidates'], rows: statusMix.map((s) => [s.label, s.value]) }}>
-          <Donut data={statusMix} centerLabel="candidates" active={filter.status ?? null} onPick={(k) => pick('status', k)} ariaLabel="Candidates by status" /></ChartCard></div>
+          <Donut data={statusMix} itemsLabel="Candidates" centerLabel="candidates" active={filter.status ?? null} onPick={(k) => pick('status', k)} ariaLabel="Candidates by status" /></ChartCard></div>
         <div className="c6"><ChartCard title="Source mix" sub="where candidates come from" empty={srcSlices.length === 0} emptyText="No candidates yet." table={{ head: ['Source', 'Candidates', 'Joined', 'Share of candidates'], rows: srcView.map((s) => [s.source, s.candidates, s.joined, `${s.shareOfCandidates}%`]) }}>
-          <Donut data={srcSlices} centerLabel="candidates" active={filter.source ?? null} onPick={(k) => k !== '__other' && pick('source', k)} ariaLabel="Candidates by source" /></ChartCard></div>
+          <Donut data={srcSlices} itemsLabel="Candidates" centerLabel="candidates" active={filter.source ?? null} onPick={(k) => k !== '__other' && pick('source', k)} ariaLabel="Candidates by source" /></ChartCard></div>
 
         <div className="c6"><ChartCard title="Pipeline by stage" sub="where they are right now" empty={stageRows.length === 0} emptyText="No candidates yet." table={{ head: ['Stage', 'Candidates'], rows: stageRows.map((s) => [s.label, s.n]) }}>
-          <HBars labelWidth={118} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} rows={stageRows.map((s) => ({ key: s.key, label: s.label, value: s.n }))} /></ChartCard></div>
+          <HBars itemsLabel="Candidates" labelWidth={118} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} rows={stageRows.map((s) => ({ key: s.key, label: s.label, value: s.n, items: candidateNames(full.pipeline.filter((p) => p.stage === s.key)) }))} /></ChartCard></div>
         <div className="c6"><ChartCard title="Conversion funnel" sub={leak ? `Biggest leak: ${leak.from.label} → ${leak.to.label} (${leak.kept}% move on)` : 'ever reached each stage · % = moved on from the previous stage'} empty={funnelRows.length === 0 || funnelRows[0].reached === 0} emptyText="No candidates in a pipeline yet."
           table={{ head: ['Stage', 'Ever reached', 'There now', '% of previous'], rows: funnelRows.map((s) => [s.label, s.reached, s.current_count, s.pctOfPrev === null ? null : `${s.pctOfPrev}%`]) }}>
           <Funnel steps={funnelRows} leak={leak} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} ariaLabel="Candidates who reached each stage" /></ChartCard></div>
         <div className="c6"><ChartCard title="Source quality" sub="share of all candidates vs share of those who joined — which source delivers, not just fills" empty={quality.length === 0} emptyText="No candidates yet."
           table={{ head: ['Source', 'Candidates', 'Advanced', 'Joined', 'Join rate'], rows: quality.map((s) => [s.source, s.candidates, s.advanced, s.joined, `${s.joinRate}%`]) }}>
           <Columns ariaLabel="Share of candidates and share of joiners by source" series={[{ key: 'c', label: 'Share of candidates (%)', color: ENTITY.candidates }, { key: 'j', label: 'Share of joiners (%)', color: ENTITY.joined }]}
-            cats={quality.map((s) => ({ key: s.source, label: s.source, sub: `${s.joinRate}% join`, values: { c: s.shareOfCandidates, j: s.shareOfJoiners } }))} /></ChartCard></div>
+            itemsLabel="Candidates" cats={quality.map((s) => ({ key: s.source, label: s.source, sub: `${s.joinRate}% join`, items: candidateNames(sv2.pipeline.filter((p) => srcKey(p.source) === srcKey(s.source))), values: { c: s.shareOfCandidates, j: s.shareOfJoiners } }))} /></ChartCard></div>
         <div className="c6"><ChartCard title="Where candidates are based" sub="their own location, each person counted once" empty={locs.length === 0} emptyText="No candidates yet." table={{ head: ['Location', 'People', 'Advanced', 'Joined'], rows: locs.map((l) => [l.label, l.value, l.adv, l.joined]) }}>
-          <HBars labelWidth={118} rows={locs.map((l) => ({ key: l.key, label: l.label, value: l.value, sub: `${l.adv} advanced · ${l.joined} joined` }))} /></ChartCard></div>
+          <HBars itemsLabel="People" labelWidth={118} rows={locs.map((l) => ({ key: l.key, label: l.label, value: l.value, items: l.items, sub: `${l.adv} advanced · ${l.joined} joined` }))} /></ChartCard></div>
 
         <div className="c6"><ChartCard title="Mandate-wise distribution" sub="top 10 mandates by candidates, by outcome" empty={byMandate.length === 0} emptyText="No candidates yet." table={{ head: ['Mandate', 'Total', 'In process', 'Selected / offered', 'Joined', 'Out'], rows: byMandate.map((m) => [m.label, m.total, m.active, m.adv, m.joined, m.out]) }}>
-          <HBars legend={statusLegend} labelWidth={200} onPick={sample ? undefined : (k) => nav(`/talent?mandate=${k}`)}
-            rows={byMandate.map((m) => ({ key: m.id, label: m.label, value: m.total, stack: [{ key: 'a', label: 'In process', value: m.active, color: 'var(--info)' }, { key: 'b', label: 'Selected / offered', value: m.adv, color: 'var(--band-selected)' }, { key: 'c', label: 'Joined', value: m.joined, color: 'var(--band-joined)' }, { key: 'd', label: 'Rejected / dropped', value: m.out, color: 'var(--viz-other)' }] }))} /></ChartCard></div>
+          <HBars legend={statusLegend} itemsLabel="Candidates" labelWidth={200} onPick={sample ? undefined : (k) => nav(`/talent?mandate=${k}`)}
+            rows={byMandate.map((m) => { const mine = full.pipeline.filter((p) => p.mandate_id === m.id); const at = (o: string) => candidateNames(mine.filter((p) => outcomeOf(p.status) === o), false); return ({ key: m.id, label: m.label, value: m.total, items: candidateNames(mine, false), stack: [{ key: 'a', label: 'In process', value: m.active, color: 'var(--info)', items: at('a') }, { key: 'b', label: 'Selected / offered', value: m.adv, color: 'var(--band-selected)', items: at('b') }, { key: 'c', label: 'Joined', value: m.joined, color: 'var(--band-joined)', items: at('c') }, { key: 'd', label: 'Rejected / dropped', value: m.out, color: 'var(--viz-other)', items: at('d') }] }); })} /></ChartCard></div>
         <div className="c6"><ChartCard title="Company-wise distribution" sub="candidates by the mandate's company" empty={companies.length === 0} emptyText="No candidates yet." table={{ head: ['Company', 'Candidates'], rows: companies.map((c) => [c.label, c.value]) }}>
-          <HBars labelWidth={130} active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} rows={companies.map((c) => ({ key: c.key, label: c.label, value: c.value }))} /></ChartCard></div>
+          <HBars itemsLabel="Candidates" labelWidth={130} active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} rows={companies.map((c) => ({ key: c.key, label: c.label, value: c.value, items: candidateNames(cpvPipe.filter((p) => (c.key === '__other' ? !companyShown.has(normKey(p.mandate_company, '(no company)')) : normKey(p.mandate_company, '(no company)') === c.key))) }))} /></ChartCard></div>
 
         <div className="c12"><ChartCard title="Rejections & drop-outs" sub="two different events, tracked separately" empty={rd.rejected + rd.dropped === 0} emptyText="Nobody has been rejected or dropped out yet." table={{ head: ['Type', 'Reason', 'Candidates'], rows: [...rd.rejectionReasons.map((r) => ['Rejected', r.reason, r.count]), ...rd.dropReasons.map((r) => ['Dropped out', r.reason, r.count])] }}>
-          <div className="split2"><div><Donut data={[{ key: 'rejected', label: 'Rejected', value: rd.rejected, color: 'var(--viz-5)' }, { key: 'dropped', label: 'Dropped out', value: rd.dropped, color: 'var(--viz-1)' }]} centerLabel="left the process" active={filter.status === 'rejected' || filter.status === 'dropped' ? filter.status : null} onPick={(k) => pick('status', k)} ariaLabel="Rejected versus dropped out" /></div>
+          <div className="split2"><div><Donut itemsLabel="Candidates" data={[{ key: 'rejected', label: 'Rejected', value: rd.rejected, color: 'var(--viz-5)', items: candidateNames(rd.rows.filter((p) => p.status === 'rejected')) }, { key: 'dropped', label: 'Dropped out', value: rd.dropped, color: 'var(--viz-1)', items: candidateNames(rd.rows.filter((p) => p.status === 'dropped')) }]} centerLabel="left the process" active={filter.status === 'rejected' || filter.status === 'dropped' ? filter.status : null} onPick={(k) => pick('status', k)} ariaLabel="Rejected versus dropped out" /></div>
           <div className="grid g2">
-            <div><div className="lbl" style={{ marginBottom: 6 }}>Rejection reasons</div><HBars color="var(--viz-5)" labelWidth={110} emptyText="None." rows={reasonRows(rd.rejectionReasons, 'var(--viz-5)')} /></div>
-            <div><div className="lbl" style={{ marginBottom: 6 }}>Drop-out reasons</div><HBars color="var(--viz-1)" labelWidth={110} emptyText="None." rows={reasonRows(rd.dropReasons, 'var(--viz-1)')} /></div>
+            <div><div className="lbl" style={{ marginBottom: 6 }}>Rejection reasons</div><HBars color="var(--viz-5)" labelWidth={110} emptyText="None." itemsLabel="Candidates" rows={reasonRows(rd.rejectionReasons, 'var(--viz-5)', 'rejected')} /></div>
+            <div><div className="lbl" style={{ marginBottom: 6 }}>Drop-out reasons</div><HBars color="var(--viz-1)" labelWidth={110} emptyText="None." itemsLabel="Candidates" rows={reasonRows(rd.dropReasons, 'var(--viz-1)', 'dropped')} /></div>
           </div></div></ChartCard></div>
       </div>
 

@@ -3,13 +3,13 @@ import type { FunnelLeak, HeatWeek } from '../../domain/dash';
 import type { FunnelStep } from '../../domain/analytics';
 import { fmtDateShort } from '../../lib/time';
 import { inkOn, mix, pct, squarify } from './scale';
-import { Tip, TipRow, tipProps, useSize, useTip } from './parts';
+import { Tip, TipList, TipRow, tipProps, useSize, useTip, type TipItem } from './parts';
 
 // ================================================================================================ Treemap
-export interface TreeItem { key: string; label: string; value: number; /** 0..1 position on the colour ramp */ intensity: number; detail?: ReactNode; badge?: string }
+export interface TreeItem { key: string; label: string; value: number; /** 0..1 position on the colour ramp */ intensity: number; detail?: ReactNode; badge?: string; /** names behind this tile (role titles, people) — listed on hover */ items?: TipItem[] }
 const RAMP_LO = '#1B3563'; const RAMP_HI = '#D4AF37';
 /** Area = how much (e.g. open mandates); colour = how old / how heavy (one-hue ramp, dark → gold). Tiles are buttons: click focuses the dashboard on that place. */
-export function Treemap({ items, onPick, active, height = 270, valueLabel, rampLabels, rampTip, ariaLabel }: { items: TreeItem[]; onPick?: (key: string) => void; active?: string | null; height?: number; valueLabel: string; rampLabels: [string, string]; rampTip?: ReactNode; ariaLabel: string }) {
+export function Treemap({ items, onPick, active, height = 270, valueLabel, rampLabels, rampTip, ariaLabel, itemsLabel = 'Names' }: { items: TreeItem[]; onPick?: (key: string) => void; active?: string | null; height?: number; valueLabel: string; rampLabels: [string, string]; rampTip?: ReactNode; ariaLabel: string; itemsLabel?: string }) {
   const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
   const rects = useMemo(() => squarify(items.map((i) => ({ key: i.key, value: i.value })), Math.max(120, w), height), [items, w, height]);
   const by = new Map(items.map((i) => [i.key, i])); const total = items.reduce((s, i) => s + i.value, 0); const Tile = onPick ? 'button' : 'div';
@@ -18,7 +18,7 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
       <div className="treemap" style={{ height }} role={onPick ? 'group' : 'list'} aria-label={ariaLabel} onPointerLeave={hide}>
         {rects.map((r) => {
           const it = by.get(r.key)!; const fill = mix(RAMP_LO, RAMP_HI, 0.12 + it.intensity * 0.88); const ink = inkOn(fill); const dim = !!active && active !== it.key;
-          const content = () => (<><div className="tip-title">{it.label}</div><TipRow value={it.value} label={valueLabel} sub={`${pct(it.value, total)}%`} />{it.detail}</>);
+          const content = () => (<><div className="tip-title">{it.label}</div><TipRow value={it.value} label={valueLabel} sub={`${pct(it.value, total)}%`} />{it.detail}<TipList heading={it.items?.length ? `${itemsLabel} (${it.items.length})` : undefined} items={it.items} /></>);
           const big = r.w >= 74 && r.h >= 44;
           return (
             <Tile key={it.key} {...(onPick ? { type: 'button' as const, 'aria-pressed': active === it.key } : { tabIndex: 0 })} role={onPick ? undefined : 'listitem'} className={`tm-tile ${active === it.key ? 'on' : ''}`}
@@ -39,9 +39,10 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
 // ================================================================================================ Calendar heatmap
 const LEVELS = ['#14274A', '#1B5A45', '#1F8A5F', '#2FB57D', '#6EE0A8'];
 /** Activity by day, weeks as columns (Monday first). Level 0 is the surface tone; five steps of one green ramp. */
-export function Heat({ weeks, ariaLabel, unit = 'actions' }: { weeks: HeatWeek[]; ariaLabel: string; unit?: string }) {
+export function Heat({ weeks, ariaLabel, unit = 'actions', itemsAt, itemsLabel = 'Names' }: { weeks: HeatWeek[]; ariaLabel: string; unit?: string; /** names behind a day (e.g. the tasks completed that day) */ itemsAt?: (day: string) => TipItem[] | undefined; itemsLabel?: string }) {
   const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
   const max = Math.max(1, ...weeks.flatMap((x) => x.cells.map((c) => c.n))); const level = (n: number) => (n <= 0 ? 0 : Math.min(4, 1 + Math.floor(((n - 1) / max) * 4)));
+  const tipOf = (c: { day: string; n: number }) => { const it = itemsAt?.(c.day); return <><div className="tip-title">{fmtDateShort(c.day)}</div><TipRow value={c.n} label={unit} /><TipList heading={it?.length ? `${itemsLabel} (${it.length})` : undefined} items={it} /></>; };
   const left = 28; const gap = 3; const cell = Math.max(8, Math.min(26, Math.floor((w - left) / weeks.length) - gap)); const total = weeks.reduce((s, x) => s + x.cells.reduce((a, c) => a + c.n, 0), 0);
   return (
     <div ref={(el) => { wrap.current = el; (ref as { current: HTMLDivElement | null }).current = el; }} className="heat-wrap">
@@ -50,8 +51,8 @@ export function Heat({ weeks, ariaLabel, unit = 'actions' }: { weeks: HeatWeek[]
         {['Mon', '', 'Wed', '', 'Fri', '', ''].map((d, i) => d && <text key={i} x={0} y={22 + i * (cell + gap) + cell - 2} className="ax-tick">{d}</text>)}
         {weeks.map((wk, i) => wk.cells.map((c, j) => c.future ? null : (
           <rect key={c.day} x={left + i * (cell + gap)} y={16 + j * (cell + gap)} width={cell} height={cell} rx="3" fill={LEVELS[level(c.n)]} className="heat-cell" tabIndex={c.n > 0 ? 0 : -1}
-            role="img" aria-label={`${fmtDateShort(c.day)}: ${c.n} ${unit}`} onPointerMove={(e) => show(e, <><div className="tip-title">{fmtDateShort(c.day)}</div><TipRow value={c.n} label={unit} /></>)} onPointerLeave={hide}
-            onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top }, <><div className="tip-title">{fmtDateShort(c.day)}</div><TipRow value={c.n} label={unit} /></>); }} onBlur={hide} />
+            role="img" aria-label={`${fmtDateShort(c.day)}: ${c.n} ${unit}`} onPointerMove={(e) => show(e, tipOf(c))} onPointerLeave={hide}
+            onFocus={(e) => { const b = e.currentTarget.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top }, tipOf(c)); }} onBlur={hide} />
         )))}
       </svg>
       <div className="heat-legend" aria-hidden="true"><span>Less</span>{LEVELS.map((c) => <i key={c} style={{ background: c }} />)}<span>More</span></div>

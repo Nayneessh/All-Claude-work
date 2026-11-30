@@ -1,15 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { donutArcs, fmtCompact, nearestIndex, niceTicks, areaPath, linePath, pct } from './scale';
-import { hideTip, Legend, showTip, Tip, TipBody, TipRow, useSize, useTip, type LegendItem } from './parts';
+import { hideTip, Legend, showTip, Tip, TipBody, TipList, TipRow, useSize, useTip, type LegendItem, type TipItem } from './parts';
 
 // ================================================================================================ Donut
-export interface Slice { key: string; label: string; value: number; color: string }
+export interface Slice { key: string; label: string; value: number; color: string; /** the names this slice is made of (role titles, tasks, people) — listed on hover */ items?: TipItem[] }
 /** Part-to-whole for ≤ 7 parts. The legend carries every name, count and share (colour is never the only channel); hovering either side links them. */
-export function Donut({ data, centerLabel, active, onPick, ariaLabel }: { data: Slice[]; centerLabel: string; active?: string | null; onPick?: (key: string) => void; ariaLabel: string }) {
+export function Donut({ data, centerLabel, active, onPick, ariaLabel, itemsLabel = 'Names' }: { data: Slice[]; centerLabel: string; active?: string | null; onPick?: (key: string) => void; ariaLabel: string; itemsLabel?: string }) {
   const [hover, setHover] = useState<string | null>(null);
   const total = data.reduce((s, d) => s + d.value, 0); const arcs = useMemo(() => donutArcs(data.map((d) => ({ key: d.key, value: d.value })), 100, 100, 94, 62, 2.5), [data]);
   const focus = hover ?? active ?? null; const f = data.find((d) => d.key === focus);
-  const tipFor = (d: Slice) => <TipBody title={d.label}><TipRow color={d.color} value={d.value} label={`of ${total} ${centerLabel}`} sub={`${pct(d.value, total)}%`} /></TipBody>;
+  const tipFor = (d: Slice) => <TipBody title={d.label}><TipRow color={d.color} value={d.value} label={`of ${total} ${centerLabel}`} sub={`${pct(d.value, total)}%`} /><TipList heading={d.items?.length ? `${itemsLabel} (${d.items.length})` : undefined} items={d.items} /></TipBody>;
   const Row = onPick ? 'button' : 'div';
   return (
     <div className="donut">
@@ -37,13 +37,13 @@ export function Donut({ data, centerLabel, active, onPick, ariaLabel }: { data: 
 }
 
 // ================================================================================================ Horizontal bars
-export interface BarRow { key: string; label: string; value: number; sub?: ReactNode; color?: string; stack?: { key: string; label: string; value: number; color: string }[] }
+export interface BarRow { key: string; label: string; value: number; sub?: ReactNode; color?: string; /** names behind the whole bar (role titles, people …) — listed on hover */ items?: TipItem[]; stack?: { key: string; label: string; value: number; color: string; /** names behind this segment: shown instead of the row's when the pointer is on it */ items?: TipItem[] }[] }
 /**
  * Ranked horizontal bars (one hue) or stacked bars (categorical). ≤ 22px thick, 4px rounded data end, square at the baseline,
  * 2px gaps between segments, the value at the tip. Rows are buttons: click or Enter picks the row.
  */
-export function HBars({ rows, onPick, active, fmt = fmtCompact, max, color = 'var(--viz-1)', legend, labelWidth, emptyText }: {
-  rows: BarRow[]; onPick?: (key: string) => void; active?: string | null; fmt?: (n: number) => string; max?: number; color?: string; legend?: LegendItem[]; labelWidth?: number; emptyText?: string;
+export function HBars({ rows, onPick, active, fmt = fmtCompact, max, color = 'var(--viz-1)', legend, labelWidth, emptyText, itemsLabel = 'Names' }: {
+  rows: BarRow[]; onPick?: (key: string) => void; active?: string | null; fmt?: (n: number) => string; max?: number; color?: string; legend?: LegendItem[]; labelWidth?: number; emptyText?: string; itemsLabel?: string;
 }) {
   const { tip, show, hide, wrap } = useTip(); const [ref, w] = useSize<HTMLDivElement>(); const total = (r: BarRow) => (r.stack ? r.stack.reduce((s, x) => s + x.value, 0) : r.value);
   const m = max ?? Math.max(1, ...rows.map(total)); const sum = rows.reduce((s, r) => s + total(r), 0);
@@ -54,7 +54,7 @@ export function HBars({ rows, onPick, active, fmt = fmtCompact, max, color = 'va
       <div className={`hbars ${w > 420 && rows.some((r) => r.sub) ? 'has-sub' : ''}`} role={onPick ? 'group' : 'list'} style={labelWidth ? ({ ['--hb-label' as string]: `${labelWidth}px` } as React.CSSProperties) : undefined}>
         {rows.map((r) => {
           const t = total(r); const wd = (t / m) * 100; const on = active === r.key; const dim = !!active && !on;
-          const content = (hot?: string | null) => (<><div className="tip-title">{r.label}</div>{r.stack ? <>{r.stack.map((s) => <TipRow key={s.key} color={s.color} value={s.value} label={s.label} sub={t ? `${pct(s.value, t)}%` : undefined} hot={s.key === hot} />)}<TipRow value={t} label="Total" /></> : <TipRow color={r.color ?? color} value={fmt(t)} label={`${pct(t, sum)}% of ${fmt(sum)}`} />}{r.sub && <div className="tip-sub">{r.sub}</div>}</>);
+          const content = (hot?: string | null) => (<><div className="tip-title">{r.label}</div>{r.stack ? <>{r.stack.map((s) => <TipRow key={s.key} color={s.color} value={s.value} label={s.label} sub={t ? `${pct(s.value, t)}%` : undefined} hot={s.key === hot} />)}<TipRow value={t} label="Total" /></> : <TipRow color={r.color ?? color} value={fmt(t)} label={`${pct(t, sum)}% of ${fmt(sum)}`} />}{r.sub && <div className="tip-sub">{r.sub}</div>}{(() => { const seg = hot ? r.stack?.find((s) => s.key === hot) : undefined; const list = seg?.items?.length ? seg.items : r.items; const head = seg?.items?.length ? `${itemsLabel} · ${seg.label} (${seg.items.length})` : r.items?.length ? `${itemsLabel} (${r.items.length})` : undefined; return <TipList heading={head} items={list} />; })()}</>);
           const segAt = (e: React.PointerEvent) => (e.target as HTMLElement).closest?.('[data-seg]')?.getAttribute('data-seg') ?? null;
           const Tag = onPick ? 'button' : 'div';
           return (
@@ -78,9 +78,9 @@ export function HBars({ rows, onPick, active, fmt = fmtCompact, max, color = 'va
 
 // ================================================================================================ Columns (grouped / single)
 export interface ColSeries { key: string; label: string; color: string }
-export interface ColCat { key: string; label: string; /** Full name for the tooltip and screen readers when the axis label is shortened or blank */ title?: string; values: Record<string, number>; sub?: string }
+export interface ColCat { key: string; label: string; /** Full name for the tooltip and screen readers when the axis label is shortened or blank */ title?: string; values: Record<string, number>; sub?: string; /** names behind this category (role titles, tasks …) — listed on hover */ items?: TipItem[] }
 /** Vertical columns, one or several series per category (grouped, not dual-axis). Columns ≤ 24px, 4px rounded tops, square at the baseline. */
-export function Columns({ cats, series, height = 220, onPick, active, ariaLabel }: { cats: ColCat[]; series: ColSeries[]; height?: number; onPick?: (key: string) => void; active?: string | null; ariaLabel: string }) {
+export function Columns({ cats, series, height = 220, onPick, active, ariaLabel, itemsLabel = 'Names' }: { cats: ColCat[]; series: ColSeries[]; height?: number; onPick?: (key: string) => void; active?: string | null; ariaLabel: string; itemsLabel?: string }) {
   const { tip, show, hide, wrap } = useTip(); const [ref, w] = useSize<HTMLDivElement>(); const [focus, setFocus] = useState<string | null>(null);
   const m = { t: 16, r: 8, b: 42, l: 34 }; const iw = Math.max(80, w - m.l - m.r); const ih = height - m.t - m.b;
   const maxV = Math.max(0, ...cats.flatMap((c) => series.map((s) => c.values[s.key] ?? 0))); const ticks = niceTicks(maxV, 4); const top = ticks[ticks.length - 1] || 1;
@@ -95,7 +95,7 @@ export function Columns({ cats, series, height = 220, onPick, active, ariaLabel 
         {ticks.map((t) => <g key={t}><line x1={m.l} x2={w - m.r} y1={y(t)} y2={y(t)} className={t === 0 ? 'ax-base' : 'ax-grid'} /><text x={m.l - 6} y={y(t) + 4} textAnchor="end" className="ax-tick">{fmtCompact(t)}</text></g>)}
         {cats.map((c, i) => {
           const cx = m.l + band * i + band / 2; const x0 = cx - gw / 2; const dim = !!active && active !== c.key; const maxChars = roomFor(i); const label = c.label.length > maxChars ? `${c.label.slice(0, maxChars - 1)}…` : c.label;
-          const content = (hot?: string | null) => (<><div className="tip-title">{c.title ?? c.label}</div>{series.map((s) => <TipRow key={s.key} color={s.color} value={c.values[s.key] ?? 0} label={s.label} hot={s.key === hot} />)}{c.sub && <div className="tip-sub">{c.sub}</div>}</>);
+          const content = (hot?: string | null) => (<><div className="tip-title">{c.title ?? c.label}</div>{series.map((s) => <TipRow key={s.key} color={s.color} value={c.values[s.key] ?? 0} label={s.label} hot={s.key === hot} />)}{c.sub && <div className="tip-sub">{c.sub}</div>}<TipList heading={c.items?.length ? `${itemsLabel} (${c.items.length})` : undefined} items={c.items} /></>);
           const barAt = (e: React.PointerEvent) => (e.target as Element).closest?.('[data-s]')?.getAttribute('data-s') ?? null;
           return (
             <g key={c.key} className={`col-g ${onPick ? 'click' : ''} ${focus === c.key ? 'hot' : ''}`} opacity={dim ? 0.4 : 1} tabIndex={0} role={onPick ? 'button' : 'img'} aria-label={`${c.title ?? c.label}: ${series.map((s) => `${s.label} ${c.values[s.key] ?? 0}`).join(', ')}`}
@@ -123,7 +123,7 @@ export interface TrendBucket { label: string; long: string }
  * Line chart for change over time. A hairline crosshair snaps to the nearest bucket and one tooltip lists every visible series.
  * Legend entries toggle series; the keyboard can scrub with ← → and leave with Esc.
  */
-export function Trend({ buckets, series, height = 250, area = true, ariaLabel, hidden, onToggle }: { buckets: TrendBucket[]; series: TrendSeries[]; height?: number; area?: boolean; ariaLabel: string; hidden: Set<string>; onToggle: (key: string) => void }) {
+export function Trend({ buckets, series, height = 250, area = true, ariaLabel, hidden, onToggle, itemsAt, itemsLabel = 'Names' }: { buckets: TrendBucket[]; series: TrendSeries[]; height?: number; area?: boolean; ariaLabel: string; hidden: Set<string>; onToggle: (key: string) => void; /** names behind a series at a point in time (e.g. the tasks completed that day) */ itemsAt?: (seriesKey: string, index: number) => TipItem[] | undefined; itemsLabel?: string }) {
   const { tip, show, hide, wrap } = useTip(); const [ref, w] = useSize<HTMLDivElement>(); const [idx, setIdx] = useState<number | null>(null);
   const m = { t: 14, r: 18, b: 28, l: 34 }; const iw = Math.max(120, w - m.l - m.r); const ih = height - m.t - m.b; const n = buckets.length;
   const vis = series.filter((s) => !hidden.has(s.key)); const maxV = Math.max(0, ...vis.flatMap((s) => s.values)); const ticks = niceTicks(maxV, 4); const top = ticks[ticks.length - 1] || 1;
@@ -134,7 +134,7 @@ export function Trend({ buckets, series, height = 250, area = true, ariaLabel, h
     return { key: s.key, label: s.label, color: s.color, hidden: hidden.has(s.key), value: total,
       tip: <TipBody title={s.label} def={hidden.has(s.key) ? 'Hidden — click to show it on the chart' : 'Click to hide or show this line'}><TipRow color={s.color} value={total} label="in this period" /><TipRow value={peak} label="highest point" sub={peak > 0 ? buckets[pi]?.long : undefined} /><TipRow value={nz} label={`of ${buckets.length} periods had any`} /></TipBody> };
   });
-  const readout = (i: number) => (<><div className="tip-title">{buckets[i].long}</div>{vis.map((s) => <TipRow key={s.key} color={s.color} value={s.values[i]} label={s.label} />)}</>);
+  const readout = (i: number) => (<><div className="tip-title">{buckets[i].long}</div>{vis.map((s) => <TipRow key={s.key} color={s.color} value={s.values[i]} label={s.label} />)}{itemsAt && vis.map((s) => { const it = itemsAt(s.key, i); return it?.length ? <TipList key={`l-${s.key}`} heading={`${s.label} · ${itemsLabel.toLowerCase()} (${it.length})`} items={it} max={6} /> : null; })}</>);
   const move = (e: React.PointerEvent<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(); const i = nearestIndex(xs, e.clientX - r.left); if (i >= 0) { setIdx(i); show({ clientX: r.left + xs[i], clientY: e.clientY }, readout(i)); } };
   const clear = () => { setIdx(null); hide(); };
   const key = (e: React.KeyboardEvent<SVGSVGElement>) => {

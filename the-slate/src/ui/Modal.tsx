@@ -24,7 +24,7 @@ export function Modal({ title, onClose, children, footer, wide, drawer, dirty }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty]);
   const body = (
-    <div ref={ref} className={drawer ? 'drawer' : `modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className={drawer ? `drawer ${wide ? 'wide' : ''}` : `modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id} onMouseDown={(e) => e.stopPropagation()}>
       <div className="modal-h"><h2 id={id}>{title}</h2><button className="btn ghost sm" onClick={tryClose} aria-label="Close">✕</button></div>
       <div className="modal-b">{children}</div>
       {footer && <div className="modal-f">{footer}</div>}

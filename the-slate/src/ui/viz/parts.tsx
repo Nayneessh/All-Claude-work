@@ -57,6 +57,21 @@ export const TipRow = ({ color, label, value, sub, hot }: { color?: string; labe
 );
 /** A label-left, value-right line for lists whose labels are long (e.g. mandate names). */
 export const TipLine = ({ label, value }: { label: ReactNode; value: ReactNode }) => <div className="tip-line"><span>{label}</span><b>{value}</b></div>;
+/** One line of a names list in a tooltip: just the name (a role title, a task, a candidate), plus an optional muted note (e.g. the company). */
+export interface TipItem { text: string; sub?: string }
+/** The names behind a bar, slice or tile — "just the titles", capped so a tooltip never becomes a page. */
+export const TIP_LIST_MAX = 10;
+export const TipList = ({ items, heading, max = TIP_LIST_MAX }: { items?: TipItem[]; heading?: ReactNode; max?: number }) => {
+  if (!items || items.length === 0) return null;
+  const shown = items.slice(0, max);
+  return (
+    <div className="tip-list" aria-label={typeof heading === 'string' ? heading : undefined}>
+      {heading && <div className="tip-list-h">{heading}</div>}
+      <ul>{shown.map((i, n) => <li key={`${i.text}-${n}`}><span>{i.text}</span>{i.sub && <em>{i.sub}</em>}</li>)}</ul>
+      {items.length > shown.length && <div className="tip-more">and {items.length - shown.length} more</div>}
+    </div>
+  );
+};
 /** Heading + optional definition line + rows: the standard shape of a tooltip. */
 export const TipBody = ({ title, def, children, foot }: { title: ReactNode; def?: ReactNode; children?: ReactNode; foot?: ReactNode }) => (
   <><div className="tip-title">{title}</div>{def && <div className="tip-def">{def}</div>}{children}{foot && <div className="tip-sub">{foot}</div>}</>

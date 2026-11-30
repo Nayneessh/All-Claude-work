@@ -26,6 +26,19 @@ async function hoverArcs(page: import('@playwright/test').Page) {
   expect(shown, 'at least one donut slice is hoverable').toBeGreaterThan(0); await page.mouse.move(0, 0);
 }
 
+/** A screen point really inside donut slice `i` (slices are rings, so the centre is not on them). */
+async function pointInArc(page: import('@playwright/test').Page, i: number) {
+  return page.locator('.dn-arc').nth(i).evaluate((p: SVGPathElement) => {
+    const svg = p.ownerSVGElement!; svg.scrollIntoView({ block: 'center' }); const len = p.getTotalLength(); const m = svg.getScreenCTM()!;
+    for (let f = 0.01; f < 0.6; f += 0.01) { const a = p.getPointAtLength(len * f); const ang = Math.atan2(a.y - 100, a.x - 100); const q = svg.createSVGPoint(); q.x = 100 + 78 * Math.cos(ang); q.y = 100 + 78 * Math.sin(ang);
+      if (p.isPointInFill(q)) { const r = q.matrixTransform(m); return { x: r.x, y: r.y }; } }
+    return null; });
+}
+const quickAddTask = async (page: import('@playwright/test').Page, text: string, title: string) => {
+  await page.getByLabel('Add a task').fill(text); await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(page.getByText(/^Added/).first()).toBeVisible();
+  await expect(page.locator('.task').filter({ hasText: title }).first()).toBeVisible();
+};
+
 const today = new Date().toISOString().slice(0, 10);
 const T = `E2E-${Date.now().toString().slice(-6)}`; // unique marker so reruns never collide
 const TA = 'E' + T.slice(4).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]); // letters-only variant for person names
@@ -331,6 +344,28 @@ test('dashboard: tooltips carry the real numbers (tile, finding, stacked segment
   await page.mouse.move(0, 0);
 });
 
+test('dashboard: hovering a bar, slice or tile lists the role titles behind it — just the names', async ({ page }) => {
+  const title = `${T} Chief Financial Officer`;
+  await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible();
+  // Company-wise bar: the company's roles
+  const bar = page.locator('.hb-row').filter({ hasText: `${T} Corp` }).first(); await bar.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await bar.hover();
+  const tip = page.locator('.viz-tip'); await expect(tip).toBeVisible(); await expect(tip.locator('.tip-list li').filter({ hasText: title })).toHaveCount(1);
+  await expect(tip.locator('.tip-list-h')).toContainText(/^Roles/); await expect(tip.locator('.tip-list li em'), 'the company bar lists titles only (the company is the bar itself)').toHaveCount(0);
+  await page.mouse.move(0, 0);
+  // Mandate health: the slice's roles, with their company as a muted note
+  const row = page.locator('.dn-row').filter({ hasText: /^Active|Overdue|Inactive/ }).filter({ hasText: /[1-9]/ }).first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await row.hover();
+  await expect(tip.locator('.tip-list li').first()).toBeVisible(); await page.mouse.move(0, 0);
+  // Location league and Where the work is name the open mandates in that place
+  const loc = page.locator('.hb-row').filter({ hasText: 'Mumbai' }).first(); await loc.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await loc.hover(); await expect(tip.locator('.tip-list li').filter({ hasText: title })).toHaveCount(1); await page.mouse.move(0, 0);
+  const tile = page.locator('.tm-tile').filter({ hasText: 'Mumbai' }).first(); await tile.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await tile.hover(); await expect(tip.locator('.tip-list li').filter({ hasText: title })).toHaveCount(1); await page.mouse.move(0, 0);
+  // a stacked bar: hovering one status segment lists only that segment's roles
+  const stacked = page.locator('.hb-row').filter({ hasText: `${T} Corp` }).first(); await stacked.scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
+  const seg = stacked.locator('[data-seg]').first(); await seg.hover(); await expect(tip.locator('.tip-row.hot')).toHaveCount(1); await expect(tip.locator('.tip-list-h')).toContainText('·');
+  // the candidates tab names people
+  await page.mouse.move(0, 0); await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source mix')).toBeVisible();
+  const cdn = page.locator('.dn-row').filter({ hasText: /[1-9]/ }).first(); await cdn.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await cdn.hover(); await expect(tip.locator('.tip-list li').first()).toBeVisible();
+});
+
 test('mandates page: charts strip filters the list', async ({ page }) => {
   await openMenu(page, 'Mandates');
   await expect(page.getByText('At a glance')).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
@@ -384,7 +419,7 @@ test('The Slate: detailed task with custom recurrence, reminder, follow-up, diff
 });
 
 test('The Slate: productivity trends render from real completions', async ({ page }) => {
-  await openMenu(page, 'The Slate');
+  await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible();
   await expect(page.getByText('Productivity trends')).toBeVisible(); await expect(page.locator('.trend-svg')).toBeVisible(); await expect(page.getByText('Completion rate')).toBeVisible();
   await expect(page.getByText('Effort mix')).toBeVisible(); await expect(page.getByText('Consistency')).toBeVisible();
   await page.getByRole('button', { name: '7 days' }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
@@ -401,7 +436,7 @@ test('calendar: drag moves a task, resizing stores the real duration and keeps t
   const db = await dbClient();
   await expect.poll(async () => (await db.from('slate_tasks').select('due_time').like('title', `${T} Complete the Infinx%`).single()).data?.due_time, { timeout: 15000 }).toBe('17:00:00');
   // stretch from 30 minutes to 2 hours by dragging the bottom edge
-  const ev2 = page.locator('.ev').filter({ hasText: `${T} Complete the Infinx market mapping` }).first();
+  const ev2 = page.locator('.ev').filter({ hasText: `${T} Complete the Infinx market mapping` }).first(); await ev2.scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
   b = (await ev2.boundingBox())!; const hx = b.x + b.width / 2, hy = b.y + b.height - 3;
   await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx, hy + 40, { steps: 5 }); await page.mouse.move(hx, hy + 84, { steps: 6 }); await page.mouse.up();
   await expect.poll(async () => (await db.from('slate_tasks').select('sched_minutes').like('title', `${T} Complete the Infinx%`).single()).data?.sched_minutes, { timeout: 15000 }).toBe(120);
@@ -425,6 +460,103 @@ test('calendar: moving one occurrence of a recurring task leaves the series alon
   await page.mouse.move(b.x + b.width / 2, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 4 }); await page.mouse.move(b.x + b.width / 2, b.y + 12 + 112, { steps: 6 }); await page.mouse.up();
   await expect.poll(async () => (await db.from('slate_overrides').select('*').eq('task_id', t!.id)).data?.length, { timeout: 15000 }).toBe(1);
   expect((await db.from('slate_tasks').select('due_time').eq('id', t!.id).single()).data!.due_time).toBe('10:00:00'); // series unchanged
+});
+
+test('The Slate: opens on your tasks — the dashboard slides in from the right only when asked', async ({ page }) => {
+  await openMenu(page, 'The Slate');
+  await expect(page.getByRole('tab', { name: 'List view' })).toHaveAttribute('aria-selected', 'true'); await expect(page.locator('.task').first()).toBeVisible();
+  await expect(page.getByText('Productivity trends'), 'the dashboard is not in the way').toHaveCount(0); await expect(page.locator('.stat-tile')).toHaveCount(0);
+  expect((await page.locator('.task').first().boundingBox())!.y, 'tasks are on the first screen, no scrolling').toBeLessThan(500);
+  const dlg = page.getByRole('dialog', { name: 'Slate dashboard' });
+  await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(dlg).toBeVisible(); await expect(dlg.getByText('Productivity trends')).toBeVisible();
+  const box = (await dlg.boundingBox())!; expect(box.x + box.width, 'anchored to the right edge').toBeGreaterThan(page.viewportSize()!.width - 2); expect(box.x, 'leaves the page visible on the left').toBeGreaterThan(100);
+  await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open the dashboard' }).click(); await expect(dlg).toBeVisible(); await dlg.getByRole('button', { name: 'Close' }).click(); await expect(dlg).toHaveCount(0); // the edge tab opens it too
+  await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.reload(); await expect(page.locator('.cal')).toBeVisible(); // remembers the last view
+  await page.getByRole('tab', { name: 'List view' }).click();
+});
+
+test('calendar: tasks are ticked done straight from the calendar — timed, all-day and month chips — and it is saved', async ({ page }) => {
+  const db = await dbClient(); const done = async (title: string) => { const { data: t } = await db.from('slate_tasks').select('id').eq('title', title).single(); return (await db.from('slate_done').select('undone_at').eq('task_id', t!.id)).data ?? []; };
+  await openMenu(page, 'The Slate');
+  await quickAddTask(page, `${T} Tick timed at 6 AM`, `${T} Tick timed`); await quickAddTask(page, `${T} Tick allday`, `${T} Tick allday`);
+  await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.getByRole('tab', { name: 'Week' }).click();
+  // timed event
+  const ev = page.locator('.ev').filter({ hasText: `${T} Tick timed` }).first(); await ev.scrollIntoViewIfNeeded(); await ev.getByRole('checkbox').check(); await expect(ev).toHaveClass(/done/);
+  await expect.poll(async () => (await done(`${T} Tick timed`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(1);
+  await ev.getByRole('checkbox').uncheck(); await expect(ev).not.toHaveClass(/done/); await expect.poll(async () => (await done(`${T} Tick timed`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(0); // reopen keeps the record, never deletes it
+  expect((await done(`${T} Tick timed`)).length).toBe(1);
+  await ev.focus(); await page.keyboard.press('Space'); await expect(ev).toHaveClass(/done/); // keyboard: Space ticks the focused event
+  await expect.poll(async () => (await done(`${T} Tick timed`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(1);
+  // all-day chip
+  const chip = page.locator('.allday .pill-ev').filter({ hasText: `${T} Tick allday` }).first(); await chip.scrollIntoViewIfNeeded(); await chip.getByRole('checkbox').check(); await expect(chip).toHaveClass(/done/);
+  await expect.poll(async () => (await done(`${T} Tick allday`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(1);
+  // month chip (a day shows its first three chips; the early-morning task is among them)
+  await page.getByRole('tab', { name: 'Month' }).click(); const mchip = page.locator('.month .pill-ev').filter({ hasText: `${T} Tick timed` }).first(); await mchip.scrollIntoViewIfNeeded(); await expect(mchip).toHaveClass(/done/); // ticked above, shown ticked here
+  await mchip.getByRole('checkbox').uncheck(); await expect.poll(async () => (await done(`${T} Tick timed`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(0);
+  await mchip.getByRole('checkbox').check(); await expect.poll(async () => (await done(`${T} Tick timed`)).filter((r) => !r.undone_at).length, { timeout: 15000 }).toBe(1);
+  await page.screenshot({ path: 'test-results/shots/calendar-ticks.png', fullPage: false });
+});
+
+test('calendar: dragging a task to another day changes its date — and the time stays', async ({ page }) => {
+  const db = await dbClient(); await openMenu(page, 'The Slate');
+  await quickAddTask(page, `${T} Drag across at 2 PM`, `${T} Drag across`);
+  await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.getByRole('tab', { name: 'Week' }).click();
+  const days = await page.locator('.cal-col').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.day!)); const from = await page.locator('.cal-col.today').getAttribute('data-day'); const i = days.indexOf(from!);
+  const j = i + 2 <= 6 ? i + 2 : i - 2; const ev = page.locator('.ev').filter({ hasText: `${T} Drag across` }).first(); await ev.scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
+  const b = (await ev.boundingBox())!; const colW = await page.locator('.cal-col').first().evaluate((e) => e.getBoundingClientRect().width); const x = b.x + b.width / 2, y = b.y + 12;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + ((j - i) * colW) / 3, y, { steps: 5 }); await page.mouse.move(x + ((j - i) * colW) * 0.7, y, { steps: 6 }); await page.mouse.move(x + (j - i) * colW, y, { steps: 6 }); await page.mouse.up();
+  await expect.poll(async () => (await db.from('slate_tasks').select('start_date').like('title', `${T} Drag across%`).single()).data?.start_date, { timeout: 15000, message: 'the date changed to the day it was dropped on' }).toBe(days[j]);
+  const { data } = await db.from('slate_tasks').select('due_time').like('title', `${T} Drag across%`).single(); expect(data!.due_time).toBe('14:00:00');
+  await expect(page.locator('.cal-col').nth(j).locator('.ev').filter({ hasText: `${T} Drag across` })).toHaveCount(1); // and it is shown there
+});
+
+test('editor: "Move to" changes the date of a one-off, moves a single day of a recurring task, and can tick it done', async ({ page }) => {
+  const db = await dbClient(); await openMenu(page, 'The Slate');
+  // ---- one-off task
+  await quickAddTask(page, `${T} Move me at 11 AM`, `${T} Move me`);
+  await page.locator('.task').filter({ hasText: `${T} Move me` }).first().getByRole('button', { name: /^Edit/ }).click();
+  const panel = page.getByRole('region', { name: 'This occurrence' }); await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Tomorrow' }).click(); const target = await panel.getByLabel('Move this occurrence to').inputValue(); await panel.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect.poll(async () => (await db.from('slate_tasks').select('start_date,due_time').like('title', `${T} Move me%`).single()).data?.start_date, { timeout: 15000 }).toBe(target);
+  expect((await db.from('slate_tasks').select('due_time').like('title', `${T} Move me%`).single()).data!.due_time).toBe('11:00:00');
+  // ---- tick from the editor
+  await quickAddTask(page, `${T} Done in editor`, `${T} Done in editor`); await page.locator('.task').filter({ hasText: `${T} Done in editor` }).first().getByRole('button', { name: /^Edit/ }).click();
+  await page.getByRole('region', { name: 'This occurrence' }).getByRole('checkbox').check();
+  await expect.poll(async () => { const { data: t } = await db.from('slate_tasks').select('id').like('title', `${T} Done in editor%`).single(); return (await db.from('slate_done').select('undone_at').eq('task_id', t!.id)).data?.filter((r) => !r.undone_at).length; }, { timeout: 15000 }).toBe(1);
+  await page.keyboard.press('Escape');
+  // ---- one day of a recurring task: only that day moves, the series stays
+  await quickAddTask(page, `${T} Standup every day at 8 AM`, `${T} Standup`);
+  await page.locator('.task').filter({ hasText: `${T} Standup` }).first().getByRole('button', { name: /^Edit/ }).click();
+  const p2 = page.getByRole('region', { name: 'This occurrence' }); await expect(p2.getByText('This day only')).toBeVisible(); await p2.getByRole('button', { name: 'Tomorrow' }).click(); const t2 = await p2.getByLabel('Move this occurrence to').inputValue(); await p2.getByRole('button', { name: 'Move', exact: true }).click();
+  const { data: series } = await db.from('slate_tasks').select('id,start_date,due_time,repeat').like('title', `${T} Standup%`).single();
+  await expect.poll(async () => (await db.from('slate_overrides').select('new_day,day').eq('task_id', series!.id)).data?.[0]?.new_day, { timeout: 15000 }).toBe(t2);
+  expect((await db.from('slate_tasks').select('due_time,repeat').eq('id', series!.id).single()).data).toMatchObject({ due_time: '08:00:00', repeat: 'daily' }); // the series itself is untouched
+  // ---- an all-day recurring task needs a time to move one day: it says so instead of failing silently
+  await quickAddTask(page, `${T} Allday series every day`, `${T} Allday series`);
+  await page.locator('.task').filter({ hasText: `${T} Allday series` }).first().getByRole('button', { name: /^Edit/ }).click();
+  const p3 = page.getByRole('region', { name: 'This occurrence' }); await p3.getByRole('button', { name: 'Tomorrow' }).click(); await p3.getByRole('button', { name: 'Move', exact: true }).click(); await expect(p3.getByRole('alert')).toContainText('start time');
+  await page.screenshot({ path: 'test-results/shots/slate-editor-move.png', fullPage: false });
+});
+
+test('The Slate dashboard: hovering Effort mix (and the day-by-day charts) names the tasks, not just a ratio', async ({ page }) => {
+  await openMenu(page, 'The Slate');
+  for (const n of ['Effort A', 'Effort B']) await quickAddTask(page, `${T} ${n}`, `${T} ${n}`);
+  for (const n of ['Effort A', 'Effort B']) await page.locator('.task').filter({ hasText: `${T} ${n}` }).first().getByRole('checkbox').first().check();
+  const db = await dbClient(); await expect.poll(async () => (await db.from('slate_done').select('task_id').is('undone_at', null)).data?.length, { timeout: 15000 }).toBeGreaterThanOrEqual(2);
+  await page.getByRole('button', { name: /^Dashboard/ }).click(); const dlg = page.getByRole('dialog', { name: 'Slate dashboard' }); await expect(dlg.getByText('Effort mix')).toBeVisible();
+  const card = dlg.locator('section', { hasText: 'Effort mix' }).first(); await card.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  // hover the pie itself, on the slice that holds the moderate tasks
+  const n = await card.locator('.dn-arc').count(); expect(n).toBeGreaterThan(0); let named = false;
+  for (let i = 0; i < n && !named; i++) { const pt = await pointInArc(page, i); if (!pt) continue; await page.mouse.move(0, 0); await page.mouse.move(pt.x, pt.y); const tip = page.locator('.viz-tip'); await expect(tip).toBeVisible();
+    if ((await tip.innerText()).includes(`${T} Effort A`)) { named = true; await expect(tip.locator('.tip-list li').filter({ hasText: `${T} Effort B` })).toHaveCount(1); await expect(tip.locator('.tip-list-h')).toContainText('Completed tasks ('); } }
+  expect(named, 'hovering the pie lists the tasks that slice is made of').toBe(true); await page.mouse.move(0, 0);
+  // the legend entry for the slice shows the same list
+  await card.locator('.dn-row').filter({ hasText: 'Moderate' }).hover(); await expect(page.locator('.viz-tip .tip-list li').filter({ hasText: `${T} Effort A` })).toHaveCount(1); await page.mouse.move(0, 0);
+  // the day-by-day trend names the tasks done on that day
+  const trend = dlg.locator('.trend-svg').first(); await trend.scrollIntoViewIfNeeded(); await page.waitForTimeout(300); const tb = (await trend.boundingBox())!; await page.mouse.move(tb.x + tb.width - 20, tb.y + tb.height / 2);
+  await expect(page.locator('.viz-tip .tip-list li').filter({ hasText: `${T} Effort A` }).first()).toBeVisible(); await page.mouse.move(0, 0);
+  await page.screenshot({ path: 'test-results/shots/slate-effort-hover.png', fullPage: false });
 });
 
 test('SOP: autosaves and survives a reload', async ({ page }) => {
@@ -468,6 +600,8 @@ test('readability: no text is below WCAG AA contrast on the blue-green page — 
   await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source mix')).toBeVisible(); await check('dashboard candidates');
   await page.goto('/?sample=1'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible(); await check('dashboard sample'); await page.goto('/?sample=1&tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); await check('candidates sample');
   for (const [label, name] of [['mandates', 'Mandates'], ['talent', 'Talent Pool'], ['slate', 'The Slate'], ['sop', 'SOP'], ['settings', 'Settings']] as const) { await openMenu(page, name); await page.waitForTimeout(700); await check(label); }
+  await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible(); await page.waitForTimeout(600); await check('slate dashboard drawer'); await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.waitForTimeout(600); await check('slate calendar'); await page.locator('.ev').first().click(); await expect(page.getByRole('region', { name: 'This occurrence' })).toBeVisible(); await check('task editor with the occurrence panel'); await page.keyboard.press('Escape'); await page.getByRole('tab', { name: 'List view' }).click();
   await openMenu(page, 'Mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await check('new mandate dialog'); await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.waitForTimeout(300); await check('menu');
   expect(bad, bad.join('\n')).toEqual([]);
