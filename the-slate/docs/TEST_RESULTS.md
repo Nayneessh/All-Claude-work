@@ -1,15 +1,16 @@
-# Test results — 29 November 2026 (dashboards release; first recorded 28 November)
+# Test results — 30 November 2026 (Slate calendar / dashboard-panel / hover-names release; first recorded 28 November)
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
 ## Verdict
 | Layer | Result |
 |---|---|
-| Unit + database tests | **224 / 224 passed** (15 files) — 159 before the dashboard work, 65 added |
-| End-to-end, local build | **25 / 25 passed** (incl. the readability audit and the hover-everything tests) |
-| End-to-end, deployed preview (Vercel) | **25 / 25 passed** (latest release, clean test account) |
-| End-to-end, **production URL** (after release) | shell, hover tests, sample-preview dashboard, readability audit, phone layout — **8 / 8 passed** (the full 25/25 ran on the identical preview build) |
+| Unit + database tests | **237 / 237 passed** (16 files) — 224 before this release, 13 added (`names.test.ts`) |
+| End-to-end, local build | **31 / 31 passed** (incl. the readability audit — now also the dashboard panel, the calendar and the editor — and the hover-everything tests) |
+| End-to-end, deployed preview (Vercel) | **31 / 31 passed** (latest release, clean test account) |
+| End-to-end, **production URL** (after release) | **31 / 31 passed** — the whole suite, run on the live address (test account only) |
 | Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
+| **Your data, before vs after this release** | **identical row counts** for your real accounts: 13 mandates, 30 tasks, 27 completions, 4 companies, 3 agencies, 5 agency links, 1 SOP, 50 settings rows (read-only query before and after; no migration was applied) |
 | Daily health check against production | **OK** — 10 passed, 3 warnings (explained below), 0 failed, 4 skipped (secrets not configured) |
 | Backup: create → re-download → checksum → counts | **ok, verified**; the scheduled nightly job also ran on its own at 02:00 IST on 29 Nov |
 | Restore round trip (backup a populated DB → restore into an empty one → compare) | **passed** (automated) |
@@ -50,6 +51,13 @@ All data written by the tests is in one throw-away account and is removed after 
 ### 3b. A test fragility found and fixed during the Total / Active release (not an app defect)
 The "hovering shows exact values" test moved the mouse to fixed screen coordinates on the trend chart. When the test account held data (earlier failed runs had left four mandates), a *What stands out* finding card appeared and pushed the chart below the fold, so the hover missed and no tooltip showed. Real users scroll to a chart before hovering, so the test now scrolls to it and lets the scroll settle first (scrolling hides a tooltip by design). Verified under the exact failing condition (data present) and again from a clean account (25/25).
 
+### 3c. Found and fixed during the Slate release (all by the new tests)
+- **Dragging a task to another day never saved** (pointer capture lost when the event re-mounted in the next column) — reproduced in a browser, fixed, covered by a test that drags across days and checks the database.
+- **The calendar's date header covered the All-day row** (sticky inside a clipped box) — fixed.
+- **After a successful *Move*, the editor stayed open** (my own bug: `run()` closes the panel only on a truthy result) — caught by the new editor test, fixed.
+- **Completed task rows were 3.4:1 contrast** (grey title plus 72% opacity) — caught by the readability audit, now ≈6–7:1.
+- Test-only: month view folds a busy day to 3 chips, so the tick test uses an early-morning task; the resize test scrolls its target into view.
+
 ## 4. Health check warnings (honest reading)
 - *Workflow runs: none yet* — the GitHub workflows run only after the branch is merged to `main`.
 - *Backup job (nightly)* — **resolved**: it has since run on its own at 02:00 IST and the health check now reports it as succeeded, with a verified backup (observed 30 Nov 2026).
@@ -59,7 +67,8 @@ The "hovering shows exact values" test moved the mouse to fixed screen coordinat
 | | ID | Result |
 |---|---|---|
 | Preview of this release | `dpl_7KFMyCpAPTa6AG4jK2Hup2uBe6Wi` | 22/22 E2E |
-| **Production (Total / Active mandates tiles)** | `dpl_HzFWcJHYMDvWxDxxDdmQszfac5D4` (commit `1d34cee`) | built from the commit that passed 25/25 on the preview (clean data); served bundle `index-BvZbSRmP.js` identical to the local build; routes 200, security headers present; health ✅ (nightly backup job has now run on its own: succeeded); isolation 47/47; production E2E subset (shell, hover ×3, sample preview, readability audit, phone ×2) 8/8; sample data reconciles on the live site: Total 26 = Active 5 + 1 inactive + 2 on hold + 8 overdue + 10 closed |
+| **Production (calendar ticks & date moves, task-first Slate page, hover names)** | `dpl_Dpm1kjQeZPYufepV66r4St7h7Ha8` (commit `04ed607`) | built from the commit that passed 31/31 on the preview; served bundle `index-BnefB1dm.js` identical to the local build; routes 200, security headers present; health ✅ (all systems OK); isolation 47/47; **full 31/31 on the production URL**; user data row counts unchanged |
+| Previous production (Total / Active mandates tiles) | `dpl_HzFWcJHYMDvWxDxxDdmQszfac5D4` (commit `1d34cee`) | kept for rollback — it was: built from the commit that passed 25/25 on the preview (clean data); served bundle `index-BvZbSRmP.js` identical to the local build; routes 200, security headers present; health ✅ (nightly backup job has now run on its own: succeeded); isolation 47/47; production E2E subset (shell, hover ×3, sample preview, readability audit, phone ×2) 8/8; sample data reconciles on the live site: Total 26 = Active 5 + 1 inactive + 2 on hold + 8 overdue + 10 closed |
 | Previous production (hover tooltips release) | `dpl_C5kvSdkmD7r316xLh3k38n9j4cQJ` (commit `d588c61`) | kept for rollback |
 | Previous production (blue-green page) | `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1` (commit `20aa51c`) | kept for rollback |
 | Previous production (ivory page) | `dpl_AM8vdQ7KmnfnMdptdd42Ngyistay` (commit `2704e03`) | kept for rollback |

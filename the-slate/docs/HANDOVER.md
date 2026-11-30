@@ -3,7 +3,7 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_HzFWcJHYMDvWxDxxDdmQszfac5D4`, commit `1d34cee` (dashboard tiles "Total mandates" / "Active mandates"; hover tooltips on every dashboard data element); verified in `docs/TEST_RESULTS.md` |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_Dpm1kjQeZPYufepV66r4St7h7Ha8`, commit `04ed607` (calendar ticks + date moves, task-first Slate page with slide-in dashboard, role titles / task names on dashboard hovers); verified in `docs/TEST_RESULTS.md` |
 | Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied; 4 edge functions deployed |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
