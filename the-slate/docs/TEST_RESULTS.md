@@ -7,8 +7,8 @@ Recorded from real runs, not estimates. Every command is in `package.json`; each
 |---|---|
 | Unit + database tests | **224 / 224 passed** (15 files) — 159 before the dashboard work, 65 added |
 | End-to-end, local build | **25 / 25 passed** (incl. the readability audit and the hover-everything tests) |
-| End-to-end, deployed preview (Vercel) | **22 / 22 passed** |
-| End-to-end, **production URL** (after release) | smoke: shell, sample-preview dashboard, phone layout — **5 / 5 passed** (full 22/22 ran on the identical preview build) |
+| End-to-end, deployed preview (Vercel) | **25 / 25 passed** (latest release, clean test account) |
+| End-to-end, **production URL** (after release) | shell, hover tests, sample-preview dashboard, readability audit, phone layout — **8 / 8 passed** (the full 25/25 ran on the identical preview build) |
 | Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
 | Daily health check against production | **OK** — 10 passed, 3 warnings (explained below), 0 failed, 4 skipped (secrets not configured) |
 | Backup: create → re-download → checksum → counts | **ok, verified**; the scheduled nightly job also ran on its own at 02:00 IST on 29 Nov |
@@ -47,16 +47,20 @@ All data written by the tests is in one throw-away account and is removed after 
 47 checks: anonymous callers cannot read any of 21 tables/views, cannot call write RPCs, cannot reach internal functions or secrets; a different signed-in user sees **none of anyone else's rows** (including `audit_log`, `push_config`, `allowed_emails`).
 *Note:* an earlier version of this script assumed the test account is empty and reported one false failure (the account's own audit entries). Verified directly: 2,171 rows visible, 0 belonging to anyone else; the script now asserts exactly that.
 
+### 3b. A test fragility found and fixed during the Total / Active release (not an app defect)
+The "hovering shows exact values" test moved the mouse to fixed screen coordinates on the trend chart. When the test account held data (earlier failed runs had left four mandates), a *What stands out* finding card appeared and pushed the chart below the fold, so the hover missed and no tooltip showed. Real users scroll to a chart before hovering, so the test now scrolls to it and lets the scroll settle first (scrolling hides a tooltip by design). Verified under the exact failing condition (data present) and again from a clean account (25/25).
+
 ## 4. Health check warnings (honest reading)
 - *Workflow runs: none yet* — the GitHub workflows run only after the branch is merged to `main`.
-- *Backup job (nightly): never run* — the nightly job was created today; its first scheduled run is 02:00 IST. The backup itself was run and verified manually. **Check this line in tomorrow's 8 AM report.**
+- *Backup job (nightly)* — **resolved**: it has since run on its own at 02:00 IST and the health check now reports it as succeeded, with a verified backup (observed 30 Nov 2026).
 - *AI parser: no `ANTHROPIC_API_KEY`* — the rule-based reader is active until you set the key.
 
 ## 5. Deployments verified
 | | ID | Result |
 |---|---|---|
 | Preview of this release | `dpl_7KFMyCpAPTa6AG4jK2Hup2uBe6Wi` | 22/22 E2E |
-| **Production (hover tooltips release)** | `dpl_C5kvSdkmD7r316xLh3k38n9j4cQJ` (commit `d588c61`) | built from the commit that passed 25/25 on preview; health ✅, smoke + hover tests 7/7 on the production URL, isolation 47/47, contrast audit 0 findings |
+| **Production (Total / Active mandates tiles)** | `dpl_HzFWcJHYMDvWxDxxDdmQszfac5D4` (commit `1d34cee`) | built from the commit that passed 25/25 on the preview (clean data); served bundle `index-BvZbSRmP.js` identical to the local build; routes 200, security headers present; health ✅ (nightly backup job has now run on its own: succeeded); isolation 47/47; production E2E subset (shell, hover ×3, sample preview, readability audit, phone ×2) 8/8; sample data reconciles on the live site: Total 26 = Active 5 + 1 inactive + 2 on hold + 8 overdue + 10 closed |
+| Previous production (hover tooltips release) | `dpl_C5kvSdkmD7r316xLh3k38n9j4cQJ` (commit `d588c61`) | kept for rollback |
 | Previous production (blue-green page) | `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1` (commit `20aa51c`) | kept for rollback |
 | Previous production (ivory page) | `dpl_AM8vdQ7KmnfnMdptdd42Ngyistay` (commit `2704e03`) | kept for rollback |
 | Previous production (coral page, one release) | `dpl_EEDfYYUdo1NnxdQm3kzWYnYW2n5b` (commit `700a911`) | kept for rollback |

@@ -254,6 +254,9 @@ test('dashboard: live numbers and real charts on both tabs, funnel, joining trac
 test('dashboard: hovering shows exact values, the period changes the numbers, and keyboard works', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.trend-svg')).toBeVisible();
+  // The chart can sit below the fold (findings cards push it down when there is data): scroll to it first, and let
+  // the scroll settle — scrolling hides a tooltip by design.
+  await page.locator('.trend-svg').scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
   const box = (await page.locator('.trend-svg').boundingBox())!;
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
   await expect(page.locator('.viz-tip')).toBeVisible(); await expect(page.locator('.viz-tip .tip-row').first()).toBeVisible();
@@ -261,7 +264,7 @@ test('dashboard: hovering shows exact values, the period changes the numbers, an
   // legend toggles a series off and on
   const leg = page.locator('.trend-wrap').getByRole('button', { name: /Mandates opened/ }); await expect(leg).toHaveAttribute('aria-pressed', 'true'); await leg.click(); await expect(leg).toHaveAttribute('aria-pressed', 'false'); await leg.click();
   // keyboard: focus the chart and scrub with the arrow keys
-  await page.locator('.trend-svg').focus(); await page.keyboard.press('ArrowLeft'); await expect(page.locator('.viz-tip')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.viz-tip')).toHaveCount(0);
+  await page.locator('.trend-svg').focus(); await page.waitForTimeout(250); await page.keyboard.press('ArrowLeft'); await expect(page.locator('.viz-tip')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.viz-tip')).toHaveCount(0);
   // period selector re-draws and is reflected in the URL
   await page.getByRole('tab', { name: '1 year' }).click(); await expect(page).toHaveURL(/range=1y/); await expect(page.locator('.trend-svg')).toBeVisible();
   await page.getByRole('tab', { name: '7 days' }).click(); await expect(page).toHaveURL(/range=7d/);
