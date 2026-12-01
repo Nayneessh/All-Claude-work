@@ -1,16 +1,16 @@
-# Test results — 30 November 2026 (Slate calendar / dashboard-panel / hover-names release; first recorded 28 November)
+# Test results — 1 December 2026 (Talent: Upload CV, second contacts, Call / WhatsApp release; first recorded 28 November)
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
 ## Verdict
 | Layer | Result |
 |---|---|
-| Unit + database tests | **237 / 237 passed** (16 files) — 224 before this release, 13 added (`names.test.ts`) |
-| End-to-end, local build | **31 / 31 passed** (incl. the readability audit — now also the dashboard panel, the calendar and the editor — and the hover-everything tests) |
-| End-to-end, deployed preview (Vercel) | **31 / 31 passed** (latest release, clean test account) |
-| End-to-end, **production URL** (after release) | **31 / 31 passed** — the whole suite, run on the live address (test account only) |
+| Unit + database tests | **318 / 318 passed** (21 files) — 237 before this release, 81 added (contact links, CV reading on real files, 3 sets of CV cases, second-contact DB tests) |
+| End-to-end, local build | **34 / 34 passed** (incl. the readability audit and the hover-everything tests; 3 new Talent tests that upload real PDF / DOCX / DOC / scanned files through the file chooser) |
+| End-to-end, deployed preview (Vercel) | **34 / 34 passed** — on the real host, so the PDF engine and its worker ran under the live security policy |
+| End-to-end, **production URL** (after release) | **34 / 34 passed** — the whole suite, run on the live address (test account only) |
 | Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
-| **Your data, before vs after this release** | **identical row counts** for your real accounts: 13 mandates, 30 tasks, 27 completions, 4 companies, 3 agencies, 5 agency links, 1 SOP, 50 settings rows (read-only query before and after; no migration was applied) |
+| **Your data, before vs after this release** | **identical** for your real accounts (read-only query before the migration and after the release): 13 mandates, 1 candidate + its mandate link, 53 tasks, 49 completions, 4 companies, 3 agencies, 5 agency links, 1 SOP, 50 settings rows. The migration is additive (two empty columns, one constraint relaxed, two functions replaced) |
 | Daily health check against production | **OK** — 10 passed, 3 warnings (explained below), 0 failed, 4 skipped (secrets not configured) |
 | Backup: create → re-download → checksum → counts | **ok, verified**; the scheduled nightly job also ran on its own at 02:00 IST on 29 Nov |
 | Restore round trip (backup a populated DB → restore into an empty one → compare) | **passed** (automated) |
@@ -58,6 +58,12 @@ The "hovering shows exact values" test moved the mouse to fixed screen coordinat
 - **Completed task rows were 3.4:1 contrast** (grey title plus 72% opacity) — caught by the readability audit, now ≈6–7:1.
 - Test-only: month view folds a busy day to 3 chips, so the tick test uses an early-morning task; the resize test scrolls its target into view.
 
+### 3d. Found and fixed during the Talent release
+- **CV reader — first-run accuracy 21 / 28 CVs fully right (75%)**; the 7 misses (a place name read as the company, the next job's title picked up, brackets left over, a prose sentence read as the location, a landline preferred over the mobile, a name lost when contacts share its line, a name rebuilt from an email left lowercase) were each fixed at the root and pinned by tests. See `docs/TALENT.md` for what to expect on real CVs.
+- **The mandate dropdown opened by itself and covered the Candidate name field** (it opened on focus and the form focuses its first field) — now opens on click or typing.
+- **The Talent header overflowed a 390 px phone by 117 px** with the third button — caught by the narrow-screen test; the buttons now wrap.
+- A dashboard test compared the "Candidates" tile with *all* candidates; the tile counts people **in a mandate's pipeline**, and a CV candidate may have none yet — the test now counts what the tile is defined to count.
+
 ## 4. Health check warnings (honest reading)
 - *Workflow runs: none yet* — the GitHub workflows run only after the branch is merged to `main`.
 - *Backup job (nightly)* — **resolved**: it has since run on its own at 02:00 IST and the health check now reports it as succeeded, with a verified backup (observed 30 Nov 2026).
@@ -67,7 +73,8 @@ The "hovering shows exact values" test moved the mouse to fixed screen coordinat
 | | ID | Result |
 |---|---|---|
 | Preview of this release | `dpl_7KFMyCpAPTa6AG4jK2Hup2uBe6Wi` | 22/22 E2E |
-| **Production (calendar ticks & date moves, task-first Slate page, hover names)** | `dpl_Dpm1kjQeZPYufepV66r4St7h7Ha8` (commit `04ed607`) | built from the commit that passed 31/31 on the preview; served bundle `index-BnefB1dm.js` identical to the local build; routes 200, security headers present; health ✅ (all systems OK); isolation 47/47; **full 31/31 on the production URL**; user data row counts unchanged |
+| **Production (Upload CV, second contacts, Call / WhatsApp)** | `dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n` (commit `245ef92`) | built from the commit that passed 34/34 on the preview; served bundle `index-DXatwawz.js` identical to the local build; PDF worker + engine served with the right type, CSP unchanged; routes 200; health ✅ (all systems OK); isolation 47/47; **full 34/34 on the production URL**; user data counts identical; migration `20261201000001` applied first (advisor-safe: anon still cannot call the two functions) |
+| Previous production (calendar ticks & date moves, task-first Slate page, hover names) | `dpl_Dpm1kjQeZPYufepV66r4St7h7Ha8` (commit `04ed607`) | kept for rollback — it was: built from the commit that passed 31/31 on the preview; served bundle `index-BnefB1dm.js` identical to the local build; routes 200, security headers present; health ✅ (all systems OK); isolation 47/47; **full 31/31 on the production URL**; user data row counts unchanged |
 | Previous production (Total / Active mandates tiles) | `dpl_HzFWcJHYMDvWxDxxDdmQszfac5D4` (commit `1d34cee`) | kept for rollback — it was: built from the commit that passed 25/25 on the preview (clean data); served bundle `index-BvZbSRmP.js` identical to the local build; routes 200, security headers present; health ✅ (nightly backup job has now run on its own: succeeded); isolation 47/47; production E2E subset (shell, hover ×3, sample preview, readability audit, phone ×2) 8/8; sample data reconciles on the live site: Total 26 = Active 5 + 1 inactive + 2 on hold + 8 overdue + 10 closed |
 | Previous production (hover tooltips release) | `dpl_C5kvSdkmD7r316xLh3k38n9j4cQJ` (commit `d588c61`) | kept for rollback |
 | Previous production (blue-green page) | `dpl_E4tmVtaqzB3j7zVsAExSb9gwWko1` (commit `20aa51c`) | kept for rollback |

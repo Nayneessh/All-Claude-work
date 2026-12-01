@@ -1,6 +1,6 @@
 # Progress
 
-**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_Dpm1kjQeZPYufepV66r4St7h7Ha8`, commit `04ed607`: interactive dashboards with hover tooltips on everything, Total / Active mandates tiles, calendar ticks and date moves, task-first Slate page with a slide-in dashboard, role titles and task names on hover, blue-green page with golden text).
+**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, commit `245ef92`: interactive dashboards with hover tooltips on everything, Total / Active mandates tiles, Upload CV (read on-device, pre-fills the candidate form), second phone / email, Call / WhatsApp / SMS / Email buttons, calendar ticks and date moves, task-first Slate page with a slide-in dashboard, role titles and task names on hover, blue-green page with golden text).
 
 | Phase | State |
 |---|---|
