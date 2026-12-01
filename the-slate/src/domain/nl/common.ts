@@ -11,7 +11,7 @@ export interface ParseResult<F> {
   missing: string[];
   /** fragments of the text that were not mapped to any field */
   unused: string[];
-  source: 'rules' | 'ai';
+  source: 'rules' | 'ai' | 'cv';
 }
 
 export const CITIES = ['Navi Mumbai', 'Mumbai', 'Delhi', 'New Delhi', 'Gurugram', 'Gurgaon', 'Noida', 'Bengaluru', 'Bangalore', 'Chennai', 'Hyderabad', 'Pune', 'Kolkata',

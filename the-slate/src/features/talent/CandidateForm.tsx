@@ -8,11 +8,18 @@ import type { CandidateInput } from '../../domain/nl/candidateParser';
 import type { ParseResult } from '../../domain/nl/common';
 import { Field, Icon, Select, Tabs, TextArea, TextInput } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
+import { useAuth } from '../auth/AuthProvider';
+import { emailProblem, phoneProblem, sameEmail, samePhone } from '../../domain/contact';
+import { digitsOf } from '../../domain/contact';
 import { ParseBanner } from '../mandates/ParseBanner';
+import type { CvResult } from '../../domain/cv/cvParser';
+import { fmtBytes } from '../../lib/format';
+import { friendlyError } from '../../lib/supabase';
+import { useToast } from '../../ui/Toast';
 
 type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no' };
-const blank = (mandate = ''): Form => ({ name: '', current_company: '', designation: '', phone: '', email: '', source: '', current_ctc: '', expected_ctc: '', additional_benefits: '', notice_period: '', current_location: '', relocate: '', mandate_id: mandate, notes: '' });
-const fromCand = (c: Candidate): Form => ({ id: c.id, name: c.name, current_company: c.current_company ?? '', designation: c.designation ?? '', phone: c.phone ?? '', email: c.email ?? '', source: c.source ?? '', current_ctc: c.current_ctc ?? '',
+const blank = (mandate = ''): Form => ({ name: '', current_company: '', designation: '', phone: '', phone2: '', email: '', email2: '', source: '', current_ctc: '', expected_ctc: '', additional_benefits: '', notice_period: '', current_location: '', relocate: '', mandate_id: mandate, notes: '' });
+const fromCand = (c: Candidate): Form => ({ id: c.id, name: c.name, current_company: c.current_company ?? '', designation: c.designation ?? '', phone: c.phone ?? '', phone2: c.phone2 ?? '', email: c.email ?? '', email2: c.email2 ?? '', source: c.source ?? '', current_ctc: c.current_ctc ?? '',
   expected_ctc: c.expected_ctc ?? '', additional_benefits: c.additional_benefits ?? '', notice_period: c.notice_period ?? '', current_location: c.current_location ?? '', relocate: c.open_to_relocate === null ? '' : c.open_to_relocate ? 'yes' : 'no', mandate_id: '', notes: c.notes ?? '' });
 
 export function validateCandidate(f: Form): Record<string, string> {
@@ -20,6 +27,8 @@ export function validateCandidate(f: Form): Record<string, string> {
   if (!f.name.trim()) e.name = 'Enter the candidate\'s name.';
   if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email.trim())) e.email = 'That email address looks wrong.';
   if (f.phone && !/^\+?[\d\s()-]{7,18}$/.test(f.phone.trim())) e.phone = 'Use digits only (7–15), with an optional country code.';
+  const p2 = phoneProblem(f.phone2); if (p2) e.phone2 = p2; // the second contact is optional, but if given it must be usable
+  const e2 = emailProblem(f.email2); if (e2) e.email2 = e2;
   return e;
 }
 
@@ -33,7 +42,7 @@ export function MandatePicker({ value, onChange, mandates, error }: { value: str
   }, [mandates, q, closed]);
   return (
     <div style={{ position: 'relative' }}>
-      <div className="row"><div className="grow"><TextInput value={open ? q : sel ? `${sel.title} — ${sel.company_name ?? ''}` : ''} onFocus={() => { setOpen(true); setQ(''); }} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+      <div className="row"><div className="grow"><TextInput value={open ? q : sel ? `${sel.title} — ${sel.company_name ?? ''}` : ''} onClick={() => { setOpen(true); setQ(''); }} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onKeyDown={(e) => { if (e.key === 'ArrowDown') setOpen(true); }}
         placeholder="Search or choose a mandate…" role="combobox" aria-expanded={open} aria-invalid={!!error} /></div>{value && <button type="button" className="btn sm" onClick={() => { onChange(''); setQ(''); }}>Clear</button>}</div>
       {open && (
         <div className="card" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: 40, maxHeight: 260, overflow: 'auto', boxShadow: 'var(--shadow)' }} role="listbox">
@@ -46,17 +55,23 @@ export function MandatePicker({ value, onChange, mandates, error }: { value: str
   );
 }
 
-export function CandidateForm({ candidate, presetMandateId, startInQuick, onClose, onSaved }: { candidate?: Candidate; presetMandateId?: string; startInQuick?: boolean; onClose: () => void; onSaved: (id: string) => void }) {
-  const editing = !!candidate; const today = useToday(); const cfg = useConfig(); const mandates = useMandates();
+/** A CV the person just uploaded: the form opens pre-filled from it, with the file attached so it is saved together with the candidate. */
+export interface CvImport { file: File; result?: CvResult; note?: string }
+
+export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, onClose, onSaved }: { candidate?: Candidate; presetMandateId?: string; startInQuick?: boolean; cv?: CvImport; onClose: () => void; onSaved: (id: string) => void }) {
+  const editing = !!candidate; const today = useToday(); const cfg = useConfig(); const mandates = useMandates(); const { user } = useAuth();
+  // a CV upload starts a fresh, pre-filled form (it neither reads nor overwrites the saved draft of a hand-typed one)
+  const cvStart: Form = { ...blank(presetMandateId), ...Object.fromEntries(Object.entries(cv?.result?.fields ?? {}).filter(([, v]) => !!v)) } as Form;
   const [draft, setDraft, clearDraft] = useDraft<Form>(editing ? `cand-${candidate!.id}` : 'cand-new', editing ? fromCand(candidate!) : blank(presetMandateId));
-  const [f, setF] = useState<Form>(editing || !presetMandateId ? draft : { ...draft, mandate_id: presetMandateId });
-  const [tab, setTab] = useState<'quick' | 'form'>(startInQuick && !editing ? 'quick' : 'form');
-  const [text, setText] = useState(''); const [parse, setParse] = useState<ParseResult<CandidateInput> | null>(null); const [parsing, setParsing] = useState(false);
-  const [dirty, setDirty] = useState(false); const [errors, setErrors] = useState<Record<string, string>>({}); const [dup, setDup] = useState<{ id: string; name: string } | null>(null); const [dupOk, setDupOk] = useState(false);
-  const { run, busy } = useAction();
+  const [f, setF] = useState<Form>(cv ? cvStart : editing || !presetMandateId ? draft : { ...draft, mandate_id: presetMandateId });
+  const [cvFile, setCvFile] = useState<File | undefined>(cv?.file);
+  const [tab, setTab] = useState<'quick' | 'form'>(startInQuick && !editing && !cv ? 'quick' : 'form');
+  const [text, setText] = useState(''); const [parse, setParse] = useState<ParseResult<CandidateInput> | null>((cv?.result as unknown as ParseResult<CandidateInput>) ?? null); const [parsing, setParsing] = useState(false);
+  const [dirty, setDirty] = useState(!!cv); const [errors, setErrors] = useState<Record<string, string>>({}); const [dup, setDup] = useState<{ id: string; name: string; by: string } | null>(null); const [dupOk, setDupOk] = useState(false);
+  const { run, busy } = useAction(); const toast = useToast();
   const sources = cfg.labels('source');
   const srcOptions = f.source && !sources.includes(f.source) ? [f.source, ...sources] : sources;
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => { const n = { ...f, [k]: v }; setF(n); setDraft(n); setDirty(true); setDup(null); setDupOk(false); if (errors[k as string]) setErrors({ ...errors, [k as string]: '' }); };
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { const n = { ...f, [k]: v }; setF(n); if (!cv) setDraft(n); setDirty(true); setDup(null); setDupOk(false); if (errors[k as string]) setErrors({ ...errors, [k as string]: '' }); };
   const flag = (k: string) => (parse && parse.ambiguous[k]) || (parse && parse.inferred.includes(k) ? 'Inferred — please confirm' : undefined);
   const miss = (k: string) => !!parse && parse.missing.includes(k) && !(f as unknown as Record<string, unknown>)[k];
   const openMandates = (mandates.data ?? []);
@@ -67,24 +82,40 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, onClos
     setParsing(false); setParse(r);
     const n: Form = { ...f };
     for (const [k, v] of Object.entries(r.fields)) { if (v === undefined || v === null) continue; if (k === 'open_to_relocate') n.relocate = v ? 'yes' : 'no'; else (n as unknown as Record<string, unknown>)[k] = v; }
-    setF(n); setDraft(n); setDirty(true); setTab('form'); setErrors({});
+    setF(n); if (!cv) setDraft(n); setDirty(true); setTab('form'); setErrors({});
+  }
+  const discard = () => { if (!cv) clearDraft(); };
+  /** Looks for someone already in the pool with the same e-mail or number — checking BOTH of each, against both of theirs. */
+  async function findDuplicate(): Promise<{ id: string; name: string; by: string } | null> {
+    const mine = { emails: [f.email, f.email2].filter((x) => x.trim()), phones: [f.phone, f.phone2].filter((x) => x.trim()) };
+    const probes = [...mine.emails.map((e) => e.trim()), ...mine.phones.map((p) => digitsOf(p).slice(-10)).filter((d) => d.length >= 7)];
+    for (const q of probes) {
+      const r = await api.searchCandidates({ q, limit: 8 }).catch(() => null);
+      for (const c of r?.rows ?? []) {
+        if (mine.emails.some((e) => sameEmail(e, c.email) || sameEmail(e, c.email2))) return { id: c.id, name: c.name, by: 'email address' };
+        if (mine.phones.some((p) => samePhone(p, c.phone) || samePhone(p, c.phone2))) return { id: c.id, name: c.name, by: 'phone number' };
+      }
+    }
+    return null;
   }
   async function save() {
     const err = validateCandidate(f); setErrors(err); if (Object.keys(err).length) { setTab('form'); return; }
-    if (!editing && !dupOk && (f.email.trim() || f.phone.trim())) {
-      const probe = f.email.trim() || f.phone.trim().replace(/\D/g, '').slice(-10);
-      const r = await api.searchCandidates({ q: probe, limit: 5 }).catch(() => null);
-      const hit = r?.rows.find((c) => (f.email.trim() && c.email?.toLowerCase() === f.email.trim().toLowerCase()) || (f.phone.trim() && c.phone && c.phone.replace(/\D/g, '').slice(-10) === f.phone.replace(/\D/g, '').slice(-10)));
-      if (hit) { setDup({ id: hit.id, name: hit.name }); return; }
+    if (!editing && !dupOk && (f.email.trim() || f.email2.trim() || f.phone.trim() || f.phone2.trim())) {
+      const hit = await findDuplicate(); if (hit) { setDup(hit); return; }
     }
-    const id = await run(() => api.saveCandidate({ id: f.id, name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, email: f.email, source: f.source, current_ctc: f.current_ctc,
+    const id = await run(() => api.saveCandidate({ id: f.id, name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: f.source, current_ctc: f.current_ctc,
       expected_ctc: f.expected_ctc, additional_benefits: f.additional_benefits, notice_period: f.notice_period, current_location: f.current_location, open_to_relocate: f.relocate === '' ? null : f.relocate === 'yes', mandate_id: f.mandate_id || undefined, notes: f.notes } as never),
       { success: editing ? 'Candidate updated' : 'Candidate added', invalidate: ALL_RECRUITMENT_KEYS });
-    if (id) { clearDraft(); setDirty(false); onSaved(id); }
+    if (id) {
+      discard(); setDirty(false);
+      // the CV travels with the new candidate; if it cannot be stored the candidate is still saved and the CV can be added from the profile
+      if (cvFile) { try { await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile); } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
+      onSaved(id);
+    }
   }
   return (
-    <Modal drawer dirty={dirty} onClose={() => { clearDraft(); onClose(); }} title={editing ? `Edit — ${candidate!.name}` : 'New candidate'}
-      footer={<><button className="btn" onClick={() => { clearDraft(); onClose(); }} type="button">Cancel</button><button className="btn primary" onClick={save} disabled={busy} type="button">{busy ? <span className="spinner" /> : editing ? 'Save changes' : dup ? 'Save anyway' : 'Confirm & add candidate'}</button></>}>
+    <Modal drawer dirty={dirty} onClose={() => { discard(); onClose(); }} title={editing ? `Edit — ${candidate!.name}` : 'New candidate'}
+      footer={<><button className="btn" onClick={() => { discard(); onClose(); }} type="button">Cancel</button><button className="btn primary" onClick={save} disabled={busy} type="button">{busy ? <span className="spinner" /> : editing ? 'Save changes' : dup ? 'Save anyway' : 'Confirm & add candidate'}</button></>}>
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'quick', label: <><Icon n="spark" size={15} /> Describe it</> }, { value: 'form', label: 'Candidate form' }]} />
       {tab === 'quick' && (
         <div className="stack">
@@ -95,8 +126,10 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, onClos
         </div>)}
       {tab === 'form' && (
         <div className="stack">
+          {cvFile && <div className="cv-file" role="status"><Icon n="file" size={16} /><span className="trunc" style={{ maxWidth: 260 }}>{cvFile.name}</span><span className="muted tiny">{fmtBytes(cvFile.size)} · saved with the candidate</span><button type="button" className="btn xs" onClick={() => setCvFile(undefined)}>Don’t attach</button></div>}
+          {cv?.note && <div className="banner warn" role="status">{cv.note}</div>}
           {parse && <ParseBanner r={parse as never} onDismiss={() => setParse(null)} />}
-          {dup && <div className="banner warn" role="alert"><div><b>Possible duplicate:</b> <Link to={`/talent/${dup.id}`} target="_blank">{dup.name}</Link> already has the same {f.email ? 'email' : 'phone number'}. Open it, or press “Save anyway”.</div><button className="btn sm" onClick={() => setDupOk(true)} type="button">{dupOk ? 'OK ✓' : 'It is a different person'}</button></div>}
+          {dup && <div className="banner warn" role="alert"><div><b>Possible duplicate:</b> <Link to={`/talent/${dup.id}`} target="_blank">{dup.name}</Link> already has the same {dup.by}. Open it, or press “Save anyway”.</div><button className="btn sm" onClick={() => setDupOk(true)} type="button">{dupOk ? 'OK ✓' : 'It is a different person'}</button></div>}
           <div className="form-grid">
             <Field label={editing ? 'Also associate with another mandate' : 'Associated mandate'} full error={errors.mandate_id} flag={flag('mandate_id')} missing={miss('mandate_id')} hint="Search the existing mandates. To create a new mandate use Mandates → New mandate.">
               <MandatePicker value={f.mandate_id} onChange={(id) => set('mandate_id', id)} mandates={openMandates} /></Field>
@@ -105,6 +138,8 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, onClos
             <Field label="Current designation" flag={flag('designation')} missing={miss('designation')}><TextInput value={f.designation} onChange={(e) => set('designation', e.target.value)} maxLength={120} /></Field>
             <Field label="Phone number" error={errors.phone} missing={miss('phone')}><TextInput type="tel" inputMode="tel" value={f.phone} onChange={(e) => set('phone', e.target.value)} maxLength={24} /></Field>
             <Field label="Email ID" error={errors.email} missing={miss('email')}><TextInput type="email" value={f.email} onChange={(e) => set('email', e.target.value)} maxLength={160} /></Field>
+            <Field label="Second phone (optional)" error={errors.phone2} flag={flag('phone2')} hint="A second number for the same person — office, home or another mobile"><TextInput type="tel" inputMode="tel" value={f.phone2} onChange={(e) => set('phone2', e.target.value)} maxLength={24} /></Field>
+            <Field label="Second email (optional)" error={errors.email2} flag={flag('email2')} hint="Personal or work address, if they have both"><TextInput type="email" value={f.email2} onChange={(e) => set('email2', e.target.value)} maxLength={160} /></Field>
             <Field label="Source" flag={flag('source')} missing={miss('source')}><Select value={f.source} onChange={(e) => set('source', e.target.value)} options={srcOptions} placeholder="Select…" /></Field>
             <Field label="Current location" flag={flag('current_location')} missing={miss('current_location')}><TextInput value={f.current_location} onChange={(e) => set('current_location', e.target.value)} maxLength={120} /></Field>
             <Field label="Current CTC" missing={miss('current_ctc')}><TextInput value={f.current_ctc} onChange={(e) => set('current_ctc', e.target.value)} maxLength={80} placeholder="e.g. 65 lakhs" /></Field>

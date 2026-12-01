@@ -77,7 +77,8 @@ export const api = {
   history: (candidateId: string) => must(supabase.from('candidate_status_history').select('*').eq('candidate_id', candidateId).order('changed_at', { ascending: false })) as Promise<StatusHistory[]>,
   rawAssociations: (candidateId: string) => must(supabase.from('candidate_mandates').select('id,mandate_id,rounds').eq('candidate_id', candidateId)) as Promise<{ id: string; mandate_id: string; rounds: unknown }[]>,
   files: (candidateId: string) => must(supabase.from('candidate_files').select('*').eq('candidate_id', candidateId).order('created_at', { ascending: false })) as Promise<CandidateFile[]>,
-  uploadCv: async (candidateId: string, mandateId: string, userId: string, file: File) => {
+  /** `mandateId` is optional: a CV can be kept for a person who is not linked to any mandate yet. */
+  uploadCv: async (candidateId: string, mandateId: string | null, userId: string, file: File) => {
     const path = `${userId}/${candidateId}/${Date.now()}-${safeName(file.name)}`;
     await cvStore.upload(path, file);
     await must(supabase.from('candidate_files').insert({ candidate_id: candidateId, mandate_id: mandateId, kind: 'cv', file_name: file.name, path, size: file.size, mime: docMime(file) }).select('id').single());

@@ -11,6 +11,7 @@ import { Chip, Empty, ErrorBox, Field, Icon, Loading, Section, Select, Tabs, Tex
 import { Modal } from '../../ui/Modal';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm, MandatePicker } from './CandidateForm';
+import { EmailContact, PhoneContact } from './ContactActions';
 import { StageDialog, type StageIntent } from './StageDialog';
 
 type Tab = 'timeline' | 'rounds' | 'documents' | 'checklist';
@@ -65,7 +66,8 @@ export default function CandidateProfile() {
         <div className="avatar lg">{initials(c.name)}</div>
         <div className="grow" style={{ minWidth: 220 }}><h1>{c.name}</h1><div className="dim">{[c.designation, c.current_company].filter(Boolean).join(' · ') || 'Role not recorded'}</div>
           <div className="row wrap gap-s" style={{ marginTop: 6 }}>{primary ? <Chip tone={tone(primary.status)}>{stageLabel(primary.stage)}</Chip> : <Chip>Talent pool only</Chip>}{c.source && <Chip>{c.source}</Chip>}{c.open_to_relocate !== null && <Chip tone={c.open_to_relocate ? 'green' : undefined}>{c.open_to_relocate ? 'Open to relocate' : 'Not relocating'}</Chip>}</div></div>
-        <dl className="kv" style={{ minWidth: 280 }}><dt>Phone</dt><dd>{show(c.phone, 'phone')}</dd><dt>Email</dt><dd>{show(c.email, 'email')}</dd><dt>Location</dt><dd>{c.current_location ?? '—'}</dd><dt>Notice</dt><dd>{c.notice_period ?? '—'}</dd>
+        <dl className="kv contact-kv" style={{ minWidth: 280 }}><dt>Phone</dt><dd><PhoneContact number={c.phone} name={c.name} masked={masked} /></dd>{c.phone2 && <><dt>Second phone</dt><dd><PhoneContact number={c.phone2} name={c.name} masked={masked} /></dd></>}
+          <dt>Email</dt><dd><EmailContact email={c.email} name={c.name} masked={masked} /></dd>{c.email2 && <><dt>Second email</dt><dd><EmailContact email={c.email2} name={c.name} masked={masked} /></dd></>}<dt>Location</dt><dd>{c.current_location ?? '—'}</dd><dt>Notice</dt><dd>{c.notice_period ?? '—'}</dd>
           <dt>Current CTC</dt><dd>{show(c.current_ctc, 'money')}</dd><dt>Expected CTC</dt><dd className="gold">{show(c.expected_ctc, 'money')}</dd>{c.additional_benefits && <><dt>Benefits</dt><dd>{c.additional_benefits}</dd></>}</dl>
       </div>
 

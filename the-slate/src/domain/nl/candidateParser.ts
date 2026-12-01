@@ -2,7 +2,7 @@ import type { DateStr } from '../../lib/time';
 import { AMOUNT, clean, consume, findCities, leftovers, norm, tidyAmount, type ParseResult } from './common';
 
 export interface CandidateInput {
-  name: string; current_company: string; designation: string; phone: string; email: string; source: string; current_ctc: string; expected_ctc: string;
+  name: string; current_company: string; designation: string; phone: string; phone2: string; email: string; email2: string; source: string; current_ctc: string; expected_ctc: string;
   additional_benefits: string; notice_period: string; current_location: string; open_to_relocate: boolean | null; mandate_id: string; notes: string;
 }
 export interface CandidateParseContext {

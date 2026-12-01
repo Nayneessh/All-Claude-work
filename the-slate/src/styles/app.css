@@ -183,7 +183,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
    If something ever shows dark text on a dark panel, add its class to the list. (scripts/audit/contrast.mjs finds these.)
    ================================================================================================ */
 .main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(235,203,99,.34); --line-2: rgba(235,203,99,.5); }
-.main :is(.card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .tm-tile, .cb, .progress, .skeleton, .toast),
+.main :is(.card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
 .login .box {
   --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --gold-2: #EBCB63; --focus: var(--gold); --line: #1F3560; --line-2: #2B4678;
 }
@@ -213,3 +213,13 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .dash-tab:hover { background: #12224A; } .dash-tab svg { transform: rotate(180deg); }
 .drawer.wide { width: min(1080px, 100%); } .drawer.wide .viz-grid > .c4 { grid-column: span 6; } .drawer.wide .viz-grid > .c4:last-child { grid-column: span 12; }
 @media (max-width: 720px) { .dash-tab { display: none; } .dash-btn-sub { display: none; } }
+
+/* ---- Talent: reaching a candidate (call / WhatsApp / SMS / email) and the CV drop zone ---- */
+.contact { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.contact-num { font-weight: 600; color: inherit; text-decoration: none; border-bottom: 1px dotted var(--gold); } a.contact-num:hover { color: var(--gold-2); border-bottom-style: solid; }
+.contact-acts { display: inline-flex; flex-wrap: wrap; gap: 5px; } .contact-acts .btn { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.btn.wa { border-color: #25a55f; color: #7fe3ab; } .btn.wa:hover { background: rgba(37,165,95,.18); }
+.contact-kv { flex: 1 1 380px; } .contact-kv dd { overflow-wrap: anywhere; }
+.cv-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1.5px dashed #D4AF37; border-radius: 14px; background: #0F1E3A; }
+.cv-drop.over { background: #1B2F5A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
+.cv-drop .cv-txt { flex: 1 1 260px; min-width: 0; } .cv-drop .cv-txt b { display: block; } .cv-file { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); }

@@ -15,6 +15,9 @@ const schema = z.object({
   notifyInApp: z.boolean().default(DEFAULT_SETTINGS.notifyInApp),
   idleLogoutMinutes: z.number().int().min(0).max(1440).default(DEFAULT_SETTINGS.idleLogoutMinutes),
   joiningAlertDays: z.array(z.number().int().min(0).max(60)).default(DEFAULT_SETTINGS.joiningAlertDays),
+  defaultCountryCode: z.string().regex(/^\d{1,4}$/).default(DEFAULT_SETTINGS.defaultCountryCode),
+  numberClickOpens: z.enum(['call', 'whatsapp']).default(DEFAULT_SETTINGS.numberClickOpens),
+  whatsappGreeting: z.string().max(300).default(DEFAULT_SETTINGS.whatsappGreeting),
 });
 /** Unknown/legacy keys in app_settings.data are preserved by the caller; invalid values fall back to defaults. */
 export function parseSettings(raw: unknown): Settings {

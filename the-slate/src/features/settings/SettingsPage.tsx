@@ -48,7 +48,7 @@ function Prefs() {
   const dirty = JSON.stringify(f) !== JSON.stringify(settings) || joinText !== settings.joiningAlertDays.join(', ');
   async function submit() {
     const days = joinText.split(',').map((x) => Number(x.trim())).filter((x) => Number.isInteger(x) && x >= 0 && x <= 60);
-    await run(() => save({ ...f, joiningAlertDays: days.length ? [...new Set(days)].sort((a, b) => b - a) : DEFAULT_SETTINGS.joiningAlertDays }), { success: 'Preferences saved' });
+    await run(() => save({ ...f, defaultCountryCode: f.defaultCountryCode || DEFAULT_SETTINGS.defaultCountryCode, joiningAlertDays: days.length ? [...new Set(days)].sort((a, b) => b - a) : DEFAULT_SETTINGS.joiningAlertDays }), { success: 'Preferences saved' });
   }
   if (loading) return null;
   return (
@@ -64,6 +64,9 @@ function Prefs() {
         <Field label="Calendar ends at (hour)"><TextInput type="number" value={f.calendarEndHour} onChange={num('calendarEndHour', 13, 24)} /></Field>
         <Field label="Layout density"><Select value={f.density} onChange={(e) => set('density', e.target.value as never)} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} /></Field>
         <Field label="Sign out after inactivity" hint="Minutes without input; 0 = never"><TextInput type="number" value={f.idleLogoutMinutes} onChange={num('idleLogoutMinutes', 0, 1440)} /></Field>
+        <Field label="Default country code" hint="Added to numbers typed without one, so Call and WhatsApp work. 91 = India, 971 = UAE, 44 = UK, 1 = US"><TextInput inputMode="numeric" value={f.defaultCountryCode} maxLength={4} onChange={(e) => set('defaultCountryCode', e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="Default country code" /></Field>
+        <Field label="Clicking a phone number opens" hint="Call and WhatsApp buttons are always shown next to each number"><Select value={f.numberClickOpens} onChange={(e) => set('numberClickOpens', e.target.value as 'call' | 'whatsapp')} options={[{ value: 'call', label: 'Your calling app (dial)' }, { value: 'whatsapp', label: 'WhatsApp chat' }]} /></Field>
+        <Field label="WhatsApp opening message (optional)" hint="Typed into the chat for you to read and send — never sent automatically. Use {first_name} or {name}"><TextInput value={f.whatsappGreeting} maxLength={300} placeholder="Hi {first_name}, " onChange={(e) => set('whatsappGreeting', e.target.value)} aria-label="WhatsApp opening message" /></Field>
         <label className="check full"><input type="checkbox" checked={f.maskSensitive} onChange={(e) => set('maskSensitive', e.target.checked)} /><span><b>Hide candidate phone, email and pay</b> <span className="muted small">until you press “Reveal” — useful when screen-sharing</span></span></label>
         <label className="check full"><input type="checkbox" checked={f.notifyInApp} onChange={(e) => set('notifyInApp', e.target.checked)} /><span><b>Show reminders on screen while THE SLATE is open</b></span></label>
       </div>

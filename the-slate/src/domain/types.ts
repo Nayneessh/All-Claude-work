@@ -33,7 +33,7 @@ export interface PipelineRow {
 }
 
 export interface Candidate {
-  id: string; name: string; current_company: string | null; designation: string | null; phone: string | null; email: string | null; source: string | null;
+  id: string; name: string; current_company: string | null; designation: string | null; phone: string | null; /** optional second number / second address */ phone2: string | null; email: string | null; email2: string | null; source: string | null;
   current_ctc: string | null; expected_ctc: string | null; additional_benefits: string | null; notice_period: string | null;
   current_location: string | null; open_to_relocate: boolean | null; notes: string | null; created_at: string; updated_at: string;
   assocs?: Association[];
@@ -79,9 +79,15 @@ export interface Settings {
   timezone: string; inactivityDays: number; nearCloseDays: number; weekStartsOn: 0 | 1; defaultReminderTime: string;
   calendarStartHour: number; calendarEndHour: number; maskSensitive: boolean; density: 'comfortable' | 'compact';
   defaultFollowupMinutes: number; notifyInApp: boolean; idleLogoutMinutes: number; joiningAlertDays: number[];
+  /** Country code added to numbers typed without one (digits only, e.g. 91) — used by the Call / WhatsApp buttons */
+  defaultCountryCode: string;
+  /** What clicking a phone number does: start a call, or open the WhatsApp chat. (Both are always available as buttons.) */
+  numberClickOpens: 'call' | 'whatsapp';
+  /** Optional text typed into a new WhatsApp chat for you (never sent automatically). {first_name} and {name} are filled in. */
+  whatsappGreeting: string;
 }
 export const DEFAULT_SETTINGS: Settings = {
   timezone: 'Asia/Kolkata', inactivityDays: 5, nearCloseDays: 7, weekStartsOn: 1, defaultReminderTime: '10:00',
   calendarStartHour: 7, calendarEndHour: 21, maskSensitive: false, density: 'comfortable', defaultFollowupMinutes: 30,
-  notifyInApp: true, idleLogoutMinutes: 0, joiningAlertDays: [7, 1, 0],
+  notifyInApp: true, idleLogoutMinutes: 0, joiningAlertDays: [7, 1, 0], defaultCountryCode: '91', numberClickOpens: 'call', whatsappGreeting: '',
 };

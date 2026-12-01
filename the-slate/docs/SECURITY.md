@@ -11,7 +11,8 @@
 | **Injection / XSS** | Only parameterised PostgREST/RPC calls (no SQL strings in the client); React escapes all output; no `dangerouslySetInnerHTML`; SOP text is rendered as plain text | code review; CSP |
 | **Browser hardening** | `Content-Security-Policy` (`script-src 'self'`, no inline scripts), HSTS, `X-Frame-Options: DENY`, `nosniff`, strict referrer, locked permissions policy | verified on the deployed preview |
 | **Files** | Private buckets; PDF/Word only, ≤ 10 MB (checked in the browser **and** by the bucket and a table CHECK); links are signed, 5-minute, per request; JDs are versioned (no client delete) | E2E: upload, replace, `.exe` refused |
-| **Candidate data** | Optional "hide phone, email and pay" mode (masks until Reveal) for screen-sharing | — |
+| **Candidate data** | Optional "hide phone, email and pay" mode (masks until Reveal, and disables Call / WhatsApp / SMS / Email until then) for screen-sharing | E2E |
+| **CV reading** | Done **in the browser**: the PDF engine and its worker are served from our own origin (CSP unchanged — no `unsafe-eval`, no third-party script); the text of a CV is never sent to a server or an AI service to be read. Call / SMS / WhatsApp links are built from digits only (nothing typed can inject into a link) and WhatsApp links open with `rel=noopener` | unit + E2E |
 | **Audit** | Every insert/update/delete on business tables is recorded with a field-level diff (Settings → Data & security → Audit log) | DB test |
 | **Backups** | Verified nightly backup + restore tool (`docs/BACKUP_AND_RECOVERY.md`) | DB round-trip test |
 

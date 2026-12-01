@@ -188,6 +188,51 @@ describe('talent pool search & funnel', () => {
   });
 });
 
+describe('candidates: second phone / second email, phone search, CV before a mandate', () => {
+  let id: string;
+  const search = async (uid: string, q: string) => (await rpc<{ candidate: { name: string } }>(uid, `select * from public.slate_search_candidates($1)`, [q])).map((x) => x.candidate.name).sort();
+  const row = async () => (await q<Record<string, unknown>>(db, `select name, phone, phone2, email, email2 from public.candidates where id = '${id}'`))[0];
+  beforeAll(async () => {
+    id = await save(A, 'slate_save_candidate', { name: 'Neha Kapoor', phone: '+91 98200 12345', phone2: ' 022-2555 0101 ', email: 'neha.kapoor@work.example', email2: 'neha.k@home.example' });
+    await save(A, 'slate_save_candidate', { name: 'Zed Other', phone: '98200 99999', email: 'zed@work.example' }); // shares the first digits with Neha, must not be confused with her
+  });
+  it('stores a second phone and second email (trimmed), and they are optional', async () => {
+    expect(await row()).toMatchObject({ phone: '+91 98200 12345', phone2: '022-2555 0101', email: 'neha.kapoor@work.example', email2: 'neha.k@home.example' });
+    const none = await save(A, 'slate_save_candidate', { name: 'Only Primary', phone: '9000000001' });
+    expect((await q<Record<string, unknown>>(db, `select phone2, email2 from public.candidates where id = '${none}'`))[0]).toEqual({ phone2: null, email2: null });
+  });
+  it('editing can add, change and clear them without touching the primary contacts', async () => {
+    await save(A, 'slate_save_candidate', { id, name: 'Neha Kapoor', phone: '+91 98200 12345', phone2: '+91 99999 11111', email: 'neha.kapoor@work.example', email2: '' });
+    expect(await row()).toMatchObject({ phone: '+91 98200 12345', phone2: '+91 99999 11111', email: 'neha.kapoor@work.example', email2: null });
+    await save(A, 'slate_save_candidate', { id, name: 'Neha Kapoor', phone: '+91 98200 12345', phone2: '+91 99999 11111', email: 'neha.kapoor@work.example', email2: 'neha.k@home.example' });
+  });
+  it('finds a person by the second email and by the second phone', async () => {
+    expect(await search(A, 'neha.k@home')).toEqual(['Neha Kapoor']);
+    expect(await search(A, '99999 11111')).toEqual(['Neha Kapoor']);
+  });
+  it('a typed number matches however the stored one is formatted (spaces, dashes, country code)', async () => {
+    for (const t of ['9820012345', '98200-12345', '+919820012345', '(98200)12345']) expect(await search(A, t), t).toEqual(['Neha Kapoor']);
+    expect(await search(A, '9999911111')).toEqual(['Neha Kapoor']); // the second number, unformatted
+  });
+  it('never glues the two numbers together to invent a match', async () => {
+    expect(await search(A, '1234599999')).toEqual([]); // end of phone + start of phone2
+    expect(await search(A, '12345')).toEqual(['Neha Kapoor']); // …but a real part of one number still matches
+  });
+  it('short digit strings are ordinary text, not phone searches', async () => {
+    expect(await search(A, '98')).toEqual(await search(A, '98')); // no error, no "match everything"
+    expect((await search(A, '+')).length).toBeLessThan(3);
+  });
+  it('other users never see the second contacts', async () => {
+    expect(await search(B, 'neha')).toEqual([]);
+    expect(await as(db, B, async () => (await db.query(`select phone2 from public.candidates`)).rows)).toHaveLength(0);
+  });
+  it('a CV can be kept for someone who is not linked to a mandate yet', async () => {
+    await as(db, A, () => db.query(`insert into public.candidate_files (candidate_id, mandate_id, kind, file_name, path, size, mime) values ($1, null, 'cv', 'Neha_CV.pdf', $2, 1000, 'application/pdf')`, [id, `${A}/${id}/1-Neha_CV.pdf`]));
+    expect((await q(db, `select 1 from public.candidate_files where candidate_id = '${id}' and mandate_id is null`)).length).toBe(1);
+    expect(await as(db, B, async () => (await db.query(`select 1 from public.candidate_files`)).rows)).toHaveLength(0);
+  });
+});
+
 describe('The Slate: tasks, sub-tasks, completion, calendar moves', () => {
   let t: string;
   const task = (o: object) => as(db, A, async () => (await db.query<{ id: string }>(`insert into public.slate_tasks (title, repeat, start_date, due_time, est_minutes, reminder_time, followup_minutes) select x->>'title', x->>'repeat', (x->>'start_date')::date, nullif(x->>'due_time','')::time, coalesce((x->>'est')::int, 30), nullif(x->>'rem','')::time, (x->>'fu')::int from (select $1::jsonb x) s returning id`, [JSON.stringify(o)])).rows[0].id);

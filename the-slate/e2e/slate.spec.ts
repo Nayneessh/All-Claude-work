@@ -221,6 +221,96 @@ test('candidate lifecycle: stage change, reject needs a reason, drop is separate
   await expect(page.getByText(/Joining \d+ \w+/).first()).toBeVisible();
 });
 
+const CV = (n: string) => `src/domain/cv/fixtures/${n}`;
+const cvInput = (page: import('@playwright/test').Page) => page.locator('input[type=file][aria-label="Upload a CV"]');
+const discardOnConfirm = (page: import('@playwright/test').Page) => page.once('dialog', (d) => d.accept());
+
+test('talent: Upload CV (right at the top) reads the PDF, fills the form, keeps a second phone and email, and stores the CV with the candidate', async ({ page }) => {
+  await openMenu(page, 'Talent Pool');
+  const upload = page.getByRole('button', { name: 'Upload CV' }); await expect(upload).toBeVisible();
+  expect((await upload.boundingBox())!.y, 'the upload option is at the very start of the page').toBeLessThan(150);
+  await expect(page.getByRole('region', { name: 'Add a candidate from a CV' })).toBeVisible();
+  await cvInput(page).setInputFiles(CV('01-classic.pdf'));
+  const dlg = page.getByRole('dialog'); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
+  // what the CV says, in the six fields asked for
+  await expect(dlg.getByLabel('Candidate name')).toHaveValue('Rahul Sharma'); await expect(dlg.getByLabel('Phone number', { exact: true })).toHaveValue('+91 98200 12345');
+  await expect(dlg.getByLabel('Email ID', { exact: true })).toHaveValue('rahul.sharma@example.com'); await expect(dlg.getByLabel('Current company')).toHaveValue('ABC Industries Ltd');
+  await expect(dlg.getByLabel('Current designation')).toHaveValue('Vice President - Operations'); await expect(dlg.getByLabel('Current location')).toHaveValue('Mumbai');
+  await expect(dlg.getByText('01-classic.pdf')).toBeVisible(); await expect(dlg.getByText('saved with the candidate')).toBeVisible();
+  // the optional second contacts are empty and not required…
+  await expect(dlg.getByLabel('Second phone (optional)')).toHaveValue(''); await expect(dlg.getByLabel('Second email (optional)')).toHaveValue('');
+  // …and refuse nonsense when given
+  await dlg.getByLabel('Second phone (optional)').fill('call me'); await dlg.getByLabel('Second email (optional)').fill('not-an-email'); await dlg.getByRole('button', { name: /Confirm & add candidate|Save anyway/ }).click();
+  await expect(dlg.getByText(/Use digits, spaces, dashes/)).toBeVisible(); await expect(dlg.getByText('That email address looks wrong.')).toBeVisible();
+  await dlg.getByLabel('Second phone (optional)').fill('022 2555 0101'); await dlg.getByLabel('Second email (optional)').fill('rahul.s@home.example');
+  await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  if (await page.getByText(/Possible duplicate/).isVisible().catch(() => false)) await page.getByRole('button', { name: 'Save anyway' }).click();
+  await expect(page).toHaveURL(/\/talent\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  // profile: every number and address is one click from a call, a chat or an email
+  await expect(page.getByRole('heading', { name: 'Rahul Sharma' })).toBeVisible();
+  const call = page.getByRole('link', { name: 'Call Rahul Sharma on +91 98200 12345' }); await expect(call).toHaveAttribute('href', 'tel:+919820012345');
+  const wa = page.getByRole('link', { name: 'WhatsApp Rahul Sharma on +91 98200 12345' }); await expect(wa).toHaveAttribute('href', 'https://wa.me/919820012345'); await expect(wa).toHaveAttribute('target', '_blank'); await expect(wa).toHaveAttribute('rel', /noopener/);
+  await expect(page.getByRole('link', { name: 'Send Rahul Sharma an SMS' }).first()).toHaveAttribute('href', 'sms:+919820012345');
+  await expect(page.getByRole('link', { name: 'Call Rahul Sharma on 022 2555 0101' })).toHaveAttribute('href', 'tel:+912225550101'); // a number typed without a country code gets the default one
+  await expect(page.getByRole('link', { name: 'Email Rahul Sharma at rahul.sharma@example.com' })).toHaveAttribute('href', 'mailto:rahul.sharma@example.com');
+  await expect(page.getByRole('link', { name: 'Email Rahul Sharma at rahul.s@home.example' })).toHaveAttribute('href', 'mailto:rahul.s@home.example');
+  await expect(page.getByText('Second phone')).toBeVisible(); await expect(page.getByText('Second email')).toBeVisible();
+  // the CV is on file even though no mandate is linked yet
+  await page.getByRole('tab', { name: /Documents/ }).click(); await expect(page.getByText('01-classic.pdf')).toBeVisible();
+  const db = await dbClient(); const { data: cand } = await db.from('candidates').select('id,phone,phone2,email,email2,current_company,designation,current_location').eq('email', 'rahul.sharma@example.com').single();
+  expect(cand).toMatchObject({ phone: '+91 98200 12345', phone2: '022 2555 0101', email2: 'rahul.s@home.example', current_company: 'ABC Industries Ltd', designation: 'Vice President - Operations', current_location: 'Mumbai' });
+  const { data: files } = await db.from('candidate_files').select('mandate_id,file_name,path,size,mime').eq('candidate_id', cand!.id); expect(files).toHaveLength(1);
+  expect(files![0]).toMatchObject({ mandate_id: null, file_name: '01-classic.pdf', mime: 'application/pdf' }); expect(files![0].size).toBeGreaterThan(1000);
+  const signed = await db.storage.from('cvs').createSignedUrl(files![0].path, 60); expect(signed.error, 'the file really is in storage').toBeNull();
+  await page.screenshot({ path: 'test-results/shots/candidate-contact-actions.png', fullPage: false });
+  // search finds the person by the SECOND number (any formatting) and the second email
+  await openMenu(page, 'Talent Pool');
+  for (const q of ['02225550101', '022-2555 0101', 'rahul.s@home', '9820012345', '+91 98200 12345']) {
+    await page.getByLabel('Search candidates').fill(q); await expect(page.getByRole('button', { name: 'Open Rahul Sharma' }), `search "${q}"`).toBeVisible({ timeout: 15_000 });
+  }
+  await page.getByLabel('Search candidates').fill('9820012346'); await expect(page.getByText('No candidates match')).toBeVisible(); // one digit off finds nobody
+});
+
+test('talent: Word and old .doc CVs are read too; a scan or a wrong file type is handled in plain words', async ({ page }) => {
+  await openMenu(page, 'Talent Pool');
+  const dlg = page.getByRole('dialog');
+  // .docx with a two-column layout and TWO numbers / TWO emails → both second contacts are picked up
+  await cvInput(page).setInputFiles(CV('02-sidebar.docx')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
+  await expect(dlg.getByLabel('Candidate name')).toHaveValue('Priya Menon'); await expect(dlg.getByLabel('Phone number', { exact: true })).toHaveValue('98765 43210'); await expect(dlg.getByLabel('Second phone (optional)')).toHaveValue('022 2555 0101');
+  await expect(dlg.getByLabel('Email ID', { exact: true })).toHaveValue('priya.menon@example.com'); await expect(dlg.getByLabel('Second email (optional)')).toHaveValue('priya.m@home.example');
+  await expect(dlg.getByLabel('Current company')).toHaveValue('Tata Projects Limited'); await expect(dlg.getByLabel('Current designation')).toHaveValue('Director - Procurement'); await expect(dlg.getByLabel('Current location')).toHaveValue('Chennai');
+  discardOnConfirm(page); await dlg.getByRole('button', { name: 'Cancel' }).click(); await expect(dlg).toHaveCount(0);
+  // old binary .doc
+  await cvInput(page).setInputFiles(CV('11-old-doc-format.doc')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
+  await expect(dlg.getByLabel('Candidate name')).toHaveValue('Suresh Pillai'); await expect(dlg.getByLabel('Current company')).toHaveValue('Cochin Marine Services Ltd'); await expect(dlg.getByLabel('Current location')).toHaveValue('Kochi');
+  discardOnConfirm(page); await dlg.getByRole('button', { name: 'Cancel' }).click(); await expect(dlg).toHaveCount(0);
+  // a CV with no job marked "Present" is flagged for checking rather than trusted
+  // a scanned CV has no text: an empty form opens with the file attached and a plain explanation
+  await cvInput(page).setInputFiles(CV('09-scanned.pdf')); await expect(dlg.getByText(/looks like a scan or a photo/)).toBeVisible({ timeout: 30_000 });
+  await expect(dlg.getByLabel('Candidate name')).toHaveValue(''); await expect(dlg.getByText('09-scanned.pdf')).toBeVisible();
+  discardOnConfirm(page); await dlg.getByRole('button', { name: 'Cancel' }).click(); await expect(dlg).toHaveCount(0);
+  // the wrong kind of file never opens a form
+  await cvInput(page).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }); await expect(page.getByText(/Only PDF and Word documents/)).toBeVisible(); await expect(dlg).toHaveCount(0);
+});
+
+test('talent: how Call and WhatsApp behave follows your settings, and hidden contacts stay unusable until revealed', async ({ page }) => {
+  const db = await dbClient(); const { data: cand } = await db.from('candidates').select('id').eq('email', 'rahul.sharma@example.com').single();
+  const save = async () => { await page.getByRole('button', { name: 'Save preferences' }).click(); await expect(page.getByText('Preferences saved')).toBeVisible(); };
+  // opening message + what a click on the number does
+  await openMenu(page, 'Settings'); await page.getByLabel('WhatsApp opening message').fill('Hi {first_name}, '); await page.getByLabel('Clicking a phone number opens').selectOption('whatsapp'); await save();
+  await page.goto(`/talent/${cand!.id}`);
+  await expect(page.getByRole('link', { name: 'WhatsApp Rahul Sharma on +91 98200 12345' })).toHaveAttribute('href', 'https://wa.me/919820012345?text=Hi%20Rahul%2C');
+  await expect(page.getByRole('link', { name: '+91 98200 12345', exact: true })).toHaveAttribute('href', /^https:\/\/wa\.me\/919820012345/); // the number itself opens WhatsApp now
+  // hidden contacts: nothing to dial until revealed
+  await openMenu(page, 'Settings'); await page.getByLabel('WhatsApp opening message').fill(''); await page.getByLabel('Clicking a phone number opens').selectOption('call'); await page.getByLabel(/Hide candidate phone, email and pay/).check(); await save();
+  await page.goto(`/talent/${cand!.id}`); await expect(page.getByRole('heading', { name: 'Rahul Sharma' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Call Rahul Sharma/ })).toHaveCount(0); await expect(page.getByText('reveal to call or message').first()).toBeVisible(); await expect(page.getByText('+91 98200 12345')).toHaveCount(0);
+  await page.getByRole('button', { name: /Reveal contact/ }).click(); await expect(page.getByRole('link', { name: 'Call Rahul Sharma on +91 98200 12345' })).toHaveAttribute('href', 'tel:+919820012345');
+  await expect(page.getByRole('link', { name: '+91 98200 12345', exact: true })).toHaveAttribute('href', 'tel:+919820012345'); // back to dialling by default
+  // put the settings back
+  await openMenu(page, 'Settings'); await page.getByLabel(/Hide candidate phone, email and pay/).uncheck(); await save();
+});
+
 test('dashboard: live numbers and real charts on both tabs, funnel, joining tracker, click-to-focus', async ({ page }) => {
   await page.goto('/');
   const db = await dbClient();
@@ -252,7 +342,8 @@ test('dashboard: live numbers and real charts on both tabs, funnel, joining trac
   await page.screenshot({ path: 'test-results/shots/dashboard-mandates.png', fullPage: true });
   const url = page.url(); await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click();
   expect(page.url().split('?')[0]).toBe(url.split('?')[0]); // same page, no navigation
-  const { count: people } = await db.from('candidates').select('*', { count: 'exact', head: true });
+  // the tile counts people in at least one mandate's pipeline (a talent-pool-only candidate, e.g. one added from a CV, is not yet in any)
+  const { data: links } = await db.from('candidate_mandates').select('candidate_id'); const people = new Set((links ?? []).map((l) => l.candidate_id)).size;
   await expect(page.locator('.stat-tile', { hasText: 'Candidates' }).first().locator('.st-value')).toHaveText(String(people));
   await expect(page.getByText('Source mix')).toBeVisible(); await expect(page.getByText('Source quality')).toBeVisible(); await expect(page.locator('.trend-svg').first()).toBeVisible();
   await page.screenshot({ path: 'test-results/shots/dashboard-candidates.png', fullPage: true });
