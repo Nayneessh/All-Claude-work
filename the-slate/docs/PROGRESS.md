@@ -1,6 +1,6 @@
 # Progress
 
-**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, commit `245ef92`: interactive dashboards with hover tooltips on everything, Total / Active mandates tiles, Upload CV (read on-device, pre-fills the candidate form), second phone / email, Call / WhatsApp / SMS / Email buttons, calendar ticks and date moves, task-first Slate page with a slide-in dashboard, role titles and task names on hover, blue-green page with golden text).
+**Status: delivered.** THE SLATE is live at https://hiring-copilot-nayneessnh6.vercel.app (deployment `dpl_CsR7tcmU4U5kZzAMpy6uKjpV5D8Y`, commit `a4d1409`: delete for mandates, candidates, CVs, JDs, comments, tasks, agencies and companies (single and bulk) · the dashboard as a slide-in panel on every page except Settings · paste a list to add many tasks · upload many CVs into a review queue · candidate fit scores against the job description, ranked, with the top 5 reasons, approach, screening questions and what to probe; earlier: interactive dashboards, Upload CV, Call / WhatsApp, calendar ticks and date moves).
 
 | Phase | State |
 |---|---|

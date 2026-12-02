@@ -1,19 +1,20 @@
-# Test results — 1 December 2026 (Talent: Upload CV, second contacts, Call / WhatsApp release; first recorded 28 November)
+# Test results — 2 December 2026 (Delete everywhere · dashboard panel · many tasks / many CVs at once · candidate fit scores; earlier releases recorded 28 Nov and 1 Dec)
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
 ## Verdict
 | Layer | Result |
 |---|---|
-| Unit + database tests | **318 / 318 passed** (21 files) — 237 before this release, 81 added (contact links, CV reading on real files, 3 sets of CV cases, second-contact DB tests) |
-| End-to-end, local build | **34 / 34 passed** (incl. the readability audit and the hover-everything tests; 3 new Talent tests that upload real PDF / DOCX / DOC / scanned files through the file chooser) |
-| End-to-end, deployed preview (Vercel) | **34 / 34 passed** — on the real host, so the PDF engine and its worker ran under the live security policy |
-| End-to-end, **production URL** (after release) | **34 / 34 passed** — the whole suite, run on the live address (test account only) |
-| Production security smoke (anonymous + a different signed-in user) | **47 / 47 passed** (re-run after the release) |
-| **Your data, before vs after this release** | **identical** for your real accounts (read-only query before the migration and after the release): 13 mandates, 1 candidate + its mandate link, 53 tasks, 49 completions, 4 companies, 3 agencies, 5 agency links, 1 SOP, 50 settings rows. The migration is additive (two empty columns, one constraint relaxed, two functions replaced) |
-| Daily health check against production | **OK** — 10 passed, 3 warnings (explained below), 0 failed, 4 skipped (secrets not configured) |
-| Backup: create → re-download → checksum → counts | **ok, verified**; the scheduled nightly job also ran on its own at 02:00 IST on 29 Nov |
-| Restore round trip (backup a populated DB → restore into an empty one → compare) | **passed** (automated) |
+| Unit + database tests | **379 / 379 passed** (24 files) — 318 before this release, 61 added: 23 for pasting a task list, 23 for the fit-score engine, 6 database tests for the new score tables, 9 delete tests (what is removed, what stays, files returned, other users blocked) |
+| End-to-end, local build (against the production database, test account) | **42 / 42 passed** — 8 new: five *delete* tests (candidate, one link / CV / comment, mandate with and without its candidates, task / agency / company, bulk select), *several CVs at once*, *fit: a CV is scored…*, the extended mobile test |
+| End-to-end, deployed preview (Vercel) | **42 / 42 passed** on the real host (after the fixes listed below) |
+| End-to-end, **production URL** | see the production row of section 1c (recorded after release) |
+| Production security smoke (anonymous + a different signed-in user) | **53 / 53 passed** (47 before; the three new tables add six) |
+| Readability audit (WCAG AA, 4.5 : 1) | passes on every page and now also on select mode, the bulk-delete dialog, the many-CVs queue, a mandate with fit scores, the fit report and the mandate-delete dialog |
+| Privacy of scoring | an end-to-end test records **every network host** during a CV / JD upload and scoring and fails if any host other than the app and its own database is contacted (Vercel's preview-only toolbar is the one tolerated exception; it is never loaded on the production address) |
+| Mobile (Pixel 7) | Slate, Mandates, Talent Pool (with very long names), the many-CVs dialog and the delete dialog stay inside the screen |
+| **Your data, before vs after this release** | compared in section 1c |
+| Earlier results (backup, restore round trip, daily health check) | unchanged — see the sections below |
 
 ## 1. Unit and database tests — `npm test`
 Run against a real Postgres engine (PGlite) with the actual migration files, with two users (A and B) to prove isolation.
@@ -91,3 +92,14 @@ The "hovering shows exact values" test moved the mouse to fixed screen coordinat
 - Safari/Firefox and real iPhone/Android hardware (tests ran in Chromium with a phone-sized profile).
 - GitHub scheduled workflows and the nightly backup job's first run (both start after merge / overnight).
 - Load with many thousands of rows (search and lists are indexed and paged, but not load-tested).
+
+## 1c. This release (2 Dec 2026) — what the new tests cover, and what they found
+- **Delete** — `supabase/tests/rpc.test.ts` ("delete: …", 9): the preview counts are the real numbers; deleting a candidate removes links, history, CVs, comments, steps, reminders and activity and returns the file paths to remove, others untouched; a mandate keeps its candidates unless asked, deletes the exclusive ones only, removes JD records and an empty company; unlinking, document and task and agency deletes; every function refuses another user's record and anonymous callers. E2E (5): typed confirmation, cancel changes nothing, the CV / JD **file really leaves storage**, bulk select deletes only the ticked ones.
+  - *Found by the tests:* the `jds` storage bucket had **no delete policy**, so a JD file could never be removed (the old "delete the files in the dashboard" item). Fixed by `20261202000002_jds_delete_own.sql`, applied to production before the E2E ran.
+- **Dashboard panel** — E2E: the page itself has no charts; the button / edge tab opens a panel anchored right at about half width, stretches edge to edge and back (width remembered), has its own tabs without touching the address, each page gets its own dashboard, Settings has none, following a link leaves it behind.
+- **Many tasks** — `taskList.test.ts` (23) + E2E: bullets and numbers removed, headings and bare dashes skipped, times and dates understood, Enter adds all in one request, Shift+Enter is a new line.
+- **Many CVs** — E2E uploads six files at once (PDF, Word, old .doc, a scan, a text file, a duplicate of another): fields read, the unreadable and wrong-type files explained, a CV matching someone already in the pool or another CV in the batch is held back until you decide, Save per card and Save all, the CV really stored with each.
+- **Fit scores** — `scoring.test.ts` (23): a strong, a good, a partial and two unrelated CVs rank in that order and land in the right bands; years from overlapping dates, gaps, short stints; levels ("Assistant Vice President" is not "Vice President"); city markets; money; exactly five reasons; approach, questions and probes specific to the CV; low confidence on thin input; deterministic. `fit.test.ts` (6): owner-only, guard triggers, cascade on delete, no CV text in the audit log. E2E: four real CVs scored on upload and ranked 98 / 74 / 48 / 5 %, the report, the JD replaced → everyone re-scored and the ranking turns over, a changed detail marks the score out of date and one click fixes it, no third-party host contacted.
+  - *Found by the tests (all fixed):* a CV from a different line of work still collected full marks for years and seniority (a CFO scored 41 % for a backend job) — years and seniority now count only when the work is of the same kind and an unrelated line of work is capped at 30; "18+ years … at least 5 years as CFO" was read as 5 years (a bullet dash was taken for a range); generic phrases from a JD were reported as skills; the mandate page briefly showed the wrong fit state while loading; **cards widened the page by 30–250 px on a phone when names were long** (the mobile test now uses very long names and the new dialogs); a new `aria-label` on the comment *Delete* button clashed with an older test's loose label match.
+  - *Test-only fixes:* end-to-end tests now wait for the new page before clicking (a click on the old page's button during a slow load is rightly dismissed by the page change) and for dialogs' fade-in and button colour transitions before the contrast audit.
+- **Honest limits of the score** are in `docs/SCORING.md`: it ranks and prepares the call; it has not been validated against real hiring outcomes.

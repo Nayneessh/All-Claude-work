@@ -974,7 +974,7 @@ test('settings: preferences persist, a new source is usable, push state shown, e
 test('no horizontal overflow and the menu works on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const path of ['/', '/mandates', '/talent', '/slate', '/sop', '/settings']) {
-    await page.goto(path); await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible();
+    await page.goto(path); await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible(); await page.waitForTimeout(1200); // let the page's own content (e.g. the SOP's saved-at chip) arrive before measuring
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(over, `horizontal overflow on ${path}`).toBeLessThanOrEqual(1);
   }
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });

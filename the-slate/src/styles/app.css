@@ -277,3 +277,12 @@ button.fit { cursor: pointer; } button.fit:hover { filter: brightness(1.15); }
 .fit-bars { display: grid; gap: 10px; } .fit-bar.na .fit-track { opacity: .5; } .fit-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; } .fit-q { margin: 0; padding-left: 22px; display: grid; gap: 10px; } .fit-q li::marker { color: var(--gold-2); font-weight: 700; }
 .fit-note { border-top: 1px solid var(--line); padding-top: 10px; margin: 0; } .tabular { font-variant-numeric: tabular-nums; }
 .fit-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--gold-bg); }
+
+/* Long names (a mandate title, a company, an e-mail address) must wrap inside their box instead of widening the page on a phone. */
+.grid > *, .split > * { min-width: 0; } .kv dd, .kv dt { overflow-wrap: break-word; min-width: 0; } .card, .banner { overflow-wrap: break-word; }
+.contact { max-width: 100%; } .contact-num { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+/* A side panel is never wider than the screen, whatever it contains. */
+.drawer, .modal { max-width: 100vw; min-width: 0; } .modal-b { min-width: 0; } .fit-report, .fit-report > *, .fit-reasons li > div, .fit-hero > .grow, .fit-bar { min-width: 0; } .fit-reasons li, .fit-q li, .fit-list li { overflow-wrap: anywhere; }
+
+/* On a phone the candidates table keeps only what is needed to choose a person; the rest is on their profile. */
+@media (max-width: 700px) { .hide-sm { display: none; } .t td, .t th { padding-left: 8px; padding-right: 8px; } }

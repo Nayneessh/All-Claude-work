@@ -4,8 +4,8 @@ import { dbClient } from './helpers';
 test('mobile profile: shell, menu and key pages render without horizontal scroll', async ({ page }) => {
   // very long names are the usual cause of a sideways scroll: make sure there are some on the pages checked below
   const db = await dbClient();
-  await db.rpc('slate_save_candidate', { p: { name: 'Bartholomew-Christopher Fitzgerald-Montgomery-Wellington', current_company: 'A Very Long Company Name Private Limited And Associates', designation: 'Executive Vice President of Global Strategic Operations and Transformation', email: 'bartholomew.christopher.fitzgerald.montgomery@a-very-long-company-name.example', current_location: 'Thiruvananthapuram' } });
-  await db.rpc('slate_save_mandate', { p: { title: 'Senior Vice President of Global Strategic Operations and Transformation', company: 'A Very Long Company Name Private Limited And Associates', location: 'Thiruvananthapuram' } });
+  const mand = await db.rpc('slate_save_mandate', { p: { title: 'Senior Vice President of Global Strategic Operations and Transformation', company: 'A Very Long Company Name Private Limited And Associates', location: 'Thiruvananthapuram' } });
+  await db.rpc('slate_save_candidate', { p: { name: 'Bartholomew-Christopher Fitzgerald-Montgomery-Wellington', current_company: 'A Very Long Company Name Private Limited And Associates', designation: 'Executive Vice President of Global Strategic Operations and Transformation', email: 'bartholomew.christopher.fitzgerald.montgomery@a-very-long-company-name.example', current_location: 'Thiruvananthapuram', mandate_id: mand.data } });
   await page.goto('/');
   await expect(page.getByText('YOUR LOGO HERE')).toBeVisible();
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -19,6 +19,13 @@ test('mobile profile: shell, menu and key pages render without horizontal scroll
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible(); await page.waitForTimeout(500);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} fits the screen`).toBeLessThanOrEqual(1);
   }
+  // a mandate and a candidate with very long names, opened
+  await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Mandates' }).click();
+  await page.getByRole('button', { name: /Senior Vice President of Global Strategic Operations/ }).first().click(); await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible(); await page.waitForTimeout(800);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the mandate page fits').toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talent Pool' }).click();
+  await page.getByRole('button', { name: /Open Bartholomew/ }).first().click(); await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible(); await page.waitForTimeout(800);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the candidate profile fits').toBeLessThanOrEqual(1);
   // the dialogs that are new: many CVs at once, bulk delete, and a fit report all stay inside the screen
   const fits = async (label: string) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), label).toBeLessThanOrEqual(1);
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talent Pool' }).click();

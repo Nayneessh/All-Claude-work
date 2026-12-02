@@ -3,8 +3,8 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, commit `245ef92` (Upload CV with on-device reading, second phone/email, Call / WhatsApp / SMS / Email buttons; before that: calendar ticks + date moves, task-first Slate page, hover names); verified in `docs/TEST_RESULTS.md` |
-| Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied; 4 edge functions deployed |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_CsR7tcmU4U5kZzAMpy6uKjpV5D8Y`, commit `a4d1409` (delete everywhere, dashboard panel on every page, paste many tasks, upload many CVs, candidate fit scores) |
+| Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied (latest: delete functions, JD delete policy, fit-score tables); 4 edge functions deployed |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
 
@@ -29,6 +29,9 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 | Alert severity | follows urgency; one level higher when idle ≥ 2× the threshold |
 | Users | single owner: only e-mails in `allowed_emails` can sign up |
 | Reminders | web push + in-app bell; **no** e-mail or SMS (needs a provider key) |
+| Deleting | **permanent**, with a confirmation that lists what goes and what stays (typed `DELETE` for bigger ones), a *download a copy first* option, every deleted row kept in the audit log, 30-day nightly backups behind it. No recycle bin (ask if you want one) — `docs/DELETE.md` |
+| Candidate fit score | calculated **on your device** by fixed rules (no AI service, nothing sent anywhere), explained line by line; it ranks and prepares the screening call, it does not decide — `docs/SCORING.md` |
+| Mandates page charts | the inline chart strip was replaced by the dashboard panel (its charts are in the panel) so the dashboard behaves the same on every page |
 | Logo | text placeholder "YOUR LOGO HERE", top right, as instructed — nothing invented |
 
 ## 4. Known limits (stated, not hidden)
@@ -37,6 +40,8 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 - The daily health check cannot see Vercel *runtime* errors (not in Vercel's public API) — check the Vercel dashboard occasionally.
 - A Free Supabase project pauses after ~7 days without traffic; the daily jobs keep it awake.
 - The AI reader is unavailable until the key in 2.3 is set.
+- The fit score is rule-based: it reads words, not meaning; a skill written in an unusual way can be missed, and a missing skill may just be unwritten. Scanned / photographed CVs and JDs have no text and cannot be scored. It has been tested on invented cases, not on real hiring outcomes (`docs/SCORING.md`).
+- Deleted items cannot be undone from the app. Fit scores are derived data and are not in the nightly backup (press *Score now* after a restore).
 - One throw-away E2E test account (`slate-e2e-temp@…`) exists in Supabase Auth with no data; delete it in Dashboard → Authentication → Users when you no longer need to re-run the E2E suite.
 
 ## 5. Rollback
