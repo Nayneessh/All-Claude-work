@@ -393,7 +393,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-1'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
-  await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/Ranked by fit with/)).toBeVisible();
+  await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so
   await page.locator('input[type=file]').first().setInputFiles(FIT('jd-dev.pdf')); await expect(page.getByRole('dialog')).toContainText('Replace the job description?'); await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
   await expect(page.getByText('JD replaced')).toBeVisible(); await expect(page.getByText(/Scored 4 candidates/)).toBeVisible({ timeout: 60_000 });
   await expect(rows.first().locator('td:first-child')).toContainText(`${TA} Karthik`); const order2 = await rows.locator('td:first-child').allInnerTexts(); expect(order2[0]).toContain(`${TA} Karthik`);
