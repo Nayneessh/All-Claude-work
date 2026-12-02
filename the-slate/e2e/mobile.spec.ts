@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { dbClient } from './helpers';
 
 test('mobile profile: shell, menu and key pages render without horizontal scroll', async ({ page }) => {
+  // very long names are the usual cause of a sideways scroll: make sure there are some on the pages checked below
+  const db = await dbClient();
+  await db.rpc('slate_save_candidate', { p: { name: 'Bartholomew-Christopher Fitzgerald-Montgomery-Wellington', current_company: 'A Very Long Company Name Private Limited And Associates', designation: 'Executive Vice President of Global Strategic Operations and Transformation', email: 'bartholomew.christopher.fitzgerald.montgomery@a-very-long-company-name.example', current_location: 'Thiruvananthapuram' } });
+  await db.rpc('slate_save_mandate', { p: { title: 'Senior Vice President of Global Strategic Operations and Transformation', company: 'A Very Long Company Name Private Limited And Associates', location: 'Thiruvananthapuram' } });
   await page.goto('/');
   await expect(page.getByText('YOUR LOGO HERE')).toBeVisible();
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -14,6 +19,14 @@ test('mobile profile: shell, menu and key pages render without horizontal scroll
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible(); await page.waitForTimeout(500);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} fits the screen`).toBeLessThanOrEqual(1);
   }
+  // the dialogs that are new: many CVs at once, bulk delete, and a fit report all stay inside the screen
+  const fits = async (label: string) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), label).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talent Pool' }).click();
+  await page.locator('input[type=file][aria-label="Upload a CV"]').setInputFiles(['src/domain/cv/fixtures/01-classic.pdf', 'src/domain/cv/fixtures/02-sidebar.docx']);
+  const dlg = page.getByRole('dialog'); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 }); await fits('the many-CVs dialog fits');
+  const box = await dlg.boundingBox(); expect(box!.x + box!.width, 'the dialog is inside the screen').toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  page.once('dialog', (d) => d.accept()); await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0);
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(dlg).toContainText('cannot be undone'); await fits('the delete dialog fits');
 });
 
 test('mobile profile: dashboards (sample preview) fit the screen with no horizontal scroll', async ({ page }) => {

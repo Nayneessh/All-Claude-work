@@ -241,7 +241,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #1B2540; position: sticky; top: calc(var(--topbar) + 6px); z-index: 12; }
 
 /* Select mode (bulk delete): a cover over each card, a tick, and a bar with the count. */
-.selbox { position: relative; display: flex; flex-direction: column; } .selbox > :first-child { flex: 1; }
+.selbox { position: relative; display: flex; flex-direction: column; min-width: 0; } .selbox > :first-child { flex: 1; min-width: 0; }
 .selbox-cover { position: absolute; inset: 0; z-index: 3; border: 2px solid transparent; border-radius: 14px; background: transparent; cursor: pointer; text-align: left; }
 .selbox.on .selbox-cover { border-color: var(--line-2); background: rgba(8,17,31,.28); } .selbox.on:hover .selbox-cover { border-color: var(--gold-line); }
 .selbox.picked .selbox-cover { border-color: var(--gold); background: rgba(212,175,55,.14); }

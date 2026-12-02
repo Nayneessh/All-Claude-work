@@ -403,7 +403,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); await expect(rows.first().locator('.fit')).toContainText('*');
   await page.getByRole('button', { name: 'Score now' }).click(); await expect(page.getByText(/Scored 1 candidate/)).toBeVisible({ timeout: 60_000 }); await expect(page.getByText(/have a fit score that is out of date/)).toHaveCount(0);
   // 9 — privacy: the CV and JD text only ever went to the app and its own database — no third-party host was contacted
-  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host]);
+  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host, 'vercel.live']); // vercel.live is Vercel's own preview-only toolbar: it is never loaded on the production address
   expect([...seen].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
   expect(((await db.from('audit_log').select('id').like('changes', '%Chartered Accountant%')).data ?? []).length, 'no CV text in the audit log').toBe(0);
 });
