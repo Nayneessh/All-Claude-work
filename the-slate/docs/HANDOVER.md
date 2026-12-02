@@ -3,7 +3,7 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_CsR7tcmU4U5kZzAMpy6uKjpV5D8Y`, commit `a4d1409` (delete everywhere, dashboard panel on every page, paste many tasks, upload many CVs, candidate fit scores) |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_EE6mrvEkygN8con6Tbf6LMb3i8xJ`, commit `8a20f68` (delete everywhere, dashboard panel on every page, paste many tasks, upload many CVs, candidate fit scores) |
 | Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied (latest: delete functions, JD delete policy, fit-score tables); 4 edge functions deployed |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
@@ -45,4 +45,4 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 - One throw-away E2E test account (`slate-e2e-temp@…`) exists in Supabase Auth with no data; delete it in Dashboard → Authentication → Users when you no longer need to re-run the E2E suite.
 
 ## 5. Rollback
-Vercel keeps earlier production deployments: the dashboards-less THE SLATE (`dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb`) and the original Hiring Copilot app (`dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL`). Vercel → Deployments → ⋯ → *Promote to Production*. Note: promotion moves the project domain; if `hiring-copilot-nayneessnh6.vercel.app` does not follow, assign it to the deployment under Settings → Domains. Database changes are additive; the original columns were never dropped, and the pre-migration snapshot allows a data-level restore.
+Vercel keeps earlier production deployments: the release before this one (`dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, Upload CV / Call / WhatsApp — it works unchanged against the current database, which only gained new functions and tables), the dashboards-less THE SLATE (`dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb`) and the original Hiring Copilot app (`dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL`). Vercel → Deployments → ⋯ → *Promote to Production*. Note: promotion moves the project domain; if `hiring-copilot-nayneessnh6.vercel.app` does not follow, assign it to the deployment under Settings → Domains. Database changes are additive; the original columns were never dropped, and the pre-migration snapshot allows a data-level restore.
