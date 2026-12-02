@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { DashButton } from '../shell/DashDock';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
@@ -11,7 +12,11 @@ import { Chip, Empty, ErrorBox, Field, Icon, Loading, Progress, Ring, Section, S
 import { FunnelChart } from '../../ui/charts';
 import { funnelSteps } from '../../domain/analytics';
 import { Modal } from '../../ui/Modal';
+import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { useConfirm } from '../../ui/Confirm';
+import { useToast } from '../../ui/Toast';
+import { FitBadge, FitDrawer } from '../fit/FitReport';
+import { fitState, inputsKey, scoreMany } from '../fit/scoring';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm } from '../talent/CandidateForm';
 import { MandateForm } from './MandateForm';
@@ -24,6 +29,7 @@ export default function MandateDetail() {
   const { settings } = useSettings(); const today = useToday(); const { user } = useAuth(); const confirm = useConfirm();
   const q = useMandate(id); const pipe = usePipeline(); const agencies = useAgencies(); const links = useMandateAgencies(); const cfg = useConfig();
   const { run, busy } = useAction();
+  const [del, setDel] = useState<DeleteSpec | null>(null);
   const [tab, setTab] = useState<Tab>('candidates'); const [edit, setEdit] = useState(false); const [addCand, setAddCand] = useState(false); const [statusDlg, setStatusDlg] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -35,7 +41,13 @@ export default function MandateDetail() {
   const comments = useQuery({ queryKey: ['mandate-detail', 'comments', id], queryFn: () => api.comments({ mandateId: id }), enabled: !!id && tab === 'comments' });
   const funnel = useQuery({ queryKey: ['funnel', id], queryFn: () => api.funnel(id), enabled: !!id && tab === 'candidates' });
   const [comment, setComment] = useState('');
-  const refresh = [...ALL_RECRUITMENT_KEYS, ['mandate-detail'], K.mandateAgencies];
+  const refresh = [...ALL_RECRUITMENT_KEYS, ['mandate-detail'], K.mandateAgencies, ['scores'], ['fit'], ['cv-ids']];
+  // fit scores: who has a CV, what each is scored at, and whether that score still matches the CV and JD
+  const toast = useToast();
+  const candIds = (pipe.data ?? []).filter((p) => p.mandate_id === id).map((p) => p.candidate_id);
+  const scores = useQuery({ queryKey: ['scores', id], queryFn: () => api.mandateScores(id!), enabled: !!id });
+  const cvIds = useQuery({ queryKey: ['cv-ids', id, candIds.join(',')], queryFn: () => api.cvIds(candIds), enabled: !!id && candIds.length > 0 });
+  const [fitOpen, setFitOpen] = useState<{ candidateId: string; who: string; stale: boolean } | null>(null); const [scoring, setScoring] = useState<{ done: number; total: number } | null>(null); const [byFit, setByFit] = useState(true);
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
@@ -47,14 +59,52 @@ export default function MandateDetail() {
   const current = (docs.data ?? []).find((d) => d.is_current && d.kind === 'jd');
   const older = (docs.data ?? []).filter((d) => !d.is_current);
   const stageLabel = (k: string) => cfg.allStages.find((s) => s.key === k)?.label ?? k;
+  const scoreMap = new Map((scores.data ?? []).map((s) => [s.candidate_id, s]));
+  const fitRows = cands.map((c) => ({ c, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m)) }));
+  const todo = fitRows.filter((r) => r.state === 'unscored' || r.state === 'stale'); const staleN = todo.filter((r) => r.state === 'stale').length; const noCvN = fitRows.filter((r) => r.state === 'no_cv').length;
+  const ranked = byFit && fitRows.some((r) => r.score); const shown = ranked ? [...fitRows].sort((a, b) => (b.score?.score ?? -1) - (a.score?.score ?? -1)) : fitRows;
+  /** Scores the given candidates against the current JD, one after another, on this device. */
+  async function scoreAll(rows: typeof fitRows) {
+    if (!rows.length) return; setScoring({ done: 0, total: rows.length });
+    try {
+      const s = await scoreMany(m!.id, rows.map((r) => r.c.candidate_id), (done, total) => setScoring({ done, total }));
+      await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })));
+      if (s.noJd) toast.warn('This mandate has no job description to score against.');
+      else if (s.scored) toast.ok(`Scored ${s.scored} candidate${s.scored === 1 ? '' : 's'}${s.unreadable ? ` · ${s.unreadable} CV${s.unreadable === 1 ? '' : 's'} had no readable text` : ''}`);
+      else toast.warn(s.unreadable ? 'The CVs have no readable text (scans?), so they could not be scored.' : 'Nothing could be scored — check the job description has readable text.');
+    } finally { setScoring(null); }
+  }
 
   async function upload(file: File | undefined) {
     if (!file) return; const bad = validateDocument(file);
     if (bad) { await run(async () => { throw new Error(bad); }); return; }
     if (current && !(await confirm({ title: 'Replace the job description?', body: `“${current.file_name}” will be kept in history and “${file.name}” becomes the current JD.`, confirm: 'Replace' }))) return;
-    await run(() => api.uploadJd(m!.id, user!.id, file), { success: current ? 'JD replaced' : 'JD uploaded', invalidate: refresh });
+    const { readText } = await import('../../lib/cvImport'); const t = await readText(file); // read on this device, so candidates can be scored against it
+    const ok = await run(() => api.uploadJd(m!.id, user!.id, file, t.ok ? t.text : null), { success: current ? 'JD replaced' : 'JD uploaded', invalidate: refresh });
     if (fileRef.current) fileRef.current.value = '';
+    if (ok && !t.ok) toast.warn(`${t.message} Candidates cannot be scored against it until a readable version is uploaded.`);
+    else if (ok) { const have = await api.cvIds(candIds); const withCv = fitRows.filter((r) => have.has(r.c.candidate_id)); if (withCv.length) await scoreAll(withCv); } // re-score everyone who has a CV against the new JD
   }
+  /** Delete this mandate: what goes, what stays, and the choice about its candidates — all from the real numbers. */
+  async function openDelete() {
+    const p = await run(() => api.deletePreview('mandate', m!.id)); if (!p) return; const n = (k: string) => Number(p[k] ?? 0); const plural = (x: number, w: string) => `${x} ${w}${x === 1 ? '' : 's'}`;
+    const goes = [`The mandate “${m!.title}”${m!.company_name ? ` (${m!.company_name})` : ''} and its history`, n('documents') ? `${plural(n('documents'), 'job-description file')}` : '', n('steps') ? `${plural(n('steps'), 'checklist step')} and their reminders` : '', n('agencies') ? `The link to ${plural(n('agencies'), 'consultant/agency')}` : '', n('comments') ? `${plural(n('comments'), 'comment')} on the mandate` : '', n('candidates') ? `Each candidate’s link to this mandate and their status history here` : ''].filter(Boolean);
+    const stays = n('candidates') ? [`${plural(n('candidates'), 'candidate')} stay in your Talent Pool, with their CVs and notes (unless you tick the box below)`] : [];
+    setDel({ title: `Delete the mandate “${m!.title}”?`, goes, stays, typed: true,
+      option: n('exclusive_candidates') ? { label: `Also delete the ${plural(n('exclusive_candidates'), 'candidate')} who ${n('exclusive_candidates') === 1 ? 'is' : 'are'} only on this mandate`, detail: 'with their CVs, notes and history' } : undefined,
+      copy: { fileName: `mandate-${(m!.title || 'mandate').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, get: () => api.exportRecord('mandate', m!.id) },
+      run: async (withPeople) => { const r = await api.deleteMandate(m!.id, withPeople); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); return { message: `Deleted “${r.name}”${r.candidates ? ` and ${plural(r.candidates, 'candidate')}` : ''}`, warning: r.filesLeft ? `${plural(r.filesLeft, 'stored file')} could not be removed — they are no longer linked to anything.` : undefined }; } });
+  }
+  async function removeJd(d: { id: string; file_name: string; is_current: boolean }) {
+    if (!(await confirm({ title: `Delete “${d.file_name}”?`, body: d.is_current ? 'This is the current job description. If an earlier version exists it becomes the current one. The file is removed for good.' : 'This earlier version is removed for good.', confirm: 'Delete file', danger: true }))) return;
+    await run(() => api.deleteDocument('jd', d.id), { success: 'File deleted', invalidate: refresh });
+  }
+  async function removeCandidate(e: React.MouseEvent, c: { candidate_id: string; name: string }) {
+    e.stopPropagation();
+    if (!(await confirm({ title: `Remove ${c.name} from this mandate?`, body: `${c.name} stays in your Talent Pool and on any other mandate. Only the link to this mandate (and their checklist steps here) is removed.`, confirm: 'Remove from mandate', danger: true }))) return;
+    await run(() => api.unlinkCandidate(c.candidate_id, m!.id), { success: `${c.name} removed from this mandate`, invalidate: refresh });
+  }
+  async function removeComment(id: string) { if (await confirm({ title: 'Delete this comment?', body: 'It is removed for good.', confirm: 'Delete', danger: true })) await run(() => api.deleteComment(id), { success: 'Comment deleted', invalidate: refresh }); }
   async function openDoc(path: string, name: string, download: boolean) {
     await run(async () => { const url = await api.documentUrl(path, download ? name : undefined); window.open(url, '_blank', 'noopener'); });
   }
@@ -62,9 +112,10 @@ export default function MandateDetail() {
   return (
     <div className="stack">
       <div className="row"><button className="btn sm" onClick={() => nav('/mandates')}><Icon n="back" size={15} /> Mandates</button>
-        <div className="right row wrap">
+        <div className="right row wrap"><DashButton />
           <button className="btn" onClick={() => setAddCand(true)}><Icon n="plus" size={15} /> Add candidate</button>
           <button className="btn" onClick={() => setStatusDlg(true)}>Change status</button>
+          <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>
           <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></div></div>
 
       <div className="card" style={{ overflow: 'hidden' }}>
@@ -101,13 +152,22 @@ export default function MandateDetail() {
             {tab === 'candidates' && (
               <div className="stack">
                 {funnel.data && funnel.data.length > 0 && cands.length > 0 && <FunnelChart steps={funnelSteps(funnel.data)} />}
+                {cands.length > 0 && (scoring
+                  ? <div className="fit-banner small" role="status"><span className="spinner" /> Scoring CVs against the job description… {scoring.done} of {scoring.total}</div>
+                  : !current ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow">Upload the job description to rank these candidates by how well their CVs fit it.</span><button className="btn sm" onClick={() => fileRef.current?.click()}>Upload JD</button></div>
+                  : todo.length > 0 ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow"><b>{todo.length}</b> candidate{todo.length === 1 ? '' : 's'} {staleN === todo.length ? 'have a fit score that is out of date' : 'have a CV that is not scored against the job description yet'}. The score is calculated on your device.</span><button className="btn sm primary" onClick={() => scoreAll(todo)}>Score now</button></div>
+                  : <div className="row wrap small muted"><span className="grow">{fitRows.some((r) => r.score) ? `Ranked by fit with “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.` : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
+                {ranked && <div className="row"><button className="btn xs" onClick={() => setByFit(false)}>Show in the order added</button></div>}
+                {!ranked && fitRows.some((r) => r.score) && <div className="row"><button className="btn xs" onClick={() => setByFit(true)}>Rank by fit</button></div>}
                 {cands.length === 0 ? <Empty title="No candidates yet"><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button></Empty> :
-                  <div className="scroll-x"><table className="t"><thead><tr><th>Candidate</th><th>Current role</th><th>Stage</th><th>Status</th><th>Source</th><th>Updated</th></tr></thead>
-                    <tbody>{cands.map((c) => (
+                  <div className="scroll-x"><table className="t"><thead><tr><th>Candidate</th><th title="How well the CV fits the job description">Fit</th><th>Current role</th><th>Stage</th><th>Status</th><th>Source</th><th>Updated</th><th><span className="sr-only">Remove</span></th></tr></thead>
+                    <tbody>{shown.map(({ c, score, state }, i) => (
                       <tr key={c.association_id} className="click" onClick={() => nav(`/talent/${c.candidate_id}`)}>
-                        <td><b>{c.name}</b></td><td className="small dim">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
+                        <td><b>{ranked && score ? <span className="muted tiny">#{i + 1} </span> : null}{c.name}</b></td>
+                        <td><FitBadge score={score?.score} band={score?.band} state={state} onClick={score ? () => setFitOpen({ candidateId: c.candidate_id, who: c.name, stale: state === 'stale' }) : undefined} /></td><td className="small dim">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
                         <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip></td>
-                        <td className="small">{c.source ?? '—'}</td><td className="small muted">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td></tr>))}</tbody></table></div>}
+                        <td className="small">{c.source ?? '—'}</td><td className="small muted">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td>
+                        <td><button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button></td></tr>))}</tbody></table></div>}
               </div>)}
             {tab === 'workflow' && <Workflow steps={steps.data} loading={steps.isLoading} error={steps.error} onChange={() => qc.invalidateQueries({ queryKey: ['mandate-detail'] }).then(() => qc.invalidateQueries({ queryKey: K.mandates }))} />}
             {tab === 'activity' && (acts.isLoading ? <Loading /> : (acts.data ?? []).length === 0 ? <Empty title="No activity recorded yet" /> :
@@ -116,7 +176,7 @@ export default function MandateDetail() {
               <div className="stack">
                 <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" maxLength={4000} /></div>
                   <button className="btn primary" disabled={busy || !comment.trim()} onClick={async () => { await run(() => api.addComment({ mandateId: m.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add</button></div>
-                {(comments.data ?? []).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div></div>)}
+                {(comments.data ?? []).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div><button className="btn xs danger-ghost" style={{ marginTop: 6 }} onClick={() => removeComment(c.id)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div>)}
                 {comments.data?.length === 0 && <Empty title="No comments yet" />}
               </div>)}
           </div>
@@ -126,8 +186,8 @@ export default function MandateDetail() {
           <Section title="Job description" actions={<><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={14} /> {current ? 'Replace' : 'Upload'}</button></>}>
             {current ? (
               <div className="stack-s"><div className="row"><Icon n="file" /><div className="grow"><div className="bold trunc">{current.file_name}</div><div className="tiny muted">{((current.size ?? 0) / 1024).toFixed(0)} KB · uploaded {fmtDateTime(current.created_at, settings.timezone)}</div></div></div>
-                <div className="row"><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, false)}>View</button><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, true)}><Icon n="download" size={14} /> Download</button></div>
-                {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button></div>)}</details>}
+                <div className="row wrap"><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, false)}>View</button><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, true)}><Icon n="download" size={14} /> Download</button><button className="btn sm danger-ghost" onClick={() => removeJd(current)} aria-label={`Delete ${current.file_name}`}><Icon n="trash" size={14} /> Delete</button></div>
+                {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button><button className="btn xs danger-ghost" onClick={() => removeJd(d)} aria-label={`Delete ${d.file_name}`}><Icon n="trash" size={12} /></button></div>)}</details>}
               </div>) : <Empty title="No JD uploaded">PDF or Word, up to 10 MB. Stored privately.</Empty>}
           </Section>
           <Section title="Consultants & agencies" actions={<AddConsultant mandateId={m.id} refresh={refresh} />}>
@@ -143,7 +203,9 @@ export default function MandateDetail() {
       {edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
       {addCand && <CandidateForm presetMandateId={m.id} onClose={() => setAddCand(false)} onSaved={(cid) => { setAddCand(false); nav(`/talent/${cid}`); }} />}
       {statusDlg && <StatusDialog m={m} onClose={() => setStatusDlg(false)} />}
+      {fitOpen && <FitDrawer candidateId={fitOpen.candidateId} mandateId={m.id} who={fitOpen.who} mandate={m.title} stale={fitOpen.stale} onClose={() => setFitOpen(null)} onChanged={() => Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })))} />}
       {fmtTime('00:00') && null}
+      {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); nav('/mandates'); }} />}
     </div>
   );
 }

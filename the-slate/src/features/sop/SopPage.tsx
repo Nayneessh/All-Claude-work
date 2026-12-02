@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DashButton } from '../shell/DashDock';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { useSettings } from '../../data/hooks';
@@ -50,7 +51,7 @@ export default function SopPage() {
   return (
     <div className="stack">
       <div className="row wrap"><h1>SOP</h1><span className="muted">Standard operating procedures</span>
-        <div className="right row"><span className={`chip ${status === 'saved' ? 'green' : status === 'error' || status === 'conflict' ? 'red' : 'amber'}`} role="status" aria-live="polite">{label}</span><button className="btn sm" onClick={() => setHist(true)}>History</button></div></div>
+        <div className="right row"><DashButton /><span className={`chip ${status === 'saved' ? 'green' : status === 'error' || status === 'conflict' ? 'red' : 'amber'}`} role="status" aria-live="polite">{label}</span><button className="btn sm" onClick={() => setHist(true)}>History</button></div></div>
       {status === 'conflict' && <div className="banner bad" role="alert"><div className="grow"><b>This SOP was changed somewhere else.</b> Your last edit was not saved so nothing is overwritten.</div><button className="btn sm" onClick={reloadLatest}>Load latest</button><button className="btn sm danger" onClick={overwrite}>Keep mine</button></div>}
       <textarea className="sop-area" value={text} onChange={(e) => onChange(e.target.value)} placeholder="Write your standard operating procedures here. Everything is saved automatically." aria-label="SOP content" spellCheck />
       <div className="tiny muted">{text.length.toLocaleString()} characters · saved automatically · the last 50 versions are kept</div>

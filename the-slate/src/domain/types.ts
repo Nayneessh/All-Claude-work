@@ -55,7 +55,7 @@ export interface MandateAgency { id: string; mandate_id: string; agency_id: stri
 export interface MandateDocument { id: string; mandate_id: string; kind: 'jd' | 'other'; file_name: string; path: string; size: number | null; mime: string; is_current: boolean; replaced_at: string | null; created_at: string }
 export interface Comment { id: string; mandate_id: string | null; candidate_id: string | null; body: string; created_at: string }
 export interface Step { id: string; scope: 'mandate' | 'candidate'; mandate_id: string; candidate_id: string | null; seq: number; phase: string | null; title: string; hint: string | null; status: 'todo' | 'waiting' | 'done' | 'skipped'; due_date: DateStr | null; follow_up_date: DateStr | null; note: string | null; completed_at: string | null }
-export interface CandidateFile { id: string; candidate_id: string; mandate_id: string; kind: 'cv' | 'other'; file_name: string; path: string; size: number | null; mime: string | null; created_at: string }
+export interface CandidateFile { id: string; candidate_id: string; mandate_id: string | null; kind: 'cv' | 'other'; file_name: string; path: string; size: number | null; mime: string | null; created_at: string }
 
 // ---- The Slate
 export type Difficulty = 'easy' | 'moderate' | 'focus' | 'extra_focus';
@@ -91,3 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   calendarStartHour: 7, calendarEndHour: 21, maskSensitive: false, density: 'comfortable', defaultFollowupMinutes: 30,
   notifyInApp: true, idleLogoutMinutes: 0, joiningAlertDays: [7, 1, 0], defaultCountryCode: '91', numberClickOpens: 'call', whatsappGreeting: '',
 };
+
+/** A stored fit score (the list view leaves out the full explanation, which is only fetched when one score is opened). */
+export interface FitScoreRow { candidate_id: string; mandate_id: string; score: number; band: 'strong' | 'good' | 'possible' | 'weak'; engine: string; cv_file_id: string | null; jd_doc_id: string | null; inputs_key: string | null; computed_at: string }
+export interface FitScoreFull extends FitScoreRow { result: import('./scoring').FitResult }

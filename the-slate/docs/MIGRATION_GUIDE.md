@@ -31,7 +31,7 @@ Everything is portable: a static front-end + a Supabase backend. Choose **A** (k
 ## What is *not* locked to a vendor
 - **Hosting**: static files only; Vercel-specific config is confined to `vercel.json` (mirrored by `nginx.conf`).
 - **Database**: standard Postgres; migrations are plain SQL; the only Supabase-isms are `auth.uid()`, the `auth.users` FK and `storage.*` policies (stubbed in the test harness, so a replay on a fresh Postgres is tested on every CI run).
-- **File storage**: all uploads/downloads go through `FileStore` in `src/lib/storage.ts`; swap its implementation for S3/MinIO without touching screens.
+- **File storage**: all uploads/downloads/deletes go through `FileStore` in `src/lib/storage.ts` (`upload`, `download`, `url`, `remove`); swap its implementation for S3/MinIO without touching screens.
 - **AI**: one function (`slate-parse`); the app works without it.
 - **Secrets**: only environment variables / Supabase secrets; none in the repository.
 

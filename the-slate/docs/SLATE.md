@@ -2,7 +2,12 @@
 
 ## Layout
 - **Opens on your tasks** (the List view, or whichever of List/Calendar you used last — remembered in this browser only). The dashboard is **not** on the page; open it with the **Dashboard** button (it shows *done/total today*) or the **Dashboard** edge tab on the right. It slides in over the page; **Esc**, **✕** or a click outside closes it.
-- Quick-add box on top; **Detailed task** opens the full form.
+- Quick-add box on top; **Detailed task** opens the full form; **Paste a list** adds many tasks at once.
+- The **Dashboard** button is the same on every page — see `docs/DASHBOARDS.md`.
+- **Delete** is in the task editor beside *Archive* (`docs/DELETE.md`).
+
+## Adding many tasks at once
+**Paste a list** into the quick-add box (or press **Paste a list**) and the *Add many tasks* dialog opens with **one task per line**, previewed live. Bullets, numbers and checkboxes (`1.`, `2)`, `-`, `•`, `- [ ]`) are removed; blank lines and headings with no task are skipped (and counted). Times and dates in a line are understood as in quick-add (*"Call Rahul tomorrow at 4 PM"*). **Enter** (or **Add N tasks**) creates them all in one request; **Shift+Enter** is a new line. Up to 200 per paste; titles are cut at 200 characters. A single pasted line is just a normal quick-add. Code: `src/domain/taskList.ts` (+23 tests), `AddManyTasks.tsx`.
 
 ## Ticking a task done
 | Where | How |

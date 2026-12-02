@@ -8,6 +8,12 @@ test('mobile profile: shell, menu and key pages render without horizontal scroll
   await expect(page.getByLabel('Add a task')).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
+  // the other main pages (with their dashboard buttons, Select, Upload CVs …) fit the screen too
+  for (const [name, heading] of [['Mandates', 'Mandates'], ['Talent Pool', 'Talent Pool']] as const) {
+    await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible(); await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} fits the screen`).toBeLessThanOrEqual(1);
+  }
 });
 
 test('mobile profile: dashboards (sample preview) fit the screen with no horizontal scroll', async ({ page }) => {

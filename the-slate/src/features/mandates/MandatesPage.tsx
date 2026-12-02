@@ -4,13 +4,17 @@ import { ErrorBox, Icon, Loading, Empty, Select, TextInput, Seg } from '../../ui
 import { Kpi } from '../../ui/charts';
 import { TipBody, TipRow } from '../../ui/viz';
 import { useDebounced } from '../../ui/kit';
-import { useMandates, useSettings, useToday } from '../../data/hooks';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from '../../data/api';
+import { ALL_RECRUITMENT_KEYS, useMandates, useSettings, useToday } from '../../data/hooks';
 import { mandateKpis, withClocks } from '../../domain/analytics';
 import { applyMandateFilters, DEFAULT_FILTERS, distinct, type MandateFilters, type MandateSort, type MandateView } from '../../domain/mandateFilters';
 import { URGENCIES } from '../../domain/types';
 import { BandLegend, MandateCard } from './MandateCard';
 import { MandateForm } from './MandateForm';
-import { MandatesStrip } from './MandatesStrip';
+import { DashButton } from '../shell/DashDock';
+import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
+import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
 const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'idle', label: 'Idle' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'overdue', label: 'Overdue' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }];
@@ -19,6 +23,7 @@ export default function MandatesPage() {
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams();
   const { settings } = useSettings(); const today = useToday(); const q = useMandates();
   const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
+  const sel = useSelection(); const qc = useQueryClient(); const [del, setDel] = useState<DeleteSpec | null>(null);
   const f: MandateFilters = { ...DEFAULT_FILTERS, q: sp.get('q') ?? '', view: (sp.get('view') as MandateView) ?? 'open', urgency: sp.get('urgency') ?? '', company: sp.get('company') ?? '', location: sp.get('location') ?? '',
     level: sp.get('level') ?? '', consultant: sp.get('consultant') ?? '', status: sp.get('status') ?? '', sort: (sp.get('sort') as MandateSort) ?? 'priority' };
   const set = (patch: Partial<MandateFilters>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v && v !== (DEFAULT_FILTERS as never as Record<string, string>)[k]) n.set(k, String(v)); else n.delete(k); } setSp(n, { replace: true }); };
@@ -31,12 +36,26 @@ export default function MandatesPage() {
   const k = useMemo(() => mandateKpis(rows), [rows]);
   const list = useMemo(() => applyMandateFilters(rows, f, settings.inactivityDays), [rows, f.q, f.view, f.urgency, f.company, f.location, f.level, f.consultant, f.status, f.sort, settings.inactivityDays]); // eslint-disable-line react-hooks/exhaustive-deps
   const facets = useMemo(() => ({ company: distinct(rows.map((r) => r.m.company_name)), location: distinct(rows.map((r) => r.m.location)), level: distinct(rows.map((r) => r.m.level)), consultant: distinct(rows.flatMap((r) => r.m.consultants)) }), [rows]);
+  function bulkDelete() {
+    const ids = [...sel.ids]; const n = ids.length; const what = `${n} mandate${n === 1 ? '' : 's'}`;
+    setDel({ title: `Delete ${what} permanently?`, typed: true,
+      goes: [`${what} and their history`, 'Their job-description files, checklist steps and reminders, comments, and consultant links', 'Each candidate’s link to these mandates and their status history there'],
+      stays: ['Candidates stay in your Talent Pool, with their CVs and notes (unless you tick the box below)', 'Every mandate you did not tick'],
+      option: { label: 'Also delete candidates who are only on these mandates', detail: 'with their CVs, notes and history; anyone also on another mandate stays' },
+      run: async (withPeople, progress) => {
+        let done = 0; let failed = 0; let people = 0; let filesLeft = 0;
+        for (const id of ids) { try { const r = await api.deleteMandate(id, withPeople); people += r.candidates; filesLeft += r.filesLeft; done++; } catch { failed++; } progress(done + failed, n); }
+        await Promise.all([...ALL_RECRUITMENT_KEYS, ['cand-detail'], ['candidate']].map((k) => qc.invalidateQueries({ queryKey: k })));
+        if (done === 0 && failed > 0) throw new Error(`None of the ${n} mandates could be deleted. Nothing was changed.`);
+        return { message: `Deleted ${done} mandate${done === 1 ? '' : 's'}${people ? ` and ${people} candidate${people === 1 ? '' : 's'}` : ''}`, warning: failed || filesLeft ? [failed ? `${failed} could not be deleted — try them again.` : '', filesLeft ? `${filesLeft} stored file${filesLeft === 1 ? '' : 's'} could not be removed (no longer linked to anything).` : ''].filter(Boolean).join(' ') : undefined };
+      } });
+  }
   const active = f.urgency || f.company || f.location || f.level || f.consultant || f.status || f.q;
 
   return (
     <div className="stack">
       <div className="row wrap"><h1>Mandates</h1><span className="muted">{q.data ? `${list.length} shown of ${k.total}` : ''}</span>
-        <div className="right row"><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a mandate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New mandate</button></div></div>
+        <div className="right row wrap"><DashButton />{q.data && k.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}<button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a mandate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New mandate</button></div></div>
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
       {q.data && <>
         <div className="kpis" aria-label="Mandate summary">
@@ -49,7 +68,6 @@ export default function MandatesPage() {
           <Kpi n={k.closed} label="Closed" tip={<TipBody title="Closed" def="Filled or cancelled mandates."><TipRow value={k.closed} label="mandates" sub={k.total ? `${Math.round((k.closed / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="grey" onClick={() => set({ view: 'closed' })} />
           <Kpi n={k.nearClose} label="Nearing close" tip={<TipBody title="Nearing close" def="Open mandates whose target close date is within the warning window (see Settings)."><TipRow value={k.nearClose} label="mandates" sub={k.total ? `${Math.round((k.nearClose / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
         </div>
-        <MandatesStrip rows={rows} today={today} inactivityDays={settings.inactivityDays} filters={f} onFilter={set} />
         <div className="card pad stack">
           <div className="row wrap">
             <div className="grow" style={{ minWidth: 220 }}><TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="Search title, company, location, consultant…" aria-label="Search mandates" /></div>
@@ -67,10 +85,12 @@ export default function MandatesPage() {
           </div>
           <BandLegend />
         </div>
+        {sel.on && <BulkBar sel={sel} noun="mandate" shown={list.length} total={list.length} onAll={() => sel.add(list.map((x) => x.m.id))} onDelete={bulkDelete} />}
         {list.length === 0
           ? <Empty title={k.total === 0 ? 'No mandates yet' : 'No mandates match these filters'}>{k.total === 0 ? 'Create your first mandate — or just describe it in a sentence.' : 'Try clearing a filter.'}</Empty>
-          : <div className="grid auto">{list.map(({ m, clock }) => <MandateCard key={m.id} m={m} clock={clock} today={today} onOpen={() => nav(`/mandates/${m.id}`)} />)}</div>}
+          : <div className="grid auto">{list.map(({ m, clock }) => <Pick key={m.id} sel={sel} id={m.id} label={m.title}><MandateCard m={m} clock={clock} today={today} onOpen={() => nav(`/mandates/${m.id}`)} /></Pick>)}</div>}
       </>}
+      {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); sel.exit(); }} />}
       {creating && <MandateForm startInQuick={creating === 'quick'} onClose={() => setCreating(null)} onSaved={(id) => { setCreating(null); nav(`/mandates/${id}`); }} />}
     </div>
   );

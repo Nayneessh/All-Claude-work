@@ -9,16 +9,17 @@ import type { ParseResult } from '../../domain/nl/common';
 import { Field, Icon, Select, Tabs, TextArea, TextInput } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
 import { useAuth } from '../auth/AuthProvider';
-import { emailProblem, phoneProblem, sameEmail, samePhone } from '../../domain/contact';
-import { digitsOf } from '../../domain/contact';
+import { emailProblem, phoneProblem } from '../../domain/contact';
+import { findDuplicate as lookForDuplicate } from './duplicates';
 import { ParseBanner } from '../mandates/ParseBanner';
 import type { CvResult } from '../../domain/cv/cvParser';
 import { fmtBytes } from '../../lib/format';
 import { friendlyError } from '../../lib/supabase';
 import { useToast } from '../../ui/Toast';
+import { scoreAfterCv } from '../fit/scoring';
 
-type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no' };
-const blank = (mandate = ''): Form => ({ name: '', current_company: '', designation: '', phone: '', phone2: '', email: '', email2: '', source: '', current_ctc: '', expected_ctc: '', additional_benefits: '', notice_period: '', current_location: '', relocate: '', mandate_id: mandate, notes: '' });
+export type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no' };
+export const blank = (mandate = ''): Form => ({ name: '', current_company: '', designation: '', phone: '', phone2: '', email: '', email2: '', source: '', current_ctc: '', expected_ctc: '', additional_benefits: '', notice_period: '', current_location: '', relocate: '', mandate_id: mandate, notes: '' });
 const fromCand = (c: Candidate): Form => ({ id: c.id, name: c.name, current_company: c.current_company ?? '', designation: c.designation ?? '', phone: c.phone ?? '', phone2: c.phone2 ?? '', email: c.email ?? '', email2: c.email2 ?? '', source: c.source ?? '', current_ctc: c.current_ctc ?? '',
   expected_ctc: c.expected_ctc ?? '', additional_benefits: c.additional_benefits ?? '', notice_period: c.notice_period ?? '', current_location: c.current_location ?? '', relocate: c.open_to_relocate === null ? '' : c.open_to_relocate ? 'yes' : 'no', mandate_id: '', notes: c.notes ?? '' });
 
@@ -56,7 +57,7 @@ export function MandatePicker({ value, onChange, mandates, error }: { value: str
 }
 
 /** A CV the person just uploaded: the form opens pre-filled from it, with the file attached so it is saved together with the candidate. */
-export interface CvImport { file: File; result?: CvResult; note?: string }
+export interface CvImport { file: File; result?: CvResult; note?: string; /** the CV's text, read on this device — kept so it can be scored against job descriptions */ text?: string }
 
 export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, onClose, onSaved }: { candidate?: Candidate; presetMandateId?: string; startInQuick?: boolean; cv?: CvImport; onClose: () => void; onSaved: (id: string) => void }) {
   const editing = !!candidate; const today = useToday(); const cfg = useConfig(); const mandates = useMandates(); const { user } = useAuth();
@@ -86,18 +87,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
   }
   const discard = () => { if (!cv) clearDraft(); };
   /** Looks for someone already in the pool with the same e-mail or number — checking BOTH of each, against both of theirs. */
-  async function findDuplicate(): Promise<{ id: string; name: string; by: string } | null> {
-    const mine = { emails: [f.email, f.email2].filter((x) => x.trim()), phones: [f.phone, f.phone2].filter((x) => x.trim()) };
-    const probes = [...mine.emails.map((e) => e.trim()), ...mine.phones.map((p) => digitsOf(p).slice(-10)).filter((d) => d.length >= 7)];
-    for (const q of probes) {
-      const r = await api.searchCandidates({ q, limit: 8 }).catch(() => null);
-      for (const c of r?.rows ?? []) {
-        if (mine.emails.some((e) => sameEmail(e, c.email) || sameEmail(e, c.email2))) return { id: c.id, name: c.name, by: 'email address' };
-        if (mine.phones.some((p) => samePhone(p, c.phone) || samePhone(p, c.phone2))) return { id: c.id, name: c.name, by: 'phone number' };
-      }
-    }
-    return null;
-  }
+  const findDuplicate = () => lookForDuplicate({ emails: [f.email, f.email2], phones: [f.phone, f.phone2] });
   async function save() {
     const err = validateCandidate(f); setErrors(err); if (Object.keys(err).length) { setTab('form'); return; }
     if (!editing && !dupOk && (f.email.trim() || f.email2.trim() || f.phone.trim() || f.phone2.trim())) {
@@ -109,7 +99,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
     if (id) {
       discard(); setDirty(false);
       // the CV travels with the new candidate; if it cannot be stored the candidate is still saved and the CV can be added from the profile
-      if (cvFile) { try { await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile); } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
+      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile, cv?.file === cvFile ? cv.text : undefined); if (f.mandate_id) { const best = await scoreAfterCv(id, cv?.file === cvFile && cv.text ? { id: fid, text: cv.text } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
       onSaved(id);
     }
   }

@@ -2,7 +2,7 @@ import { supabase, must, friendlyError } from '../lib/supabase';
 import { jdStore, cvStore, safeName, docMime } from '../lib/storage';
 import { mergeSettings } from '../lib/settings';
 import type { Activity, Agency, AppNotification, Candidate, CandidateFile, Comment, ConfigKind, ConfigOption, MandateAgency, MandateDocument, MandateRow, PipelineRow,
-  SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
+  FitScoreFull, FitScoreRow, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
 import type { MandateInput } from '../domain/nl/mandateParser';
 import type { CandidateInput } from '../domain/nl/candidateParser';
 import type { FunnelRow, ActivityRow } from '../domain/analytics';
@@ -48,12 +48,16 @@ export const api = {
   },
   removeMandateAgency: async (id: string) => { await must(supabase.from('mandate_agencies').delete().eq('id', id).select('id')); },
   documents: (mandateId: string) => must(supabase.from('mandate_documents').select('*').eq('mandate_id', mandateId).order('created_at', { ascending: false })) as Promise<MandateDocument[]>,
-  uploadJd: async (mandateId: string, userId: string, file: File) => {
+  /** Stores the job description; `text` (read on this device) is kept so candidates can be scored against it. Returns the new document's id. */
+  uploadJd: async (mandateId: string, userId: string, file: File, text?: string | null) => {
     const path = `${userId}/${mandateId}/${Date.now()}-${safeName(file.name)}`;
     await jdStore.upload(path, file);
+    let id: string;
     try {
-      await must(supabase.from('mandate_documents').insert({ mandate_id: mandateId, kind: 'jd', file_name: file.name, path, size: file.size, mime: docMime(file) }).select('id').single());
+      id = ((await must(supabase.from('mandate_documents').insert({ mandate_id: mandateId, kind: 'jd', file_name: file.name, path, size: file.size, mime: docMime(file) }).select('id').single())) as { id: string }).id;
     } catch (e) { throw new Error(friendlyError(e)); }
+    if (text) await api.saveFileText('jd', id, text).catch(() => undefined); // the score can read the file later if this fails
+    return id;
   },
   documentUrl: (path: string, download?: string) => jdStore.url(path, { download }),
 
@@ -78,11 +82,39 @@ export const api = {
   rawAssociations: (candidateId: string) => must(supabase.from('candidate_mandates').select('id,mandate_id,rounds').eq('candidate_id', candidateId)) as Promise<{ id: string; mandate_id: string; rounds: unknown }[]>,
   files: (candidateId: string) => must(supabase.from('candidate_files').select('*').eq('candidate_id', candidateId).order('created_at', { ascending: false })) as Promise<CandidateFile[]>,
   /** `mandateId` is optional: a CV can be kept for a person who is not linked to any mandate yet. */
-  uploadCv: async (candidateId: string, mandateId: string | null, userId: string, file: File) => {
+  /** Stores the CV; `text` (read on this device) is kept so it can be scored against job descriptions. Returns the new file's id. */
+  uploadCv: async (candidateId: string, mandateId: string | null, userId: string, file: File, text?: string | null) => {
     const path = `${userId}/${candidateId}/${Date.now()}-${safeName(file.name)}`;
     await cvStore.upload(path, file);
-    await must(supabase.from('candidate_files').insert({ candidate_id: candidateId, mandate_id: mandateId, kind: 'cv', file_name: file.name, path, size: file.size, mime: docMime(file) }).select('id').single());
+    const id = ((await must(supabase.from('candidate_files').insert({ candidate_id: candidateId, mandate_id: mandateId, kind: 'cv', file_name: file.name, path, size: file.size, mime: docMime(file) }).select('id').single())) as { id: string }).id;
+    if (text) await api.saveFileText('cv', id, text).catch(() => undefined);
+    return id;
   },
+  // ---------------------------------------------------------------- fit scores (CV vs job description) — computed on this device, stored here
+  fileText: async (kind: 'cv' | 'jd', id: string) => {
+    const r = (await must(supabase.from(kind === 'cv' ? 'candidate_file_text' : 'mandate_document_text').select('body').eq(kind === 'cv' ? 'file_id' : 'doc_id', id).maybeSingle())) as { body: string } | null;
+    return r?.body ?? null;
+  },
+  saveFileText: async (kind: 'cv' | 'jd', id: string, body: string) => {
+    const text = body.slice(0, 200_000);
+    if (kind === 'cv') await must(supabase.from('candidate_file_text').upsert({ file_id: id, body: text }, { onConflict: 'file_id' }).select('body'));
+    else await must(supabase.from('mandate_document_text').upsert({ doc_id: id, body: text }, { onConflict: 'doc_id' }).select('body'));
+  },
+  latestCv: async (candidateId: string) => (await must(supabase.from('candidate_files').select('id,file_name,path,created_at').eq('candidate_id', candidateId).eq('kind', 'cv').order('created_at', { ascending: false }).limit(1).maybeSingle())) as { id: string; file_name: string; path: string; created_at: string } | null,
+  currentJd: async (mandateId: string) => (await must(supabase.from('mandate_documents').select('id,file_name,path,created_at').eq('mandate_id', mandateId).eq('kind', 'jd').eq('is_current', true).maybeSingle())) as { id: string; file_name: string; path: string; created_at: string } | null,
+  /** The newest CV of each of these candidates (id only) — to tell who has a CV and whether a score is still based on it. */
+  cvIds: async (candidateIds: string[]) => {
+    const out = new Map<string, string>(); if (!candidateIds.length) return out;
+    for (let i = 0; i < candidateIds.length; i += 80) { // in chunks: a long list of ids would not fit in one request address
+      const rows = (await must(supabase.from('candidate_files').select('id,candidate_id,created_at').in('candidate_id', candidateIds.slice(i, i + 80)).eq('kind', 'cv').order('created_at', { ascending: false }))) as { id: string; candidate_id: string }[];
+      for (const r of rows) if (!out.has(r.candidate_id)) out.set(r.candidate_id, r.id);
+    }
+    return out;
+  },
+  mandateScores: (mandateId: string) => must(supabase.from('candidate_scores').select('candidate_id,mandate_id,score,band,engine,cv_file_id,jd_doc_id,inputs_key,computed_at').eq('mandate_id', mandateId)) as Promise<FitScoreRow[]>,
+  candidateScores: (candidateId: string) => must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId)) as Promise<FitScoreFull[]>,
+  fit: async (candidateId: string, mandateId: string) => (await must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId).eq('mandate_id', mandateId).maybeSingle())) as FitScoreFull | null,
+  saveFit: async (r: Omit<FitScoreFull, 'computed_at'>) => { await must(supabase.from('candidate_scores').upsert({ ...r, computed_at: new Date().toISOString() }, { onConflict: 'candidate_id,mandate_id' }).select('score')); },
   cvUrl: (path: string, download?: string) => cvStore.url(path, { download }),
 
   // ---------------------------------------------------------------- comments / steps / activity
@@ -132,11 +164,49 @@ export const api = {
     if (t.id) { const patch: Record<string, unknown> = { ...row }; if (t.sched_minutes !== undefined) patch.sched_minutes = t.sched_minutes; return must(supabase.from('slate_tasks').update(patch).eq('id', t.id).select('id').single()); }
     return must(supabase.from('slate_tasks').insert(row).select('id').single());
   },
+  /** Many tasks in ONE request: either every task is created or none is. Returns how many. */
+  saveTasks: async (list: (Partial<Task> & { title: string })[]): Promise<number> => {
+    if (!list.length) return 0;
+    const rows = list.map((t) => ({ title: t.title.trim(), parent_id: null, repeat: t.repeat ?? 'once', start_date: t.start_date, due_time: t.due_time ?? null, notes: t.notes ?? null, difficulty: t.difficulty ?? 'moderate',
+      est_minutes: t.est_minutes ?? 30, category: null, reminder_time: t.reminder_time ?? null, followup_minutes: t.followup_minutes ?? null, rec_days: t.repeat === 'custom' ? t.rec_days : null, rec_every_weeks: 1, end_date: null, xp: t.xp ?? 10 }));
+    const data = (await must(supabase.from('slate_tasks').insert(rows).select('id'))) as { id: string }[];
+    return data.length;
+  },
   setTaskDate: async (id: string, date: DateStr) => { await must(supabase.from('slate_tasks').update({ start_date: date }).eq('id', id).select('id').single()); },
   archiveTask: async (id: string, archived: boolean) => { await must(supabase.from('slate_tasks').update({ archived_at: archived ? new Date().toISOString() : null }).eq('id', id).select('id').single()); },
   setDone: async (task: string, day: DateStr, done: boolean) => { await must(supabase.rpc('slate_set_task_done', { p_task: task, p_day: day, p_done: done })); },
   moveTask: async (a: { task: string; day: DateStr; newDay: DateStr; start: string; minutes: number; scope: 'this' | 'series' }) =>
     must(supabase.rpc('slate_move_task', { p_task: a.task, p_day: a.day, p_new_day: a.newDay, p_start: a.start, p_minutes: a.minutes, p_scope: a.scope })),
+
+  // ---------------------------------------------------------------- delete (permanent; one atomic database function per kind, then the stored files)
+  /** What a delete would remove — for the confirmation dialog. */
+  deletePreview: async (kind: 'candidate' | 'mandate' | 'task' | 'agency', id: string) => (await must(supabase.rpc('slate_delete_preview', { p_kind: kind, p_id: id }))) as Record<string, number | string>,
+  /** Deletes the person and everything of theirs; returns how many stored files could not be removed. */
+  deleteCandidate: async (id: string) => {
+    const r = (await must(supabase.rpc('slate_delete_candidate', { p_id: id }))) as { name: string; cv_paths: string[] };
+    return { name: r.name, filesLeft: await cvStore.remove(r.cv_paths) };
+  },
+  deleteMandate: async (id: string, withCandidates: boolean) => {
+    const r = (await must(supabase.rpc('slate_delete_mandate', { p_id: id, p_with_candidates: withCandidates }))) as { name: string; jd_paths: string[]; cv_paths: string[]; candidates_deleted: number };
+    return { name: r.name, candidates: r.candidates_deleted, filesLeft: (await jdStore.remove(r.jd_paths)) + (await cvStore.remove(r.cv_paths)) };
+  },
+  unlinkCandidate: async (candidate: string, mandate: string) => { await must(supabase.rpc('slate_unlink_candidate', { p_candidate: candidate, p_mandate: mandate })); },
+  deleteDocument: async (kind: 'cv' | 'jd', id: string) => { const path = (await must(supabase.rpc('slate_delete_document', { p_kind: kind, p_id: id }))) as string; return (kind === 'cv' ? cvStore : jdStore).remove([path]); },
+  deleteTask: async (id: string) => (await must(supabase.rpc('slate_delete_task', { p_id: id }))) as { tasks: number; completions: number },
+  deleteAgency: async (id: string) => (await must(supabase.rpc('slate_delete_agency', { p_id: id }))) as { name: string; mandates: number },
+  /** A company with no mandates (the database refuses otherwise, so a company in use can never be removed by accident). */
+  deleteCompany: async (id: string) => { await must(supabase.from('companies').delete().eq('id', id).select('id')); },
+  deleteComment: async (id: string) => { await must(supabase.from('comments').delete().eq('id', id).select('id')); },
+  /** Everything stored about one candidate or mandate as one JSON document (file contents excluded) — offered before a delete. */
+  exportRecord: async (kind: 'candidate' | 'mandate', id: string) => {
+    const stamp = { exported_at: new Date().toISOString(), note: 'A copy taken before deleting. Stored files (CV / JD) are not included; their names are.' };
+    if (kind === 'candidate') {
+      const [candidate, pipeline, history, comments, files, steps] = await Promise.all([api.candidate(id), api.candidatePipeline(id), api.history(id), api.comments({ candidateId: id }), api.files(id), api.steps({ candidateId: id })]);
+      return { ...stamp, kind, candidate, pipeline, history, comments, files: files.map((f) => ({ file_name: f.file_name, size: f.size, created_at: f.created_at })), steps };
+    }
+    const [mandate, pipe, documents, comments, steps] = await Promise.all([api.mandate(id), api.pipeline(), api.documents(id), api.comments({ mandateId: id }), api.steps({ mandateId: id })]);
+    return { ...stamp, kind, mandate, candidates: pipe.filter((p) => p.mandate_id === id), documents: documents.map((d) => ({ file_name: d.file_name, kind: d.kind, size: d.size, created_at: d.created_at })), comments, steps };
+  },
 
   // ---------------------------------------------------------------- notifications, SOP, push, audit, backups
   notifications: () => must(supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(60)) as Promise<AppNotification[]>,

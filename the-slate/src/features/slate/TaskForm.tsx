@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { useAction, useConfig, useSettings } from '../../data/hooks';
 import { descendants } from '../../domain/recurrence';
 import { DIFFICULTIES, type Difficulty, type Repeat, type Task } from '../../domain/types';
 import { addDays, dayName, dow, fmtDateShort, fmtDuration, fromMin, toMin, type DateStr } from '../../lib/time';
-import { Field, Select, TextArea, TextInput } from '../../ui/kit';
+import { Field, Icon, Select, TextArea, TextInput } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
 import { useConfirm } from '../../ui/Confirm';
+import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { DIFF_COLOR, type OccRef, type ToggleDone } from './useSlate';
 
 const fromMinLabel = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -16,7 +18,7 @@ const FOLLOW = [15, 30, 60, 120];
 
 export interface TaskPreset { title?: string; start_date?: DateStr; due_time?: string | null; parent_id?: string | null; repeat?: Repeat }
 export function TaskForm({ task, preset, occ, onToggleDone, tasks, today, onClose, onSaved }: { task?: Task; preset?: TaskPreset; /** the occurrence you opened (a day of a recurring task, or the task's one day) */ occ?: OccRef; onToggleDone?: ToggleDone; tasks: Task[]; today: DateStr; onClose: () => void; onSaved: () => void }) {
-  const editing = !!task; const { settings } = useSettings(); const cfg = useConfig(); const { run, busy } = useAction(); const confirm = useConfirm();
+  const editing = !!task; const { settings } = useSettings(); const cfg = useConfig(); const { run, busy } = useAction(); const confirm = useConfirm(); const qc = useQueryClient(); const [del, setDel] = useState<DeleteSpec | null>(null);
   const init = task ?? ({ title: preset?.title ?? '', repeat: preset?.repeat ?? 'once', start_date: preset?.start_date ?? today, due_time: preset?.due_time ?? null, difficulty: 'moderate', est_minutes: 30, category: null, notes: null,
     reminder_time: null, followup_minutes: null, rec_days: null, rec_every_weeks: 1, end_date: null, parent_id: preset?.parent_id ?? null, sched_minutes: null, xp: 10 } as unknown as Task);
   const [f, setF] = useState({ ...init, title: init.title, due_time: init.due_time ? init.due_time.slice(0, 5) : '', reminder_time: init.reminder_time ? init.reminder_time.slice(0, 5) : '', end_date: init.end_date ?? '', notes: init.notes ?? '', category: init.category ?? '' });
@@ -76,9 +78,18 @@ export function TaskForm({ task, preset, occ, onToggleDone, tasks, today, onClos
     await run(() => api.archiveTask(task.id, true), { success: 'Task archived', invalidate: [['slate']] }); onSaved();
   }
 
+  /** Permanent delete (Archive stays for 'hide but keep'). Lists the real numbers: sub-tasks and completion marks go too. */
+  async function openDelete() {
+    if (!task) return; const p = await run(() => api.deletePreview('task', task.id)); if (!p) return; const n = (k: string) => Number(p[k] ?? 0); const plural = (x: number, w: string) => `${x} ${w}${x === 1 ? '' : 's'}`;
+    setDel({ title: `Delete “${task.title}” permanently?`, goes: [`The task “${task.title}”`, n('subtasks') ? `${plural(n('subtasks'), 'sub-task')} under it` : '', n('completions') ? `${plural(n('completions'), 'completion mark')} — its history` : '', 'Any single-day changes you made to it'].filter(Boolean),
+      stays: ['Archiving instead hides it from lists and the calendar but keeps its history'], typed: n('subtasks') > 0 || n('completions') >= 5,
+      run: async () => { const r = await api.deleteTask(task.id); await qc.invalidateQueries({ queryKey: ['slate'] }); return { message: `Deleted “${task.title}”${r.tasks > 1 ? ` and ${plural(r.tasks - 1, 'sub-task')}` : ''}` }; } });
+  }
+
   return (
+    <>
     <Modal drawer dirty={dirty} onClose={onClose} title={editing ? 'Edit task' : 'New task'}
-      footer={<>{editing && <button className="btn danger" onClick={archive} type="button" style={{ marginRight: 'auto' }}>Archive</button>}<button className="btn" onClick={onClose} type="button">Cancel</button><button className="btn primary" onClick={save} disabled={busy} type="button">{busy ? <span className="spinner" /> : editing ? 'Save task' : 'Add task'}</button></>}>
+      footer={<>{editing && <><button className="btn danger-ghost" onClick={openDelete} type="button" disabled={busy}><Icon n="trash" size={14} /> Delete</button><button className="btn" onClick={archive} type="button" style={{ marginRight: 'auto' }}>Archive</button></>}<button className="btn" onClick={onClose} type="button">Cancel</button><button className="btn primary" onClick={save} disabled={busy} type="button">{busy ? <span className="spinner" /> : editing ? 'Save task' : 'Add task'}</button></>}>
       {editing && occ && (
         <section className="occ-panel" aria-label="This occurrence">
           <div className="occ-head"><b>{recurring ? 'This day only' : 'This task'}</b><span className="muted small">{dayName(dow(occ.originDay))}, {fmtDateShort(occ.originDay)}{occ.day !== occ.originDay ? ` · now on ${fmtDateShort(occ.day)}` : ''}</span></div>
@@ -136,5 +147,7 @@ export function TaskForm({ task, preset, occ, onToggleDone, tasks, today, onClos
         <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} maxLength={4000} /></Field>
       </div>
     </Modal>
+    {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); setDirty(false); onSaved(); }} />}
+    </>
   );
 }

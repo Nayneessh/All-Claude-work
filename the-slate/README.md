@@ -6,10 +6,10 @@ Executive recruitment management and personal productivity command centre. One p
 
 | Menu | What it does |
 |---|---|
-| **Dashboard** | Mandates and Candidates tabs, switching in place. Interactive charts (donuts, ranked and stacked bars, trend lines, location treemap, funnel, calendar heatmap) with up/down arrows against the previous period, click-to-focus, plain-English findings, critical attention and the joining tracker. All figures come from the database; a labelled sample preview lets you see the charts on an empty database. See `docs/DASHBOARDS.md`. |
-| **Mandates** | 15-field form, external consultants, JD upload (PDF/Word, versioned), "describe it in a sentence" entry, 30-day clock, inactivity alerts, colour bands, filters. |
-| **Talent Pool** | **Upload CV** at the top (PDF / Word read on your device → name, phone, email, company, designation, location pre-filled for review), instant search (also by any phone number, in any formatting), candidate form with an **optional second phone and email**, **Call / WhatsApp / SMS / Email** buttons on the profile, "describe it in a sentence" entry, lifecycle with separate rejection vs drop reasons, append-only history. |
-| **The Slate** | Opens on your tasks. Quick-add and detailed tasks, recurrence, reminders + follow-up, sub-tasks, list and calendar (tick any task done right on the calendar; drag to another day or time to move it; resize to log real duration; a **Move to** date in the editor), and a productivity dashboard that slides in from the right when you ask for it. |
+| **Dashboard** | (also available as a slide-in **panel from the right on every other page except Settings**) Mandates and Candidates tabs, switching in place. Interactive charts (donuts, ranked and stacked bars, trend lines, location treemap, funnel, calendar heatmap) with up/down arrows against the previous period, click-to-focus, plain-English findings, critical attention and the joining tracker. All figures come from the database; a labelled sample preview lets you see the charts on an empty database. See `docs/DASHBOARDS.md`. |
+| **Mandates** | 15-field form, external consultants, JD upload (PDF/Word, versioned), "describe it in a sentence" entry, 30-day clock, inactivity alerts, colour bands, filters. Candidates on a mandate are **ranked by fit with its job description** (percentage, top 5 reasons, approach, screening questions) — `docs/SCORING.md`. **Delete** (single or many) with a clear "what goes / what stays" — `docs/DELETE.md`. |
+| **Talent Pool** | **Upload CV** at the top (PDF / Word read on your device → name, phone, email, company, designation, location pre-filled for review), instant search (also by any phone number, in any formatting), candidate form with an **optional second phone and email**, **Call / WhatsApp / SMS / Email** buttons on the profile, "describe it in a sentence" entry, lifecycle with separate rejection vs drop reasons, append-only history. **Upload many CVs at once** into a review queue — scroll, check, Save (duplicates held back). A **Fit & screening** tab per mandate. Select-and-delete. |
+| **The Slate** | Opens on your tasks. Quick-add and detailed tasks, recurrence, reminders + follow-up, sub-tasks, list and calendar (tick any task done right on the calendar; drag to another day or time to move it; resize to log real duration; a **Move to** date in the editor), and a productivity dashboard that slides in from the right when you ask for it. **Paste a list** to add many tasks at once. |
 | **SOP** | Autosaving editor. |
 | **Settings** | Preferences, configurable lists (sources, rejection/drop reasons, levels…), agencies, push notifications, backups, audit log, full export. |
 
@@ -35,7 +35,9 @@ npm run dev                        # http://localhost:5173
 | `docs/HANDOVER.md` | **Start here.** What is live, what you must do, assumptions made, known limits |
 | `docs/DASHBOARDS.md` | what every chart shows, how up/down is calculated, the rules behind the findings |
 | `docs/SLATE.md` | how The Slate screen works: ticking tasks, changing dates, the slide-in dashboard |
-| `docs/TALENT.md` | second contacts, Upload CV (what it reads and how well), Call / WhatsApp, number search |
+| `docs/TALENT.md` | second contacts, Upload CV(s) (what it reads and how well), the many-CV review queue, Call / WhatsApp, number search |
+| `docs/SCORING.md` | the candidate fit score: how it is made, what it reads, what it cannot do, privacy |
+| `docs/DELETE.md` | deleting anything: what goes, what stays, how to recover |
 | `docs/ARCHITECTURE.md` | how it is built and why |
 | `docs/ENVIRONMENT.md` | every environment variable, secret and where it lives |
 | `docs/BACKUP_AND_RECOVERY.md` | backup layers and restore procedures |

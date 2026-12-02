@@ -6,7 +6,7 @@ const { SUPABASE_URL: url, SUPABASE_ANON_KEY: key, E2E_EMAIL: email, E2E_PASSWOR
 if (!url || !key) { console.error('SUPABASE_URL and SUPABASE_ANON_KEY are required'); process.exit(2); }
 const c = createClient(url, key, { auth: { persistSession: false } }); const out = []; const rec = (n, ok, x = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' — ' + x : ''}`);
 const unreadable = (r) => !!r.error || (r.data ?? []).length === 0; // permission denied OR zero rows both mean "not readable"
-const OWNED = ['mandates', 'candidates', 'steps', 'slate_tasks', 'slate_done', 'candidate_mandates', 'candidate_status_history', 'recruitment_activities', 'companies', 'agencies', 'comments', 'candidate_files', 'app_settings', 'push_subscriptions', 'notifications', 'sop_documents', 'audit_log', 'v_mandate_overview', 'v_candidate_pipeline'];
+const OWNED = ['mandates', 'candidates', 'steps', 'slate_tasks', 'slate_done', 'candidate_mandates', 'candidate_status_history', 'recruitment_activities', 'companies', 'agencies', 'comments', 'candidate_files', 'candidate_scores', 'candidate_file_text', 'mandate_document_text', 'app_settings', 'push_subscriptions', 'notifications', 'sop_documents', 'audit_log', 'v_mandate_overview', 'v_candidate_pipeline'];
 for (const t of [...OWNED, 'push_config', 'allowed_emails']) rec(`anonymous cannot read ${t}`, unreadable(await c.from(t).select('*').limit(1)));
 rec('anonymous cannot call write RPCs', !!(await c.rpc('slate_save_mandate', { p: { title: 'x' } })).error);
 rec('health probe answers', (await c.rpc('slate_health')).data?.ok === true);

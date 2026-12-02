@@ -233,6 +233,101 @@ describe('candidates: second phone / second email, phone search, CV before a man
   });
 });
 
+describe('delete: every kind of record, with everything that depends on it', () => {
+  const del = (uid: string, fn: string, ...args: unknown[]) => rpc<{ r: unknown }>(uid, `select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')}) r`, args).then((x) => x[0].r as Record<string, unknown>);
+  const count = async (sql: string) => Number((await q<{ n: string }>(db, `select count(*) n from ${sql}`))[0].n);
+  const asA = <T,>(sql: string, p: unknown[] = []) => as(db, A, async () => (await db.query<T>(sql, p)).rows);
+  /** A mandate with a JD file, two candidates (one also on a second mandate), CVs, comments, checklist steps, a reminder and an agency. */
+  async function world(tag: string) {
+    const m1 = await save(A, 'slate_save_mandate', { title: `${tag} CFO`, company: `${tag} Corp`, location: 'Mumbai', consultants: [`${tag} Search`] });
+    const m2 = await save(A, 'slate_save_mandate', { title: `${tag} COO`, company: `${tag} Other`, location: 'Pune' });
+    const only = await save(A, 'slate_save_candidate', { name: `${tag} Only Here`, mandate_id: m1 }); const both = await save(A, 'slate_save_candidate', { name: `${tag} On Both`, mandate_id: m1 });
+    await rpc(A, `select public.slate_save_candidate($1::jsonb)`, [JSON.stringify({ id: both, name: `${tag} On Both`, mandate_id: m2 })]);
+    await rpc(A, `select public.slate_set_candidate_stage($1,$2,'r1', null, 'good call')`, [only, m1]);
+    await asA(`insert into public.mandate_documents (mandate_id, kind, file_name, path, size, mime) values ($1,'jd','jd1.pdf',$2,100,'application/pdf')`, [m1, `${A}/${m1}/jd1.pdf`]);
+    await asA(`insert into public.candidate_files (candidate_id, mandate_id, kind, file_name, path, size, mime) values ($1,$2,'cv','only.pdf',$3,100,'application/pdf'), ($4,$2,'cv','both.pdf',$5,100,'application/pdf')`, [only, m1, `${A}/${only}/only.pdf`, both, `${A}/${both}/both.pdf`]);
+    await asA(`insert into public.comments (mandate_id, candidate_id, body) values ($1, null, 'about the mandate'), ($1, $2, 'about the person'), ($1, $3, 'about the other person')`, [m1, only, both]);
+    const [st] = await asA<{ id: string }>(`insert into public.steps (scope, mandate_id, candidate_id, seq, title) values ('candidate', $1, $2, 1, 'Send JD') returning id`, [m1, only]);
+    await asA(`insert into public.steps (scope, mandate_id, seq, title) values ('mandate', $1, 2, 'Kick-off')`, [m1]);
+    await asA(`insert into public.reminders (mandate_id, candidate_id, step_id, kind, title, due_at) values ($1, $2, $3, 'step', 'follow up', now())`, [m1, only, st.id]);
+    return { m1, m2, only, both };
+  }
+
+  it('previews exactly what a delete would remove', async () => {
+    const w = await world('P');
+    expect(await del(A, 'slate_delete_preview', 'mandate', w.m1)).toMatchObject({ name: 'P CFO', candidates: 2, exclusive_candidates: 1, documents: 1, comments: 1, steps: 2, agencies: 1 });
+    expect(await del(A, 'slate_delete_preview', 'candidate', w.only)).toMatchObject({ name: 'P Only Here', mandates: 1, files: 1, comments: 2, steps: 1 }); // 2 comments: the note, and the one a stage change with a comment records
+    expect((await del(A, 'slate_delete_preview', 'candidate', w.only)).history as number).toBeGreaterThanOrEqual(2);
+  });
+  it('deleting a candidate removes the person, links, history, CVs, comments, steps, reminders and activity — and returns the files to remove; others are untouched', async () => {
+    const w = await world('C'); const before = { mandates: await count('public.mandates'), cands: await count('public.candidates') };
+    const r = await del(A, 'slate_delete_candidate', w.only);
+    expect(r).toMatchObject({ name: 'C Only Here', cv_paths: [`${A}/${w.only}/only.pdf`] });
+    for (const t of ['candidates where id', 'candidate_mandates where candidate_id', 'candidate_status_history where candidate_id', 'candidate_files where candidate_id', 'comments where candidate_id', 'steps where candidate_id', 'reminders where candidate_id', 'recruitment_activities where candidate_id']) expect(await count(`public.${t} = '${w.only}'`), t).toBe(0);
+    expect(await count('public.mandates')).toBe(before.mandates); expect(await count('public.candidates')).toBe(before.cands - 1); // the mandate stays
+    expect(await count(`public.candidate_files where candidate_id = '${w.both}'`)).toBe(1); expect(await count(`public.comments where candidate_id = '${w.both}'`)).toBe(1); // the other person is intact
+    expect(await count(`public.audit_log where table_name = 'candidates' and action = 'DELETE' and row_id = '${w.only}'`)).toBe(1); // and it left a trail
+  });
+  it('deleting a mandate keeps its people (unlinked), their CVs and notes; removes the JD, checklist, agency links; drops a company with no mandate left', async () => {
+    const w = await world('M');
+    const r = await del(A, 'slate_delete_mandate', w.m1, false);
+    expect(r).toMatchObject({ name: 'M CFO', jd_paths: [`${A}/${w.m1}/jd1.pdf`], cv_paths: [], candidates_deleted: 0 });
+    expect(await count(`public.mandates where id = '${w.m1}'`)).toBe(0); expect(await count(`public.mandate_documents where mandate_id = '${w.m1}'`)).toBe(0);
+    expect(await count(`public.steps where mandate_id = '${w.m1}'`)).toBe(0); expect(await count(`public.reminders where mandate_id = '${w.m1}'`)).toBe(0); expect(await count(`public.mandate_agencies where mandate_id = '${w.m1}'`)).toBe(0);
+    expect(await count(`public.candidates where id in ('${w.only}','${w.both}')`)).toBe(2); // people stay in the talent pool
+    expect(await count(`public.candidate_mandates where candidate_id = '${w.only}'`)).toBe(0); expect(await count(`public.candidate_mandates where candidate_id = '${w.both}'`)).toBe(1); // …the shared one still on the other mandate
+    expect(await count(`public.candidate_files where candidate_id in ('${w.only}','${w.both}') and mandate_id is null`)).toBe(2); // CVs kept, detached
+    expect(await count(`public.comments where candidate_id = '${w.only}' and mandate_id is null`)).toBe(2); // both of their notes stay with them expect(await count(`public.comments where mandate_id = '${w.m1}'`)).toBe(0);
+    expect(await count(`public.companies where name = 'M Corp'`)).toBe(0); expect(await count(`public.companies where name = 'M Other'`)).toBe(1); // only the emptied company goes
+    expect(await count(`public.agencies where name = 'M Search'`)).toBe(1); // the agency itself stays
+  });
+  it('can also delete the candidates who are on that mandate alone — never one who is on another mandate', async () => {
+    const w = await world('X'); const r = await del(A, 'slate_delete_mandate', w.m1, true);
+    expect(r).toMatchObject({ candidates_deleted: 1, jd_paths: [`${A}/${w.m1}/jd1.pdf`], cv_paths: [`${A}/${w.only}/only.pdf`] }); // each file reported against its own bucket
+    expect(await count(`public.candidates where id = '${w.only}'`)).toBe(0); expect(await count(`public.candidates where id = '${w.both}'`)).toBe(1);
+  });
+  it('unlinking takes a candidate out of one mandate only', async () => {
+    const w = await world('U'); await rpc(A, `select public.slate_unlink_candidate($1,$2)`, [w.both, w.m1]);
+    expect(await count(`public.candidate_mandates where candidate_id = '${w.both}'`)).toBe(1); expect(await count(`public.candidates where id = '${w.both}'`)).toBe(1);
+    expect((await failure(rpc(A, `select public.slate_unlink_candidate($1,$2)`, [w.both, w.m1])))?.message).toMatch(/Not linked/);
+  });
+  it('deleting the current JD promotes the newest remaining one; a CV deletes cleanly', async () => {
+    const m = await save(A, 'slate_save_mandate', { title: 'D JD test', company: 'D Co' });
+    const [a] = await asA<{ id: string }>(`insert into public.mandate_documents (mandate_id, kind, file_name, path, size, mime) values ($1,'jd','v1.pdf',$2,1,'application/pdf') returning id`, [m, `${A}/${m}/v1.pdf`]);
+    const [b] = await asA<{ id: string }>(`insert into public.mandate_documents (mandate_id, kind, file_name, path, size, mime) values ($1,'jd','v2.pdf',$2,1,'application/pdf') returning id`, [m, `${A}/${m}/v2.pdf`]);
+    expect((await rpc<{ r: string }>(A, `select public.slate_delete_document('jd', $1) r`, [b.id]))[0].r).toBe(`${A}/${m}/v2.pdf`);
+    expect((await q<{ id: string; is_current: boolean }>(db, `select id, is_current from public.mandate_documents where mandate_id = '${m}'`))).toEqual([{ id: a.id, is_current: true }]);
+    expect((await failure(rpc(A, `select public.slate_delete_document('jd', $1)`, [b.id])))?.message).toMatch(/not found/i);
+    const c = await save(A, 'slate_save_candidate', { name: 'D Person' }); const [f] = await asA<{ id: string }>(`insert into public.candidate_files (candidate_id, mandate_id, kind, file_name, path, size, mime) values ($1,null,'cv','c.pdf',$2,1,'application/pdf') returning id`, [c, `${A}/${c}/c.pdf`]);
+    expect((await rpc<{ r: string }>(A, `select public.slate_delete_document('cv', $1) r`, [f.id]))[0].r).toBe(`${A}/${c}/c.pdf`); expect(await count(`public.candidate_files where id = '${f.id}'`)).toBe(0);
+  });
+  it('deleting a task takes its sub-tasks (any depth), completions and moves with it', async () => {
+    const t = await save(A, 'slate_save_task', { title: 'Del parent', repeat: 'daily', start_date: '2026-11-01' }).catch(async () => (await asA<{ id: string }>(`insert into public.slate_tasks (title, repeat, start_date) values ('Del parent','daily','2026-11-01') returning id`))[0].id);
+    const kid = (await asA<{ id: string }>(`insert into public.slate_tasks (title, parent_id, repeat, start_date) values ('Del kid', $1,'daily','2026-11-01') returning id`, [t]))[0].id;
+    const grand = (await asA<{ id: string }>(`insert into public.slate_tasks (title, parent_id, repeat, start_date) values ('Del grandkid', $1,'daily','2026-11-01') returning id`, [kid]))[0].id;
+    await asA(`insert into public.slate_done (task_id, day) values ($1,'2026-11-02'), ($1,'2026-11-03'), ($2,'2026-11-02')`, [t, grand]); await rpc(A, `select public.slate_move_task($1,'2026-11-05','2026-11-06','10:00',30,'this')`, [t]);
+    const other = (await asA<{ id: string }>(`insert into public.slate_tasks (title, repeat, start_date) values ('Del untouched','once','2026-11-01') returning id`))[0].id;
+    expect(await del(A, 'slate_delete_preview', 'task', t)).toMatchObject({ name: 'Del parent', subtasks: 2, completions: 3 });
+    expect(await del(A, 'slate_delete_task', t)).toEqual({ tasks: 3, completions: 3 });
+    expect(await count(`public.slate_tasks where id in ('${t}','${kid}','${grand}')`)).toBe(0); expect(await count(`public.slate_done where task_id in ('${t}','${grand}')`)).toBe(0); expect(await count(`public.slate_overrides where task_id = '${t}'`)).toBe(0);
+    expect(await count(`public.slate_tasks where id = '${other}'`)).toBe(1);
+  });
+  it('deleting an agency unlinks it from its mandates first', async () => {
+    const m = await save(A, 'slate_save_mandate', { title: 'G CFO', company: 'G Co', consultants: ['G Agency'] }); const [ag] = await q<{ id: string }>(db, `select id from public.agencies where name = 'G Agency'`);
+    expect(await del(A, 'slate_delete_preview', 'agency', ag.id)).toMatchObject({ name: 'G Agency', mandates: 1 }); expect(await del(A, 'slate_delete_agency', ag.id)).toEqual({ name: 'G Agency', mandates: 1 });
+    expect(await count(`public.agencies where id = '${ag.id}'`)).toBe(0); expect(await count(`public.mandates where id = '${m}'`)).toBe(1);
+  });
+  it('other users cannot delete or even preview anyone else\'s records; anonymous callers cannot call them at all', async () => {
+    const w = await world('S');
+    for (const [fn, args] of [['slate_delete_candidate', [w.only]], ['slate_delete_mandate', [w.m1, true]], ['slate_delete_preview', ['mandate', w.m1]], ['slate_delete_task', [w.only]], ['slate_delete_agency', [w.only]]] as [string, unknown[]][]) {
+      expect((await failure(rpc(B, `select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args)))?.message, fn).toMatch(/not found/i);
+    }
+    expect(await count(`public.mandates where id = '${w.m1}'`)).toBe(1); expect(await count(`public.candidates where id = '${w.only}'`)).toBe(1); // nothing happened
+    const anon = await q<{ ok: boolean }>(db, `select has_function_privilege('anon', 'public.slate_delete_mandate(uuid,boolean)', 'execute') ok`); expect(anon[0].ok).toBe(false);
+    const anon2 = await q<{ ok: boolean }>(db, `select has_function_privilege('anon', 'public.slate_delete_candidate(uuid)', 'execute') ok`); expect(anon2[0].ok).toBe(false);
+  });
+});
+
 describe('The Slate: tasks, sub-tasks, completion, calendar moves', () => {
   let t: string;
   const task = (o: object) => as(db, A, async () => (await db.query<{ id: string }>(`insert into public.slate_tasks (title, repeat, start_date, due_time, est_minutes, reminder_time, followup_minutes) select x->>'title', x->>'repeat', (x->>'start_date')::date, nullif(x->>'due_time','')::time, coalesce((x->>'est')::int, 30), nullif(x->>'rem','')::time, (x->>'fu')::int from (select $1::jsonb x) s returning id`, [JSON.stringify(o)])).rows[0].id);

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { dbClient, MINI_PDF, openMenu } from './helpers';
 import { contrastViolations, summarize } from '../scripts/audit/contrast.mjs';
 
@@ -187,13 +188,13 @@ test('candidate lifecycle: stage change, reject needs a reason, drop is separate
   await openMenu(page, 'Talent Pool'); await page.getByLabel('Search candidates').fill(`${TA} Asha`);
   await page.getByRole('button', { name: new RegExp(`Open .*Asha Kapoor`) }).click();
   await page.getByRole('button', { name: 'Update status' }).click();
-  await page.getByLabel('New status').selectOption({ label: 'Round 1' }); await page.getByLabel('Comment').fill('Strong first round');
+  await page.getByLabel('New status').selectOption({ label: 'Round 1' }); await page.getByLabel('Comment', { exact: true }).fill('Strong first round');
   await page.getByRole('button', { name: 'Record change' }).click();
   await expect(page.getByText('Strong first round').first()).toBeVisible();
   // reject: reason mandatory
   await page.getByRole('button', { name: 'Reject', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Record change' })).toBeDisabled();
-  await page.getByLabel(/Rejection reason/).selectOption('Client rejection'); await page.getByLabel('Comment').fill('HM not convinced');
+  await page.getByLabel(/Rejection reason/).selectOption('Client rejection'); await page.getByLabel('Comment', { exact: true }).fill('HM not convinced');
   await page.getByRole('button', { name: 'Record change' }).click();
   await expect(page.getByText(/Rejected · Client rejection/)).toBeVisible();
   // reopen then drop (a different classification)
@@ -291,6 +292,120 @@ test('talent: Word and old .doc CVs are read too; a scan or a wrong file type is
   discardOnConfirm(page); await dlg.getByRole('button', { name: 'Cancel' }).click(); await expect(dlg).toHaveCount(0);
   // the wrong kind of file never opens a form
   await cvInput(page).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') }); await expect(page.getByText(/Only PDF and Word documents/)).toBeVisible(); await expect(dlg).toHaveCount(0);
+});
+
+test('talent: several CVs at once — read on the device, one card each; duplicates are held back; scroll, fix and Save; the CV is stored with each', async ({ page }) => {
+  const db = await dbClient(); const uid = (await db.auth.getUser()).data.user!.id;
+  if (((await db.from('candidates').select('id').eq('email', 'rahul.sharma@example.com')).data ?? []).length === 0) await db.rpc('slate_save_candidate', { p: { name: `${TA} Rahul Existing`, email: 'rahul.sharma@example.com', phone: '+91 98200 12345' } });
+  const mand = await mkMandate(db, `${T} Bulk Target`);
+  await page.goto('/talent'); const dlg = page.getByRole('dialog');
+  const docx = readFileSync(CV('02-sidebar.docx'));
+  const payload = (n: string) => ({ name: n, mimeType: n.endsWith('.pdf') ? 'application/pdf' : n.endsWith('.docx') ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword', buffer: readFileSync(CV(n)) });
+  await cvInput(page).setInputFiles([payload('01-classic.pdf'), payload('02-sidebar.docx'), payload('11-old-doc-format.doc'), payload('09-scanned.pdf'),
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a cv') }, { name: 'priya-copy.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: docx }]);
+  await expect(dlg.getByRole('heading', { name: 'Add candidates from 6 CVs' })).toBeVisible();
+  const status = dlg.locator('.modal-f [role=status]'); await expect(status).not.toContainText('Reading', { timeout: 60_000 });
+  const card = (name: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${name.replace('.', '\\.')}`) });
+  // each CV became a card, filled in from the file
+  await expect(card('02-sidebar.docx').getByLabel('Candidate name')).toHaveValue('Priya Menon'); await expect(card('02-sidebar.docx').getByLabel('Current company')).toHaveValue('Tata Projects Limited');
+  await expect(card('02-sidebar.docx').getByLabel('Phone number', { exact: true })).toHaveValue('98765 43210'); await expect(card('02-sidebar.docx').getByLabel('Second email (optional)')).toHaveValue('priya.m@home.example');
+  await expect(card('11-old-doc-format.doc').getByLabel('Candidate name')).toHaveValue('Suresh Pillai'); await expect(card('11-old-doc-format.doc').getByLabel('Current location')).toHaveValue('Kochi');
+  await expect(card('01-classic.pdf').getByLabel('Candidate name')).toHaveValue('Rahul Sharma');
+  // problem files are explained in plain words, never silently dropped
+  await expect(card('notes.txt')).toContainText(/Only PDF and Word documents/); await expect(card('notes.txt').getByText('Can’t use this file')).toBeVisible();
+  await expect(card('09-scanned.pdf')).toContainText(/looks like a scan or a photo/); await expect(card('09-scanned.pdf').getByLabel('Candidate name')).toHaveValue('');
+  // already in the pool → held back until you decide
+  await expect(card('01-classic.pdf').getByText('Possible duplicate').first()).toBeVisible(); await expect(card('01-classic.pdf')).toContainText('has the same'); await expect(card('01-classic.pdf').getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // the same person twice in one batch → the second is held back
+  await expect(card('priya-copy.docx')).toContainText('the same person as CV “02-sidebar.docx”'); await expect(card('priya-copy.docx').getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.screenshot({ path: 'test-results/shots/bulk-cv.png', fullPage: false });
+  // shared choices apply to everyone saved
+  const picker = dlg.getByRole('combobox', { name: /Add all of them to a mandate/ }); await picker.click(); await picker.fill(`${T} Bulk Target`); await dlg.getByRole('option', { name: new RegExp(`${T} Bulk Target`) }).click();
+  // names carry the run marker so the test data is easy to recognise and remove
+  await card('02-sidebar.docx').getByLabel('Candidate name').fill(`${TA} Priya Menon`); await card('11-old-doc-format.doc').getByLabel('Candidate name').fill(`${TA} Suresh Pillai`);
+  // their numbers (also on a person saved by an earlier test in this run) would rightly be held as duplicates — clear them so the test is about saving
+  for (const f of ['02-sidebar.docx', '11-old-doc-format.doc']) { await card(f).getByLabel('Phone number', { exact: true }).fill(''); await card(f).getByLabel('Second phone (optional)').fill(''); }
+  // Save on one card
+  await card('02-sidebar.docx').getByRole('button', { name: 'Save', exact: true }).click(); await expect(dlg.locator('.bulk-card.saved')).toHaveCount(1); await expect(dlg.locator('.bulk-card.saved')).toContainText(`${TA} Priya Menon`);
+  // the copy and the existing Rahul are skipped; a scanned CV needs its details typed — Save all stays honest about it
+  await card('priya-copy.docx').getByRole('button', { name: 'Skip priya-copy.docx' }).click(); await card('01-classic.pdf').getByRole('button', { name: 'Skip 01-classic.pdf' }).click();
+  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(card('09-scanned.pdf').getByText('Enter the candidate\'s name.')).toBeVisible(); // held, with the reason
+  await expect(dlg.locator('.bulk-card.saved')).toHaveCount(2); // Suresh went through
+  await card('09-scanned.pdf').getByLabel('Candidate name').fill(`${TA} Scanned Person`); await card('09-scanned.pdf').getByLabel('Phone number', { exact: true }).fill('+91 90000 11122');
+  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved')).toHaveCount(3);
+  await expect(status).toContainText('3 saved'); await expect(dlg.getByRole('button', { name: 'Done' })).toBeVisible();
+  // what was stored: three people, each with the CV file (really in storage), all on the chosen mandate, nothing extra for the skipped ones
+  for (const [nm, file] of [[`${TA} Priya Menon`, '02-sidebar.docx'], [`${TA} Suresh Pillai`, '11-old-doc-format.doc'], [`${TA} Scanned Person`, '09-scanned.pdf']]) {
+    const { data: c } = await db.from('candidates').select('id,phone').eq('name', nm).single(); expect(c, nm).toBeTruthy();
+    const { data: files } = await db.from('candidate_files').select('file_name,path,mandate_id').eq('candidate_id', c!.id); expect(files, `${nm} has its CV`).toHaveLength(1); expect(files![0]).toMatchObject({ file_name: file, mandate_id: mand });
+    expect(await inStorage(db, 'cvs', files![0].path), `${file} is in storage`).toBe(true); expect((await db.from('candidate_mandates').select('mandate_id').eq('candidate_id', c!.id)).data).toEqual([{ mandate_id: mand }]);
+  }
+  expect((await db.from('candidates').select('id').eq('email', 'priya.menon@example.com')).data, 'the skipped copy did not create a second Priya').toHaveLength(1);
+  expect((await db.from('candidates').select('id').eq('email', 'rahul.sharma@example.com')).data, 'the existing Rahul was not duplicated').toHaveLength(1);
+  void uid;
+  await dlg.getByRole('button', { name: 'Done' }).click(); await expect(dlg).toHaveCount(0);
+  await page.getByLabel('Search candidates').fill(`${TA} Suresh`); await expect(page.getByRole('button', { name: /Open .*Suresh Pillai/ })).toBeVisible();
+});
+
+const FIT = (n: string) => ({ name: n, mimeType: n.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: readFileSync(`src/domain/scoring/files/${n}`) });
+const pct = async (loc: import('@playwright/test').Locator) => Number((await loc.first().innerText()).replace(/[^0-9]/g, ''));
+
+test('fit: a CV is scored against the job description on upload — ranked as a percentage, five reasons, the approach, screening questions and what to probe; the JD changing re-scores; nothing leaves the device', async ({ page }) => {
+  test.setTimeout(240_000);
+  const db = await dbClient(); const seen = new Set<string>(); page.on('request', (r) => { try { seen.add(new URL(r.url()).host); } catch { /* data: urls */ } });
+  const mid = await (async () => { const { data, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} FitCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull(); return data as string; })();
+  // 1 — no JD yet: the page says what to do
+  await page.goto(`/mandates/${mid}`); await expect(page.getByText('No JD uploaded')).toBeVisible();
+  // 2 — upload the JD (read on this device)
+  await page.locator('input[type=file]').first().setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  const jdRow = (await db.from('mandate_documents').select('id').eq('mandate_id', mid).eq('is_current', true).single()).data!;
+  await expect.poll(async () => ((await db.from('mandate_document_text').select('body').eq('doc_id', jdRow.id)).data ?? []).length, { message: 'the JD text was saved' }).toBe(1);
+  // 3 — bulk-upload four CVs to this mandate; each is scored the moment it is saved
+  await page.goto('/talent'); const dlg = page.getByRole('dialog');
+  await cvInput(page).setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-cfo-good.docx'), FIT('cv-cfo-partial.pdf'), FIT('cv-dev.pdf')]);
+  await expect(dlg.getByRole('heading', { name: 'Add candidates from 4 CVs' })).toBeVisible(); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 });
+  const lo = T.toLowerCase(); const who: [string, string, string][] = [['cv-cfo-strong.pdf', 'Rajiv', 'a'], ['cv-cfo-good.docx', 'Anita', 'b'], ['cv-cfo-partial.pdf', 'Vikram', 'c'], ['cv-dev.pdf', 'Karthik', 'd']];
+  const card = (f: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${f.replace('.', '\\.')}`) });
+  for (const [f, nm, k] of who) { await card(f).getByLabel('Candidate name').fill(`${TA} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
+  const picker = dlg.getByRole('combobox', { name: /Add all of them to a mandate/ }); await picker.click(); await picker.fill(`Chief Financial Officer`); await dlg.getByRole('option', { name: new RegExp(`Chief Financial Officer.*${T} FitCo`) }).click();
+  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved .fit')).toHaveCount(4, { timeout: 90_000 });
+  const saved = dlg.locator('.bulk-card.saved'); const got: Record<string, number> = {};
+  for (const [, nm] of who) got[nm] = await pct(saved.filter({ hasText: `${TA} ${nm}` }).locator('.fit'));
+  expect(got.Rajiv, 'the strong CV').toBeGreaterThanOrEqual(80); expect(got.Rajiv).toBeGreaterThan(got.Anita); expect(got.Anita).toBeGreaterThan(got.Vikram); expect(got.Vikram).toBeGreaterThan(got.Karthik); expect(got.Karthik, 'a software engineer for a CFO job').toBeLessThan(35);
+  await page.screenshot({ path: 'test-results/shots/fit-bulk.png', fullPage: false }); await dlg.getByRole('button', { name: 'Done' }).click();
+  // 4 — the mandate page ranks them by percentage
+  await page.goto(`/mandates/${mid}`); const rows = page.locator('table.t tbody tr'); await expect(rows).toHaveCount(4);
+  await expect(page.getByText(/Ranked by fit with/)).toBeVisible();
+  const order = await rows.locator('td:first-child').allInnerTexts(); expect(order.map((t) => t.replace(/#\d\s*/, '').trim())).toEqual([`${TA} Rajiv`, `${TA} Anita`, `${TA} Vikram`, `${TA} Karthik`]); expect(order[0]).toMatch(/#1/);
+  await rows.first().getByRole('button', { name: /Fit: \d+%/ }).click();
+  const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('heading', { name: /Fit — .*Rajiv/ })).toBeVisible();
+  await expect(drawer.locator('.fit-reasons li')).toHaveCount(5); await expect(drawer.getByRole('heading', { name: /Why this score/ })).toBeVisible();
+  await expect(drawer.getByRole('heading', { name: 'Suggested approach' })).toBeVisible(); expect(await drawer.locator('section[aria-label="Suggested approach"] li').count()).toBeGreaterThanOrEqual(2);
+  const qn = await drawer.locator('section[aria-label="Screening questions"] li').count(); expect(qn).toBeGreaterThanOrEqual(5); expect(qn).toBeLessThanOrEqual(10);
+  await expect(drawer.getByRole('heading', { name: /Probe — missing or unclear/ })).toBeVisible(); await expect(drawer.getByRole('button', { name: /Copy the whole screening sheet/ })).toBeVisible();
+  await expect(drawer.getByText(/not sent to any AI service/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/fit-report.png', fullPage: false });
+  await page.keyboard.press('Escape');
+  // the weak one explains itself too, and its approach says not to proceed
+  await rows.last().getByRole('button', { name: /Fit: \d+%/ }).click(); await expect(page.getByRole('dialog').locator('section[aria-label="Suggested approach"]')).toContainText('Do not put this CV forward'); await page.keyboard.press('Escape');
+  // 5 — on the profile: the "Fit & screening" tab
+  await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible();
+  // 6 — what was stored
+  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-1'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
+  // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
+  await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
+  await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/Ranked by fit with/)).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles(FIT('jd-dev.pdf')); await expect(page.getByRole('dialog')).toContainText('Replace the job description?'); await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByText('JD replaced')).toBeVisible(); await expect(page.getByText(/Scored 4 candidates/)).toBeVisible({ timeout: 60_000 });
+  await expect(rows.first().locator('td:first-child')).toContainText(`${TA} Karthik`); const order2 = await rows.locator('td:first-child').allInnerTexts(); expect(order2[0]).toContain(`${TA} Karthik`);
+  expect(await pct(rows.first().locator('.fit'))).toBeGreaterThanOrEqual(70); expect(await pct(rows.last().locator('.fit'))).toBeLessThan(40);
+  // 8 — change a detail the score uses: it is marked out of date and one click brings it back
+  await db.from('candidates').update({ current_location: 'Delhi', designation: 'Software Architect' }).like('name', `${TA} Karthik`); await page.reload();
+  await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); await expect(rows.first().locator('.fit')).toContainText('*');
+  await page.getByRole('button', { name: 'Score now' }).click(); await expect(page.getByText(/Scored 1 candidate/)).toBeVisible({ timeout: 60_000 }); await expect(page.getByText(/have a fit score that is out of date/)).toHaveCount(0);
+  // 9 — privacy: the CV and JD text only ever went to the app and its own database — no third-party host was contacted
+  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host]);
+  expect([...seen].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
+  expect(((await db.from('audit_log').select('id').like('changes', '%Chartered Accountant%')).data ?? []).length, 'no CV text in the audit log').toBe(0);
 });
 
 test('talent: how Call and WhatsApp behave follows your settings, and hidden contacts stay unusable until revealed', async ({ page }) => {
@@ -457,12 +572,34 @@ test('dashboard: hovering a bar, slice or tile lists the role titles behind it �
   const cdn = page.locator('.dn-row').filter({ hasText: /[1-9]/ }).first(); await cdn.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await cdn.hover(); await expect(tip.locator('.tip-list li').first()).toBeVisible();
 });
 
-test('mandates page: charts strip filters the list', async ({ page }) => {
-  await openMenu(page, 'Mandates');
-  await expect(page.getByText('At a glance')).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
-  await page.locator('.donut').first().getByRole('button', { name: /^Active/ }).click(); await expect(page).toHaveURL(/view=active/);
-  await page.locator('.donut').first().getByRole('button', { name: /^Active/ }).click(); await expect(page).not.toHaveURL(/view=active/);
-  await page.getByRole('button', { name: 'Hide charts' }).click(); await expect(page.locator('.donut-svg')).toHaveCount(0); await page.getByRole('button', { name: 'Show charts' }).click(); await expect(page.locator('.donut-svg').first()).toBeVisible();
+test('dashboard panel: only on the Dashboard page is it shown; on the other pages (not Settings) it is a button/edge tab that opens from the right, half or full width', async ({ page }) => {
+  const vw = page.viewportSize()!.width; const edge = page.getByRole('button', { name: 'Open the dashboard' });
+  // the Dashboard page shows the dashboard itself — and has no panel; Settings has neither
+  await page.goto('/'); await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible(); await expect(page.getByRole('tab', { name: 'Candidates' })).toBeVisible(); await expect(edge).toHaveCount(0); await expect(page.getByRole('button', { name: /^Dashboard/ })).toHaveCount(0);
+  await openMenu(page, 'Settings'); await expect(page.getByText('Preferences').first()).toBeVisible(); await expect(edge).toHaveCount(0); await expect(page.getByRole('button', { name: /^Dashboard/ })).toHaveCount(0);
+  // Mandates: no charts in the page itself; a Dashboard button on the right opens the panel
+  await openMenu(page, 'Mandates'); await expect(page.getByRole('button', { name: /^Dashboard/ })).toBeVisible(); await expect(page.locator('.donut-svg')).toHaveCount(0); await expect(page.getByText('At a glance')).toHaveCount(0);
+  const url = page.url(); await page.getByRole('button', { name: /^Dashboard/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Mandates dashboard' }); await expect(dlg).toBeVisible(); await expect(dlg.getByText(/calculated live from your records|made-up sample records/)).toBeVisible({ timeout: 30_000 });
+  // opens from the right edge to about the middle of the screen
+  let box = (await dlg.boundingBox())!; expect(box.x + box.width, 'anchored to the right edge').toBeGreaterThan(vw - 2); expect(box.width, 'about half the screen').toBeGreaterThan(vw * 0.45); expect(box.width).toBeLessThan(vw * 0.56);
+  // stretch to the whole screen, and back
+  await dlg.getByRole('button', { name: /Stretch the dashboard to full width/ }).click(); box = (await dlg.boundingBox())!; expect(box.x).toBeLessThan(2); expect(box.width, 'one end of the screen to the other').toBeGreaterThan(vw - 4);
+  await expect(dlg.getByText(/calculated live from your records|made-up sample records/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/dock-full.png', fullPage: false });
+  await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0);
+  await edge.click(); await expect(dlg).toBeVisible(); expect((await dlg.boundingBox())!.width, 'the width you chose is remembered').toBeGreaterThan(vw - 4); // the edge tab opens it too
+  await dlg.getByRole('button', { name: /Shrink the dashboard to half width/ }).click(); expect((await dlg.boundingBox())!.width).toBeLessThan(vw * 0.56);
+  // the panel has its own tabs and never touches the page's address
+  await dlg.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(dlg.getByText('Source mix')).toBeVisible({ timeout: 20_000 }); expect(page.url()).toBe(url);
+  await dlg.getByRole('button', { name: 'Close' }).click(); await expect(dlg).toHaveCount(0);
+  // each page gets its own dashboard
+  await openMenu(page, 'Talent Pool'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Talent dashboard' }).getByText('Source mix')).toBeVisible({ timeout: 30_000 }); await page.keyboard.press('Escape');
+  await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' }).getByText('Productivity trends')).toBeVisible({ timeout: 30_000 }); await page.keyboard.press('Escape');
+  await openMenu(page, 'SOP'); await edge.click(); await expect(page.getByRole('dialog', { name: 'Dashboard' })).toBeVisible({ timeout: 30_000 });
+  // following a link out of the panel leaves it behind
+  await page.getByRole('dialog', { name: 'Dashboard' }).locator('.tabs').getByRole('tab', { name: 'Candidates' }).click();
+  await page.evaluate(() => { window.history.pushState({}, '', '/mandates'); window.dispatchEvent(new PopStateEvent('popstate')); }); // what an in-panel link does
+  await expect(page.getByRole('dialog')).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Mandates' })).toBeVisible();
 });
 
 test('The Slate: quick add, tick/strike/persist, sub-tasks with progress, reopen', async ({ page }) => {
@@ -551,6 +688,38 @@ test('calendar: moving one occurrence of a recurring task leaves the series alon
   await page.mouse.move(b.x + b.width / 2, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 4 }); await page.mouse.move(b.x + b.width / 2, b.y + 12 + 112, { steps: 6 }); await page.mouse.up();
   await expect.poll(async () => (await db.from('slate_overrides').select('*').eq('task_id', t!.id)).data?.length, { timeout: 15000 }).toBe(1);
   expect((await db.from('slate_tasks').select('due_time').eq('id', t!.id).single()).data!.due_time).toBe('10:00:00'); // series unchanged
+});
+
+/** Paste text into a field exactly as the browser does when the user presses Ctrl+V. */
+const pasteInto = (page: import('@playwright/test').Page, selector: string, text: string) => page.evaluate(([sel, t]) => {
+  const el = document.querySelector(sel)!; const dt = new DataTransfer(); dt.setData('text/plain', t);
+  el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+}, [selector, text] as const);
+
+test('The Slate: pasting a list opens "Add many tasks" — Enter turns every line into its own task', async ({ page }) => {
+  const db = await dbClient(); await openMenu(page, 'The Slate'); await expect(page.getByLabel('Add a task')).toBeVisible();
+  // a single line is still just a quick-add: no dialog
+  await pasteInto(page, 'input[aria-label="Add a task"]', `${T} Single line paste`); await expect(page.getByRole('dialog', { name: 'Add many tasks' })).toHaveCount(0);
+  await page.getByLabel('Add a task').fill('');
+  const list = `Tasks for today:\n1. ${T} Many A tomorrow at 8 PM\n2) ${T} Many B tomorrow\n- [ ] ${T} Many C\n\n• ${T} Many D at 9:15 pm tomorrow\n-`;
+  await pasteInto(page, 'input[aria-label="Add a task"]', list);
+  const dlg = page.getByRole('dialog', { name: 'Add many tasks' }); await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole('status')).toContainText('4 tasks will be added'); await expect(dlg.getByRole('status')).toContainText('2 lines skipped'); // the heading and the bare "-"
+  await expect(dlg.getByLabel('Preview').locator('.many-row')).toHaveCount(4); await expect(dlg.getByLabel('Preview')).toContainText(`${T} Many A`); await expect(dlg.getByLabel('Preview')).not.toContainText('1.'); // numbering removed
+  await expect(dlg.getByRole('button', { name: 'Add 4 tasks' })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/shots/slate-add-many.png', fullPage: false });
+  await dlg.getByLabel('Tasks, one per line').press('Enter'); // Enter = add them all
+  await expect(page.getByText('Added 4 tasks')).toBeVisible(); await expect(dlg).toHaveCount(0);
+  const { data: rows } = await db.from('slate_tasks').select('title,start_date,due_time,repeat').like('title', `${T} Many %`).order('title'); expect(rows).toHaveLength(4);
+  expect(rows!.map((r) => r.title)).toEqual([`${T} Many A`, `${T} Many B`, `${T} Many C`, `${T} Many D`]);
+  const day = (n: number) => { const d = new Date(`${rows![2].start_date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  expect(rows![0]).toMatchObject({ start_date: day(1), due_time: '20:00:00' }); expect(rows![1]).toMatchObject({ start_date: day(1), due_time: null }); expect(rows![3]).toMatchObject({ start_date: day(1), due_time: '21:15:00' });
+  await expect(page.locator('.task').filter({ hasText: `${T} Many C` })).toBeVisible(); // today's one shows straight away
+  // the button opens it empty; Add stays disabled until there is something; Shift+Enter makes a new line; the dialog can be filled by typing
+  await page.getByRole('button', { name: 'Paste a list' }).click(); await expect(dlg.getByRole('button', { name: 'Add tasks' })).toBeDisabled();
+  await dlg.getByLabel('Tasks, one per line').fill(`${T} Typed one`); await dlg.getByLabel('Tasks, one per line').press('Shift+Enter'); await dlg.getByLabel('Tasks, one per line').pressSequentially(`${T} Typed two`);
+  await expect(dlg.getByRole('status')).toContainText('2 tasks will be added'); await dlg.getByRole('button', { name: 'Add 2 tasks' }).click(); await expect(page.getByText('Added 2 tasks')).toBeVisible();
+  expect((await db.from('slate_tasks').select('id').like('title', `${T} Typed %`)).data).toHaveLength(2);
 });
 
 test('The Slate: opens on your tasks — the dashboard slides in from the right only when asked', async ({ page }) => {
@@ -650,6 +819,133 @@ test('The Slate dashboard: hovering Effort mix (and the day-by-day charts) names
   await page.screenshot({ path: 'test-results/shots/slate-effort-hover.png', fullPage: false });
 });
 
+
+// ---------------------------------------------------------------- delete, everywhere
+type Db = Awaited<ReturnType<typeof dbClient>>;
+async function mkCandidate(db: Db, name: string, mandate?: string) { const { data, error } = await db.rpc('slate_save_candidate', { p: { name, current_company: `${T} Co`, mandate_id: mandate ?? null } }); expect(error, `create ${name}`).toBeNull(); return data as string; }
+async function mkMandate(db: Db, title: string) { const { data, error } = await db.rpc('slate_save_mandate', { p: { title, company: `${T} DelCo` } }); expect(error, `create mandate ${title}`).toBeNull(); return data as string; }
+async function mkFile(db: Db, bucket: 'cvs' | 'jds', ownerId: string, userId: string, name: string, mandateId?: string) {
+  const path = `${userId}/${ownerId}/${Date.now()}-${name}`; const up = await db.storage.from(bucket).upload(path, MINI_PDF, { contentType: 'application/pdf' }); expect(up.error, `upload ${name}`).toBeNull();
+  const row = bucket === 'cvs' ? await db.from('candidate_files').insert({ candidate_id: ownerId, mandate_id: null, kind: 'cv', file_name: name, path, size: MINI_PDF.length, mime: 'application/pdf' }).select('id').single()
+    : await db.from('mandate_documents').insert({ mandate_id: mandateId ?? ownerId, kind: 'jd', file_name: name, path, size: MINI_PDF.length, mime: 'application/pdf' }).select('id').single();
+  expect(row.error, `record ${name}`).toBeNull(); return { path, id: row.data!.id as string };
+}
+const inStorage = async (db: Db, bucket: string, path: string) => !(await db.storage.from(bucket).createSignedUrl(path, 30)).error;
+const typeDelete = async (dlg: import('@playwright/test').Locator) => { const go = dlg.getByRole('button', { name: /Delete permanently/ }); await expect(go).toBeDisabled(); await dlg.getByLabel(/Type DELETE/).fill('delete'); await expect(go).toBeEnabled(); await go.click(); };
+
+test('delete: a candidate goes completely — typed confirmation, CV leaves storage, other people and the mandate stay', async ({ page }) => {
+  const db = await dbClient(); const uid = (await db.auth.getUser()).data.user!.id;
+  const m = await mkMandate(db, `${T} Del Mandate A`); const gone = await mkCandidate(db, `${TA} Delia Gone`, m); const stays = await mkCandidate(db, `${TA} Keith Stays`, m);
+  const cv = await mkFile(db, 'cvs', gone, uid, 'delia-cv.pdf'); await db.from('comments').insert({ mandate_id: m, candidate_id: gone, body: 'to be deleted with her' });
+  expect(await inStorage(db, 'cvs', cv.path)).toBe(true);
+  await openMenu(page, 'Talent Pool'); await page.getByLabel('Search candidates').fill(`${TA} Delia`); await page.getByRole('button', { name: /Open .*Delia Gone/ }).click();
+  await expect(page.getByRole('heading', { name: new RegExp('Delia Gone') })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const dlg = page.getByRole('dialog'); await expect(dlg).toContainText('This cannot be undone'); await expect(dlg).toContainText('1 CV file'); await expect(dlg).toContainText('1 mandate'); await expect(dlg).toContainText('1 comment');
+  await expect(dlg).toContainText('every other candidate on them'); await expect(dlg.getByRole('button', { name: /Download a copy first/ })).toBeVisible();
+  await page.screenshot({ path: 'test-results/shots/delete-candidate.png', fullPage: false });
+  await dlg.getByRole('button', { name: 'Cancel' }).click(); expect((await db.from('candidates').select('id').eq('id', gone)).data).toHaveLength(1); // cancelling deletes nothing
+  await page.getByRole('button', { name: 'Delete', exact: true }).click(); await typeDelete(page.getByRole('dialog'));
+  await expect(page.getByText(/Deleted .*Delia Gone/)).toBeVisible(); await expect(page).toHaveURL(/\/talent$/);
+  expect((await db.from('candidates').select('id').eq('id', gone)).data).toHaveLength(0);
+  for (const t of ['candidate_files', 'comments', 'candidate_mandates', 'candidate_status_history']) expect((await db.from(t).select('id').eq('candidate_id', gone)).data, `${t} removed with the candidate`).toHaveLength(0);
+  expect(await inStorage(db, 'cvs', cv.path), 'the CV file is gone from storage').toBe(false);
+  expect((await db.from('candidates').select('id').eq('id', stays)).data).toHaveLength(1); expect((await db.from('candidate_mandates').select('id').eq('candidate_id', stays)).data).toHaveLength(1); expect((await db.from('mandates').select('id').eq('id', m)).data).toHaveLength(1);
+  await page.getByLabel('Search candidates').fill(`${TA} Delia`); await expect(page.getByText('No candidates match')).toBeVisible();
+});
+
+test('delete: remove a candidate from one mandate, delete a CV, delete a comment — each asks first and touches only itself', async ({ page }) => {
+  const db = await dbClient(); const uid = (await db.auth.getUser()).data.user!.id;
+  const m1 = await mkMandate(db, `${T} Del Mandate B1`); const m2 = await mkMandate(db, `${T} Del Mandate B2`); const c = await mkCandidate(db, `${TA} Ivy Partial`, m1);
+  await db.rpc('slate_save_candidate', { p: { id: c, name: `${TA} Ivy Partial`, mandate_id: m2 } });
+  const cv1 = await mkFile(db, 'cvs', c, uid, 'ivy-one.pdf'); const cv2 = await mkFile(db, 'cvs', c, uid, 'ivy-two.pdf'); await db.from('comments').insert([{ mandate_id: m1, candidate_id: c, body: `${T} keep this note` }, { mandate_id: m1, candidate_id: c, body: `${T} drop this note` }]);
+  await openMenu(page, 'Talent Pool'); await page.getByLabel('Search candidates').fill(`${TA} Ivy`); await page.getByRole('button', { name: /Open .*Ivy Partial/ }).click();
+  // a comment
+  const note = page.locator('.tl-item').filter({ hasText: `${T} drop this note` }); await expect(note).toBeVisible();
+  await note.getByRole('button', { name: 'Delete this comment' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Comment deleted')).toBeVisible(); await expect(note).toHaveCount(0); await expect(page.getByText(`${T} keep this note`)).toBeVisible();
+  // a CV: cancel first (nothing happens), then confirm
+  await page.getByRole('tab', { name: /Documents/ }).click();
+  await page.getByRole('button', { name: 'Delete ivy-one.pdf' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await expect(page.getByText('ivy-one.pdf')).toBeVisible(); expect(await inStorage(db, 'cvs', cv1.path)).toBe(true);
+  await page.getByRole('button', { name: 'Delete ivy-one.pdf' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete CV' }).click();
+  await expect(page.getByText('CV deleted')).toBeVisible(); await expect(page.getByText('ivy-one.pdf')).toHaveCount(0); await expect(page.getByText('ivy-two.pdf')).toBeVisible();
+  expect(await inStorage(db, 'cvs', cv1.path)).toBe(false); expect(await inStorage(db, 'cvs', cv2.path)).toBe(true);
+  // one mandate link: the person and the other link stay
+  await page.getByRole('button', { name: /Remove from this mandate/ }).first().click(); await expect(page.getByRole('dialog')).toContainText('stays in your Talent Pool'); await page.getByRole('dialog').getByRole('button', { name: 'Remove from mandate' }).click();
+  await expect(page.getByText('Removed from the mandate')).toBeVisible();
+  const links = (await db.from('candidate_mandates').select('mandate_id').eq('candidate_id', c)).data!; expect(links).toHaveLength(1);
+  expect((await db.from('candidates').select('id').eq('id', c)).data).toHaveLength(1); expect((await db.from('mandates').select('id').in('id', [m1, m2])).data).toHaveLength(2);
+});
+
+test('delete: a mandate — candidates stay unless you tick the box; the JD file leaves storage; an empty company goes too', async ({ page }) => {
+  const db = await dbClient(); const uid = (await db.auth.getUser()).data.user!.id;
+  const mA = await mkMandate(db, `${T} Del Mandate C`); const only = await mkCandidate(db, `${TA} Olga Only`, mA); const shared = await mkCandidate(db, `${TA} Sam Shared`, mA);
+  const other = await mkMandate(db, `${T} Del Mandate D`); await db.rpc('slate_save_candidate', { p: { id: shared, name: `${TA} Sam Shared`, mandate_id: other } });
+  const jd = await mkFile(db, 'jds', mA, uid, 'jd-del.pdf');
+  // first: delete WITHOUT the option → both people stay in the pool
+  await openMenu(page, 'Mandates'); await page.getByPlaceholder(/Search title/).fill(`${T} Del Mandate C`); await page.getByRole('button', { name: new RegExp(`${T} Del Mandate C`) }).click();
+  await expect(page.getByText(`${T} Del Mandate C`).first()).toBeVisible(); await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+  let dlg = page.getByRole('dialog'); await expect(dlg).toContainText('2 candidates stay in your Talent Pool'); await expect(dlg).toContainText('1 job-description file'); await expect(dlg.getByLabel(/Also delete the 1 candidate who is only on this mandate/)).not.toBeChecked();
+  await page.screenshot({ path: 'test-results/shots/delete-mandate.png', fullPage: false });
+  await typeDelete(dlg); await expect(page.getByText(/Deleted .*Del Mandate C/)).toBeVisible(); await expect(page).toHaveURL(/\/mandates$/);
+  expect((await db.from('mandates').select('id').eq('id', mA)).data).toHaveLength(0); expect((await db.from('mandate_documents').select('id').eq('mandate_id', mA)).data).toHaveLength(0);
+  expect(await inStorage(db, 'jds', jd.path), 'the JD file is gone from storage').toBe(false);
+  expect((await db.from('candidates').select('id').in('id', [only, shared])).data, 'people stay by default').toHaveLength(2); expect((await db.from('candidate_mandates').select('id').eq('candidate_id', only)).data).toHaveLength(0);
+  // second: a new mandate with the same two kinds of people, deleted WITH the option → only the exclusive one goes
+  const mE = await mkMandate(db, `${T} Del Mandate E`); await db.rpc('slate_save_candidate', { p: { id: only, name: `${TA} Olga Only`, mandate_id: mE } }); await db.rpc('slate_save_candidate', { p: { id: shared, name: `${TA} Sam Shared`, mandate_id: mE } });
+  await page.reload(); await page.getByPlaceholder(/Search title/).fill(`${T} Del Mandate E`); await page.getByRole('button', { name: new RegExp(`${T} Del Mandate E`) }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click(); dlg = page.getByRole('dialog'); await dlg.getByLabel(/Also delete the 1 candidate who is only on this mandate/).check();
+  await typeDelete(dlg); await expect(page.getByText(/Deleted .*Del Mandate E” and 1 candidate/)).toBeVisible();
+  expect((await db.from('candidates').select('id').eq('id', only)).data, 'the person only on this mandate went').toHaveLength(0);
+  expect((await db.from('candidates').select('id').eq('id', shared)).data, 'the person also on another mandate stayed').toHaveLength(1); expect((await db.from('mandates').select('id').eq('id', other)).data).toHaveLength(1);
+});
+
+test('delete: a task (and its sub-tasks), an agency and an unused company — each with its own confirmation', async ({ page }) => {
+  const db = await dbClient(); const uid = (await db.auth.getUser()).data.user!.id;
+  const { data: parent } = await db.from('slate_tasks').insert({ title: `${T} Doomed parent`, start_date: today, repeat: 'once', est_minutes: 30 }).select('id').single();
+  await db.from('slate_tasks').insert({ title: `${T} Doomed child`, start_date: today, repeat: 'once', est_minutes: 15, parent_id: parent!.id });
+  await openMenu(page, 'The Slate'); await page.getByRole('button', { name: `Edit ${T} Doomed parent` }).click();
+  const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('button', { name: 'Archive' })).toBeVisible(); // archiving is still there
+  await drawer.getByRole('button', { name: 'Delete', exact: true }).click(); const dlg = page.getByRole('dialog').last(); await expect(dlg).toContainText('1 sub-task');
+  await typeDelete(dlg); await expect(page.getByText(/Deleted .*Doomed parent” and 1 sub-task/)).toBeVisible();
+  expect((await db.from('slate_tasks').select('id').like('title', `${T} Doomed%`)).data).toHaveLength(0);
+  // agency + company in Settings
+  const ag = await db.rpc('slate_upsert_agency', { p_name: `${T} Gone Agency`, p_kind: 'agency' }); expect(ag.error).toBeNull();
+  await db.rpc('slate_upsert_company', { p_name: `${T} Unused Co` });
+  await mkMandate(db, `${T} Del Keeper`); // keeps the company ${T} DelCo in use
+  await page.reload(); await openMenu(page, 'Settings'); await page.getByRole('tab', { name: 'Agencies & companies' }).click();
+  await page.getByRole('button', { name: `Delete ${T} Gone Agency` }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click(); await expect(page.getByText(`Deleted “${T} Gone Agency”`)).toBeVisible();
+  expect((await db.from('agencies').select('id').eq('name', `${T} Gone Agency`)).data).toHaveLength(0);
+  await expect(page.getByRole('button', { name: `Delete ${T} DelCo` }), 'a company used by a mandate cannot be deleted').toBeDisabled();
+  await page.getByRole('button', { name: `Delete ${T} Unused Co` }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click(); await expect(page.getByText('Company deleted')).toBeVisible();
+  expect((await db.from('companies').select('id').eq('name', `${T} Unused Co`)).data).toHaveLength(0);
+  void uid;
+});
+
+test('delete: select several candidates and several mandates, delete them together behind one typed confirmation', async ({ page }) => {
+  const db = await dbClient();
+  const ids = await Promise.all([1, 2, 3].map((i) => mkCandidate(db, `${TA} Bulk Cand${'abc'[i - 1]}`))); const keep = await mkCandidate(db, `${TA} Bulk Keeper`);
+  await openMenu(page, 'Talent Pool'); await page.getByLabel('Search candidates').fill(`${TA} Bulk`); await expect(page.getByRole('button', { name: /Open .*Bulk Keeper/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Select', exact: true }).click(); const bar = page.getByRole('region', { name: 'Selection' }); await expect(bar).toContainText('Tick the candidates');
+  await expect(bar.getByRole('button', { name: /^Delete/ })).toBeDisabled();
+  for (const n of ['Canda', 'Candb', 'Candc']) await page.getByRole('checkbox', { name: new RegExp(`Select .*Bulk ${n}`) }).click();
+  await expect(bar).toContainText('3 candidates selected'); await page.screenshot({ path: 'test-results/shots/delete-bulk.png', fullPage: false });
+  // clicking a card while selecting selects it; it does not open the profile
+  await expect(page).toHaveURL(/\/talent(\?|$)/);
+  await bar.getByRole('button', { name: /^Delete 3/ }).click(); const dlg = page.getByRole('dialog'); await expect(dlg).toContainText('Delete 3 candidates permanently'); await typeDelete(dlg);
+  await expect(page.getByText('Deleted 3 candidates')).toBeVisible();
+  expect((await db.from('candidates').select('id').in('id', ids)).data).toHaveLength(0); expect((await db.from('candidates').select('id').eq('id', keep)).data, 'the one not ticked stays').toHaveLength(1);
+  await expect(page.getByRole('region', { name: 'Selection' })).toHaveCount(0); // select mode ends
+  // mandates
+  const ms = [await mkMandate(db, `${T} Del Bulk F`), await mkMandate(db, `${T} Del Bulk G`)]; const mk = await mkMandate(db, `${T} Del Bulk Keep`);
+  await page.reload(); await openMenu(page, 'Mandates'); await page.getByPlaceholder(/Search title/).fill(`${T} Del Bulk`); await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('checkbox', { name: `Select ${T} Del Bulk F` }).click(); await page.getByRole('checkbox', { name: `Select ${T} Del Bulk G` }).click();
+  await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete 2/ }).click(); await expect(page.getByRole('dialog')).toContainText('Delete 2 mandates permanently'); await typeDelete(page.getByRole('dialog'));
+  await expect(page.getByText('Deleted 2 mandates')).toBeVisible();
+  expect((await db.from('mandates').select('id').in('id', ms)).data).toHaveLength(0); expect((await db.from('mandates').select('id').eq('id', mk)).data).toHaveLength(1);
+});
+
 test('SOP: autosaves and survives a reload', async ({ page }) => {
   await openMenu(page, 'SOP'); const ta = page.getByLabel('SOP content');
   await ta.fill(`${T} Step 1: Intake call within 24 hours.\nStep 2: Share JD.`);
@@ -694,6 +990,17 @@ test('readability: no text is below WCAG AA contrast on the blue-green page — 
   await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible(); await page.waitForTimeout(600); await check('slate dashboard drawer'); await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.waitForTimeout(600); await check('slate calendar'); await page.locator('.ev').first().click(); await expect(page.getByRole('region', { name: 'This occurrence' })).toBeVisible(); await check('task editor with the occurrence panel'); await page.keyboard.press('Escape'); await page.getByRole('tab', { name: 'List view' }).click();
   await openMenu(page, 'Mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await check('new mandate dialog'); await page.keyboard.press('Escape');
+  // select mode, bulk delete, bulk CV queue, fit scores and delete dialogs
+  await openMenu(page, 'Talent Pool'); await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.waitForTimeout(300); await check('talent select mode');
+  await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await check('bulk delete dialog'); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Selecting' }).click();
+  await cvInput(page).setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-dev.pdf'), { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]); await expect(page.getByRole('dialog').locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 }); await check('bulk CV queue');
+  page.once('dialog', (d) => d.accept()); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openMenu(page, 'Mandates'); await page.getByPlaceholder(/Search title/).fill('Senior Backend Engineer');
+  if (await page.getByRole('button', { name: /Senior Backend Engineer/ }).count()) {
+    await page.getByRole('button', { name: /Senior Backend Engineer/ }).first().click(); await expect(page.locator('.fit').first()).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(500); await check('mandate with fit scores');
+    await page.locator('button.fit').first().click(); await expect(page.locator('.fit-reasons li').first()).toBeVisible(); await page.waitForTimeout(400); await check('fit report'); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Delete', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await check('mandate delete dialog'); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  }
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.waitForTimeout(300); await check('menu');
   expect(bad, bad.join('\n')).toEqual([]);
 });

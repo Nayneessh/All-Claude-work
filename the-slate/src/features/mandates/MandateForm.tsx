@@ -63,7 +63,7 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
       const mid = await api.saveMandate({ id: f.id, title: f.title.trim(), company: f.company.trim(), stakeholder: f.stakeholder, level: f.level, positions: Number(f.positions) as never, location: f.location, work_mode: f.work_mode,
         reporting_to: f.reporting_to, span: f.span, budget: f.budget, urgency: f.urgency, confidential: f.confidential, received_on: f.received_on, started_on: f.started_on, target_close: f.target_close,
         notes: f.notes, waiting_on: f.waiting_on, consultants: f.hasConsultant ? f.consultants : [] } as never);
-      if (file) { try { await api.uploadJd(mid, user!.id, file); } catch (e) { throw new Error(`The mandate was saved, but the JD upload failed: ${(e as Error).message}. Re-upload it from the mandate page.`); } }
+      if (file) { try { const { readText } = await import('../../lib/cvImport'); const t = await readText(file); await api.uploadJd(mid, user!.id, file, t.ok ? t.text : null); } catch (e) { throw new Error(`The mandate was saved, but the JD upload failed: ${(e as Error).message}. Re-upload it from the mandate page.`); } }
       return mid;
     }, { success: editing ? 'Mandate updated' : 'Mandate created', invalidate: [...ALL_RECRUITMENT_KEYS, K.companies, K.agencies, K.mandateAgencies] });
     if (id) { clearDraft(); setDirty(false); onSaved(id); }

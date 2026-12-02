@@ -23,7 +23,7 @@ Rule: **the browser holds no secrets and the database enforces every rule.** The
 | `src/data/` | The only code that talks to Supabase (`api.ts`), caching hooks, natural-language client |
 | `src/lib/` | Supabase client (`supabase.ts`), **file-storage abstraction** (`storage.ts`), settings, dates |
 | `src/features/` | One folder per module: dashboard, mandates, talent, slate, sop, settings, auth, shell |
-| `supabase/migrations/` | Portable, ordered SQL (baseline → core → views/RPC → grants → notifications index) |
+| `supabase/migrations/` | Portable, ordered SQL (baseline → core → views/RPC → grants → notifications index → alternate contacts → delete functions → JD delete policy → fit scores) |
 | `supabase/hosted/` | Supabase-only SQL (pg_cron jobs, health probe) |
 | `supabase/functions/` | Edge functions + `_shared/` (generated from `src/`, never edited by hand) |
 | `supabase/tests/` | 100+ tests on a real Postgres (PGlite) |

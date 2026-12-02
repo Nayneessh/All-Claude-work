@@ -183,12 +183,12 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
    If something ever shows dark text on a dark panel, add its class to the list. (scripts/audit/contrast.mjs finds these.)
    ================================================================================================ */
 .main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(235,203,99,.34); --line-2: rgba(235,203,99,.5); }
-.main :is(.card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
+.main :is(.bulkbar, .bulk-card, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
 .login .box {
   --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --gold-2: #EBCB63; --focus: var(--gold); --line: #1F3560; --line-2: #2B4678;
 }
 /* containers that take their text colour by inheritance must not inherit the page's golden text */
-.main :is(.card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
+.main :is(.bulkbar, .bulk-card, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
 .main a, .login a { text-decoration: underline; text-underline-offset: 2px; } .main .btn, .main .card a.btn, .main a.btn { text-decoration: none; }
 .tabs button.on { border-bottom-color: var(--ink); } .main .tabs { border-bottom-color: rgba(235,203,99,.4); }
 
@@ -223,3 +223,57 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .cv-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1.5px dashed #D4AF37; border-radius: 14px; background: #0F1E3A; }
 .cv-drop.over { background: #1B2F5A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
 .cv-drop .cv-txt { flex: 1 1 260px; min-width: 0; } .cv-drop .cv-txt b { display: block; } .cv-file { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); }
+
+/* ---- The Slate: add many tasks at once ---- */
+.many-list { max-height: 300px; overflow: auto; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); }
+.many-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); } .many-row:last-child { border-bottom: 0; }
+.many-n { width: 24px; text-align: right; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+
+/* ---- The dashboard panel (every page except the Dashboard page and Settings): half the screen, or all of it ---- */
+.drawer.dock-half { width: max(50vw, min(600px, 100vw)); } .drawer.dock-full { width: 100vw; border-left: 0; }
+.drawer.dock-half .viz-grid > :is(.c5, .c6, .c7, .c8) { grid-column: span 12; } .drawer.dock-half .viz-grid > .c4 { grid-column: span 12; }
+.drawer.dock-full .viz-grid > .c4 { grid-column: span 4; } .drawer.dock-full .viz-grid > .c4:last-child { grid-column: span 4; }
+@media (max-width: 900px) { .drawer.dock-half { width: 100vw; } }
+
+/* ---- Delete ---- */
+.del-list { margin: 0; padding-left: 20px; display: grid; gap: 3px; } .del-list li { color: var(--text); } .del-list.keep li::marker { color: var(--green-2); } .del-list li::marker { color: var(--red); }
+.btn.danger-ghost { color: #ff9b8f; border-color: rgba(229,96,79,.5); } .btn.danger-ghost:hover { background: rgba(229,96,79,.14); }
+.sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #1B2540; position: sticky; top: calc(var(--topbar) + 6px); z-index: 12; }
+
+/* Select mode (bulk delete): a cover over each card, a tick, and a bar with the count. */
+.selbox { position: relative; display: flex; flex-direction: column; } .selbox > :first-child { flex: 1; }
+.selbox-cover { position: absolute; inset: 0; z-index: 3; border: 2px solid transparent; border-radius: 14px; background: transparent; cursor: pointer; text-align: left; }
+.selbox.on .selbox-cover { border-color: var(--line-2); background: rgba(8,17,31,.28); } .selbox.on:hover .selbox-cover { border-color: var(--gold-line); }
+.selbox.picked .selbox-cover { border-color: var(--gold); background: rgba(212,175,55,.14); }
+.selbox-mark { position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--gold-line); background: var(--bg-2); display: grid; place-items: center; color: #1b1500; }
+.selbox.picked .selbox-mark { background: var(--gold); border-color: var(--gold); }
+.bulkbar { position: sticky; top: 8px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--surface-2); color: var(--text); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+
+/* Bulk CV upload: one card per CV, scrolled and saved one by one (or all at once). */
+.bulk-shared { align-items: start; } .bulk-list { gap: 12px; }
+.bulk-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.bulk-card.hold { border-color: var(--gold); } .bulk-card.skipped, .bulk-card.saved { flex-direction: row; align-items: center; gap: 10px; padding: 8px 14px; background: var(--bg-2); }
+.bulk-card.saved { border-color: var(--green-line); } .bulk-card.saved > svg { color: var(--green-2); flex: none; } .bulk-card.skipped { opacity: .75; }
+.bulk-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .bulk-grid { gap: 10px 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); } .bulk-grid .full { grid-column: 1 / -1; }
+@media (max-width: 760px) { .bulk-grid { grid-template-columns: 1fr; } }
+
+/* Candidate fit scores (CV vs job description). Green strong · gold good · amber possible · red weak. */
+.fit { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font: inherit; font-weight: 750; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.fit { cursor: pointer; } button.fit:hover { filter: brightness(1.15); }
+.fit.strong { color: #7fe3b0; border-color: var(--green-line); background: linear-gradient(var(--green-bg), var(--green-bg)), var(--surface); }
+.fit.good { color: #EBCB63; border-color: var(--gold-line); background: linear-gradient(var(--gold-bg), var(--gold-bg)), var(--surface); }
+.fit.possible { color: #ffc27a; border-color: rgba(255,170,80,.55); background: linear-gradient(rgba(255,170,80,.14), rgba(255,170,80,.14)), var(--surface); }
+.fit.weak { color: #ff9d8f; border-color: rgba(229,96,79,.55); background: linear-gradient(rgba(229,96,79,.14), rgba(229,96,79,.14)), var(--surface); }
+.fit.none { color: var(--text-3); font-weight: 600; }
+.fit-hero { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg-2); }
+.fit-num { font-size: 44px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 96px; } .fit-num span { font-size: 22px; font-weight: 700; margin-left: 2px; }
+.fit-num.strong { color: #7fe3b0; } .fit-num.good { color: #EBCB63; } .fit-num.possible { color: #ffc27a; } .fit-num.weak { color: #ff9d8f; } .fit-label { font-size: 17px; }
+.fit-track { height: 10px; border-radius: 6px; background: var(--surface-3); margin: 8px 0 6px; overflow: hidden; } .fit-track.thin { height: 6px; margin: 4px 0; }
+.fit-track i { display: block; height: 100%; border-radius: 6px; background: var(--gold); } .fit-track i.strong { background: var(--green-2); } .fit-track i.good { background: var(--gold); } .fit-track i.possible { background: #ffaa50; } .fit-track i.weak { background: #e5604f; }
+.fit-sec h3 { margin: 0 0 8px; font-size: 15px; color: var(--gold-2); }
+.fit-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .fit-reasons li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.fit-ic { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; background: var(--surface-3); } .fit-reasons li.plus .fit-ic { color: #7fe3b0; background: var(--green-bg); } .fit-reasons li.minus .fit-ic { color: #ff9d8f; background: rgba(229,96,79,.16); }
+.fit-reasons li.plus { border-left: 3px solid var(--green-2); } .fit-reasons li.minus { border-left: 3px solid #e5604f; } .fit-imp { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.fit-bars { display: grid; gap: 10px; } .fit-bar.na .fit-track { opacity: .5; } .fit-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; } .fit-q { margin: 0; padding-left: 22px; display: grid; gap: 10px; } .fit-q li::marker { color: var(--gold-2); font-weight: 700; }
+.fit-note { border-top: 1px solid var(--line); padding-top: 10px; margin: 0; } .tabular { font-variant-numeric: tabular-nums; }
+.fit-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--gold-bg); }

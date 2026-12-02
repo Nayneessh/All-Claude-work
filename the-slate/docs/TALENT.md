@@ -1,4 +1,4 @@
-# Talent Pool — second contacts, Upload CV, Call / WhatsApp
+# Talent Pool — second contacts, Upload CVs (one or many), Call / WhatsApp, delete, fit
 
 ## Second phone and second email
 Every candidate can have an **optional second phone** and **optional second email** (Candidate form → *Second phone (optional)*, *Second email (optional)*). Neither is required. If given, they must be usable (same rules as the first).
@@ -18,6 +18,20 @@ Honest numbers, from 28 sample CVs (11 real PDF / DOCX / DOC files in different 
 - **Not read:** scanned or photographed CVs (no text to read — no OCR), password-protected files. Only the first 8 pages are read.
 - Reading never invents: a field the CV does not clearly give is left empty and listed as "Not provided".
 
+## Upload many CVs at once
+**Upload CVs** (or drop several files on the drop zone; one file works exactly as above). Up to **50 per batch** — more are trimmed with a message.
+1. Each CV is **read on your device**, two at a time, and becomes a **candidate card** in a scrolling review list: name, current company, designation, phone, email, location, second phone/email — filled in from the CV. A status chip says *Ready*, *Check: no phone…*, *Type it in* (a scan or unreadable file — empty card, file still attached) or *Can't use this file* (not a PDF/Word file; it explains why and is never silently dropped).
+2. **You scroll, fix anything that is off, and press Save** on a card — or **Save all** at the bottom. **Nothing is created until you save.** Each saved card collapses to a green line with *Open profile*; the CV is stored with the candidate.
+3. At the top you may choose **one mandate** for the whole batch (they are added to it, the CVs are filed against it, and each saved card shows its **fit percentage** — `docs/SCORING.md`) and a **source**.
+4. **Duplicates are held back.** A CV whose e-mail or number matches someone already in the pool — or another CV in the same batch — shows *Possible duplicate*; **Save is off** until you press *It is a different person* (or *Skip* it). *Skip* can be undone.
+5. *Save all* saves every card that is ready, and says how many still need you (a missing name, a duplicate decision). Closing with unsaved cards asks first.
+
+## Delete
+Select mode (**Select** → tick cards → **Delete N**) and the per-profile **Delete** are described in `docs/DELETE.md`.
+
+## Fit & screening (profile tab)
+For every mandate with a job description: the fit percentage, the top 5 reasons, the suggested approach, the screening questions and what to probe — `docs/SCORING.md`.
+
 ## Call and message from the profile
 Next to each number: **Call · WhatsApp · SMS · Copy**; next to each email: **Email · Copy**. The number itself is a link too — set in *Settings → Preferences → Clicking a phone number opens* (your calling app, or WhatsApp).
 | Button | What it does | Limits |
@@ -36,4 +50,5 @@ Type a number in **any** formatting — `9820012345`, `98200-12345`, `+91 98200 
 - Database: `supabase/migrations/20261201000001_candidate_alternate_contacts.sql` — two new nullable columns (`candidates.phone2`, `email2`), `candidate_files.mandate_id` made optional, and replacement `slate_save_candidate` / `slate_search_candidates` (same signatures, so grants are unchanged). Additive; existing rows untouched.
 - Number/links logic: `src/domain/contact.ts` (+ `contact.test.ts`). UI: `src/features/talent/ContactActions.tsx`.
 - CV reading: `src/lib/cvText.ts` (PDF / DOCX → text), `src/lib/wordDoc.ts` (binary `.doc`: compound-file reader + piece table), `src/lib/pdfjsBrowser.ts` (lazy PDF engine, worker served from our own origin — the CSP is unchanged), `src/domain/cv/cvParser.ts` (rules), `src/lib/cvImport.ts` (glue). Tests: `src/domain/cv/*.test.ts` on real files in `src/domain/cv/fixtures/` (regenerate with `python3 scripts/fixtures/make_cv_fixtures.py`).
+- Many CVs: `src/features/talent/BulkCv.tsx` (queue, reading, duplicate holds, save), `duplicates.ts` (shared with the single form), `src/ui/Selection.tsx`. Test: *several CVs at once …*.
 - To improve accuracy: add a CV that read wrongly as a text case in `cvParser.hard.test.ts` first, then fix the rule.

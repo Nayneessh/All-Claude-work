@@ -6,6 +6,7 @@ import { K, useNotifications, useSettings, useToday } from '../../data/hooks';
 import { Icon } from '../../ui/kit';
 import { TipLayer } from '../../ui/viz/parts';
 import { useAuth } from '../auth/AuthProvider';
+import { DashDockProvider } from './DashDock';
 import { useIdleLogout, useReminderWatcher } from './watchers';
 import { fmtDateTime } from '../../lib/time';
 import { ENV } from '../../lib/env';
@@ -73,7 +74,7 @@ export function Shell() {
           </div>
         </nav>
       </>}
-      <main className="main" ref={main} tabIndex={-1} style={{ outline: 'none' }}><Outlet /></main>
+      <DashDockProvider><main className="main" ref={main} tabIndex={-1} style={{ outline: 'none' }}><Outlet /></main></DashDockProvider>
       <TipLayer />
     </div>
   );
