@@ -390,7 +390,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   // 5 — on the profile: the "Fit & screening" tab
   await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible();
   // 6 — what was stored
-  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-1'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
+  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-2'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so
@@ -406,6 +406,72 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host, 'vercel.live']); // vercel.live is Vercel's own preview-only toolbar: it is never loaded on the production address
   expect([...seen].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
   expect(((await db.from('audit_log').select('id').like('changes', '%Chartered Accountant%')).data ?? []).length, 'no CV text in the audit log').toBe(0);
+});
+
+test('mandate page: upload CVs right there (the mandate carries through), update a status without leaving, add what the hiring manager also wants, and record what you found on the call — the score follows', async ({ page }) => {
+  test.setTimeout(300_000);
+  const db = await dbClient(); const lo = T.toLowerCase();
+  const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} PageCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
+  const cv = page.locator('input[type=file][aria-label="Upload a CV"]'); const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]'); const dlg = page.getByRole('dialog');
+  await page.goto(`/mandates/${mid}`); await expect(page.getByRole('button', { name: 'Upload CVs' }).first()).toBeVisible(); await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  const rows = page.locator('table.t tbody tr'); const url = page.url();
+  // 1 — one CV: the form opens filled in, with THIS mandate already chosen; saving keeps you on the mandate page
+  await cv.setInputFiles(FIT('cv-cfo-partial.pdf')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
+  await expect(dlg.getByLabel('Candidate name')).toHaveValue('Vikram Joshi'); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/);
+  await dlg.getByLabel('Candidate name').fill(`${TA} Vikram`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.v@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  await expect(page.getByText('Candidate added to this mandate')).toBeVisible({ timeout: 60_000 }); expect(page.url(), 'still on the mandate').toBe(url); await expect(rows).toHaveCount(1); await expect(rows.first().locator('.fit')).toContainText('%');
+  // 2 — several CVs: the queue starts with the mandate chosen
+  await cv.setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-dev.pdf')]); await expect(dlg.getByRole('heading', { name: 'Add candidates from 2 CVs' })).toBeVisible(); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 });
+  await expect(dlg.getByRole('combobox', { name: /Add all of them to a mandate/ })).toHaveValue(/Chief Financial Officer/);
+  const card = (f: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${f.replace('.', '\\.')}`) });
+  for (const [f, nm, k] of [['cv-cfo-strong.pdf', 'Rajiv', 'r'], ['cv-dev.pdf', 'Karthik', 'k']]) { await card(f).getByLabel('Candidate name').fill(`${TA} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
+  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved .fit')).toHaveCount(2, { timeout: 90_000 }); await dlg.getByRole('button', { name: 'Done' }).click(); await expect(rows).toHaveCount(3);
+  // 3 — "Add candidate" also takes a CV, with this mandate chosen
+  await page.getByRole('button', { name: 'Add candidate' }).click(); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/); await expect(dlg.getByRole('region', { name: 'Fill the form from a CV' })).toBeVisible();
+  await dlg.locator('input[type=file][aria-label="Upload a CV to fill this form"]').setInputFiles(FIT('cv-cfo-good.docx')); await expect(dlg.getByLabel('Candidate name')).toHaveValue('Anita Deshpande', { timeout: 30_000 }); await expect(dlg.getByText('cv-cfo-good.docx')).toBeVisible();
+  await dlg.getByLabel('Candidate name').fill(`${TA} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.a@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  await expect(rows).toHaveCount(4, { timeout: 60_000 }); expect(page.url()).toBe(url);
+  const { data: cm } = await db.from('candidate_mandates').select('candidate_id,mandate_id').eq('mandate_id', mid); expect(cm).toHaveLength(4);
+  // 4 — the status changes right in the table (a reason is required to reject), and the history records it
+  const vik = rows.filter({ hasText: `${TA} Vikram` }); await vik.getByRole('button', { name: /Update status of/ }).click(); await expect(dlg).toContainText(`Update status — ${TA} Vikram`);
+  await dlg.getByLabel('New status').selectOption({ label: 'Rejected' }); await expect(dlg.getByRole('button', { name: 'Record change' })).toBeDisabled(); await dlg.getByLabel(/Rejection reason/).selectOption('Client rejection'); await dlg.getByLabel('Comment', { exact: true }).fill('Not senior enough'); await dlg.getByRole('button', { name: 'Record change' }).click();
+  await expect(page.getByText('Status recorded')).toBeVisible(); await expect(vik.getByText('rejected', { exact: true })).toBeVisible(); expect(page.url()).toBe(url);
+  const vid = (await db.from('candidates').select('id').like('name', `${TA} Vikram`).single()).data!.id;
+  expect((await db.from('candidate_mandates').select('status').eq('candidate_id', vid).eq('mandate_id', mid).single()).data!.status).toBe('rejected');
+  expect((await db.from('candidate_status_history').select('reason').eq('candidate_id', vid).eq('to_stage', 'rejected')).data![0].reason).toBe('Client rejection');
+  // 5 — what the hiring manager also wants: a dialog on the mandate, counted in everyone's score
+  const rajiv = rows.filter({ hasText: `${TA} Rajiv` }); await expect(rajiv.locator('.fit')).toContainText('%'); const before = Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, ''));
+  await expect(page.getByText(/Nothing beyond the job description yet/)).toBeVisible(); await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await expect(dlg.getByRole('heading', { name: 'What else to look for in the CVs' })).toBeVisible();
+  await dlg.getByLabel('Criterion 1', { exact: true }).fill('Middle East expansion'); await dlg.getByLabel('How much criterion 1 matters').selectOption('must'); await dlg.getByRole('button', { name: 'Add another' }).click(); await dlg.getByLabel('Criterion 2', { exact: true }).fill('IFRS'); await dlg.getByLabel('How much criterion 2 matters').selectOption('important');
+  await page.screenshot({ path: 'test-results/shots/criteria-dialog.png', fullPage: false }); await dlg.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText(/Scored \d+ candidate/)).toBeVisible({ timeout: 90_000 });
+  expect((await db.from('mandate_criteria').select('text,importance').eq('mandate_id', mid).order('position')).data).toEqual([{ text: 'Middle East expansion', importance: 'must' }, { text: 'IFRS', importance: 'important' }]);
+  await expect(page.locator('.crit-chips')).toContainText('Middle East expansion'); await expect.poll(async () => Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, '')), { message: 'a missing must-have lowers the score' }).toBeLessThan(before);
+  // 6 — the report shows the criteria and turns the gap into a question; record the answer from the call and the score rises
+  await rajiv.locator('button.fit').click(); const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('Middle East expansion'); await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('not shown in the CV');
+  await expect(drawer.getByText(/The hiring manager also wants Middle East expansion/)).toBeVisible(); const lowered = Number((await drawer.getByLabel(/^Fit \d+ percent/).innerText()).replace(/\D/g, ''));
+  await drawer.getByRole('button', { name: 'Record what you found on Middle East expansion' }).click(); await drawer.getByLabel('What the candidate said').fill('Ran the GCC business for three years'); await drawer.getByLabel('So, does the candidate have it?').selectOption('confirmed');
+  await page.screenshot({ path: 'test-results/shots/finding-open.png', fullPage: false }); await drawer.getByRole('button', { name: 'Save and update the score' }).click();
+  await expect(page.getByText(/Saved — the score is now \d+% \(was \d+%\)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.getByText(/Your findings moved this score/)).toBeVisible();
+  const raised = Number((await drawer.getByLabel(/^Fit \d+ percent/).innerText()).replace(/\D/g, '')); expect(raised, 'confirming the gap raises the score').toBeGreaterThan(lowered);
+  await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('confirmed by you'); await expect(drawer.locator('.fit-reasons li.call').first()).toContainText('Your call: Middle East expansion');
+  const rid = (await db.from('candidates').select('id').like('name', `${TA} Rajiv`).single()).data!.id; const f1 = (await db.from('screening_findings').select('key,verdict,answer,kind').eq('candidate_id', rid)).data!; expect(f1).toEqual([{ key: 'skill:middle east expansion', verdict: 'confirmed', answer: 'Ran the GCC business for three years', kind: 'skill' }]);
+  // a judgement about something that is not a gap (notice period) moves the score a few points
+  await drawer.getByRole('button', { name: /Record what you found on .*notice period/i }).first().click(); await drawer.getByLabel('What the candidate said').fill('Can join in 30 days'); await drawer.getByLabel('What does this do to your view of the candidate?').selectOption('better3'); await drawer.getByRole('button', { name: 'Save and update the score' }).click();
+  await expect(page.getByText(/Saved — the score (is now|stays)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.locator('.fit-moved')).toContainText('Notice period');
+  // removing a finding takes its effect away again
+  await drawer.getByRole('button', { name: /Change your finding on Middle East expansion/ }).click(); await drawer.getByRole('button', { name: 'Remove my finding' }).click(); await expect(page.getByText(/Finding removed/)).toBeVisible({ timeout: 60_000 });
+  expect((await db.from('screening_findings').select('key').eq('candidate_id', rid)).data!.map((x) => x.key)).not.toContain('skill:middle east expansion');
+  await page.keyboard.press('Escape');
+  // 7 — the same findings are on the candidate's profile
+  await rajiv.click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-moved')).toContainText('Notice period'); await expect(page.getByText('Can join in 30 days').first()).toBeVisible();
+});
+
+test('dashboard: the period bar is part of the page — it scrolls away with the charts instead of floating over them', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 }); await page.goto('/?sample=1'); const bar = page.locator('.dash-bar'); await expect(bar).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
+  expect(await bar.evaluate((e) => getComputedStyle(e).position), 'not sticky and not fixed').toBe('relative'); const y0 = (await bar.boundingBox())!.y;
+  await page.mouse.move(640, 400); await page.mouse.wheel(0, 700); await page.waitForTimeout(500); const y1 = (await bar.boundingBox())!.y; expect(y1, 'it moved up with the page').toBeLessThan(y0 - 300);
+  await openMenu(page, 'The Slate'); await page.getByRole('heading', { name: 'The Slate', level: 1 }).waitFor(); await page.getByRole('button', { name: /^Dashboard/ }).click(); const panel = page.getByRole('dialog', { name: 'Slate dashboard' }); await expect(panel.locator('.dash-skin')).toBeVisible();
+  const skin = await panel.locator('.dash-skin').evaluate((e) => getComputedStyle(e).backgroundColor); expect(skin).toMatch(/rgb\(5, 14, 8\)|rgba\(5, 14, 8/); // the dark forest-green canvas
 });
 
 test('talent: how Call and WhatsApp behave follows your settings, and hidden contacts stay unusable until revealed', async ({ page }) => {
@@ -990,6 +1056,9 @@ test('readability: no text is below WCAG AA contrast on the blue-green page — 
   await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible(); await page.waitForTimeout(600); await check('slate dashboard drawer'); await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.waitForTimeout(600); await check('slate calendar'); await page.locator('.ev').first().click(); await expect(page.getByRole('region', { name: 'This occurrence' })).toBeVisible(); await check('task editor with the occurrence panel'); await page.keyboard.press('Escape'); await page.getByRole('tab', { name: 'List view' }).click();
   await openMenu(page, 'Mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await page.waitForTimeout(600); await check('new mandate dialog'); /* after the dialog's fade-in has finished */ await page.keyboard.press('Escape');
+  // the dashboard in its forest-green skin, as a page and as a side panel
+  await page.goto('/?sample=1'); await expect(page.locator('.dash-skin .donut-svg').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin');
+  await page.goto('/?sample=1&tab=candidates'); await expect(page.locator('.dash-skin .fn-row').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin: candidates');
   // select mode, bulk delete, bulk CV queue, fit scores and delete dialogs
   await openMenu(page, 'Talent Pool'); await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.waitForTimeout(300); await check('talent select mode');
   await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await page.waitForTimeout(600); await check('bulk delete dialog'); /* after the dialog's fade-in has finished */ await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Selecting' }).click();
@@ -998,7 +1067,9 @@ test('readability: no text is below WCAG AA contrast on the blue-green page — 
   await openMenu(page, 'Mandates'); await page.getByPlaceholder(/Search title/).fill('Senior Backend Engineer');
   if (await page.getByRole('button', { name: /Senior Backend Engineer/ }).count()) {
     await page.getByRole('button', { name: /Senior Backend Engineer/ }).first().click(); await expect(page.locator('.fit').first()).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(500); await check('mandate with fit scores');
-    await page.locator('button.fit').first().click(); await expect(page.locator('.fit-reasons li').first()).toBeVisible(); await page.waitForTimeout(400); await check('fit report'); await page.keyboard.press('Escape');
+    await page.locator('button.fit').first().click(); await expect(page.locator('.fit-reasons li').first()).toBeVisible(); await page.waitForTimeout(400); await check('fit report');
+    await page.getByRole('button', { name: /^Record what you found on/ }).first().click(); await expect(page.getByLabel('What the candidate said')).toBeVisible(); await page.waitForTimeout(500); await check('fit report with a finding being recorded'); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await expect(page.getByRole('heading', { name: 'What else to look for in the CVs' })).toBeVisible(); await page.waitForTimeout(600); await check('extra criteria dialog'); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await page.waitForTimeout(600); await check('mandate delete dialog'); /* after the dialog's fade-in has finished */ await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   }
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.waitForTimeout(300); await check('menu');

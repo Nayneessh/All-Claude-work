@@ -1,4 +1,4 @@
-# Talent Pool — second contacts, Upload CVs (one or many), Call / WhatsApp, delete, fit
+# Talent Pool — second contacts, Upload CVs (one or many, also from a mandate), Call / WhatsApp, status, findings, delete, fit
 
 ## Second phone and second email
 Every candidate can have an **optional second phone** and **optional second email** (Candidate form → *Second phone (optional)*, *Second email (optional)*). Neither is required. If given, they must be usable (same rules as the first).
@@ -26,11 +26,18 @@ Honest numbers, from 28 sample CVs (11 real PDF / DOCX / DOC files in different 
 4. **Duplicates are held back.** A CV whose e-mail or number matches someone already in the pool — or another CV in the same batch — shows *Possible duplicate*; **Save is off** until you press *It is a different person* (or *Skip* it). *Skip* can be undone.
 5. *Save all* saves every card that is ready, and says how many still need you (a missing name, a duplicate decision). Closing with unsaved cards asks first.
 
+## From the mandate page — the mandate comes with the CV
+The mandate page has **Upload CVs** (top, and in the empty table). It works exactly like the Talent Pool one — one file opens the pre-filled candidate form, several open the review queue — but **the mandate is already chosen** and carried through: the candidate is created on this mandate, the CV is filed against it, and the fit percentage appears in the table. Inside the *Add candidate* form, a new candidate also has **"Have the CV?"**: choose the file and the empty fields are filled from it (nothing you typed is overwritten). Nothing is saved until you confirm.
+
+## Changing a candidate's status without leaving the mandate
+Every row of the mandate's candidate table has **Update status**. It opens the same stage dialog as the profile (stage, a reason if rejecting or dropping, optional note), writes the same history, and the table refreshes in place. The profile is still one click away.
+
 ## Delete
 Select mode (**Select** → tick cards → **Delete N**) and the per-profile **Delete** are described in `docs/DELETE.md`.
 
 ## Fit & screening (profile tab)
 For every mandate with a job description: the fit percentage, the top 5 reasons, the suggested approach, the screening questions and what to probe — `docs/SCORING.md`.
+**Record what you found:** under each question and probe, a box for the candidate's answer and what it means (has it / partly / does not · improves / lowers the picture). The score moves immediately and the report says by how much. **Add something else you found out** covers points no question asked. The same findings show on the profile and on the mandate's report. Rules, limits and what is stored: `docs/SCORING.md` → *Your findings*.
 
 ## Call and message from the profile
 Next to each number: **Call · WhatsApp · SMS · Copy**; next to each email: **Email · Copy**. The number itself is a link too — set in *Settings → Preferences → Clicking a phone number opens* (your calling app, or WhatsApp).
@@ -50,5 +57,6 @@ Type a number in **any** formatting — `9820012345`, `98200-12345`, `+91 98200 
 - Database: `supabase/migrations/20261201000001_candidate_alternate_contacts.sql` — two new nullable columns (`candidates.phone2`, `email2`), `candidate_files.mandate_id` made optional, and replacement `slate_save_candidate` / `slate_search_candidates` (same signatures, so grants are unchanged). Additive; existing rows untouched.
 - Number/links logic: `src/domain/contact.ts` (+ `contact.test.ts`). UI: `src/features/talent/ContactActions.tsx`.
 - CV reading: `src/lib/cvText.ts` (PDF / DOCX → text), `src/lib/wordDoc.ts` (binary `.doc`: compound-file reader + piece table), `src/lib/pdfjsBrowser.ts` (lazy PDF engine, worker served from our own origin — the CSP is unchanged), `src/domain/cv/cvParser.ts` (rules), `src/lib/cvImport.ts` (glue). Tests: `src/domain/cv/*.test.ts` on real files in `src/domain/cv/fixtures/` (regenerate with `python3 scripts/fixtures/make_cv_fixtures.py`).
+- Shared CV intake (Talent Pool and mandate page): `src/features/talent/CvIntake.tsx` (`useCvIntake({ presetMandateId })`); the status dialog is `StageDialog` reused from the profile.
 - Many CVs: `src/features/talent/BulkCv.tsx` (queue, reading, duplicate holds, save), `duplicates.ts` (shared with the single form), `src/ui/Selection.tsx`. Test: *several CVs at once …*.
 - To improve accuracy: add a CV that read wrongly as a text case in `cvParser.hard.test.ts` first, then fix the rule.

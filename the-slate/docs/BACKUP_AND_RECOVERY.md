@@ -59,4 +59,5 @@ The restore tool is covered by an automated round-trip test (backup a populated 
 ## Deletes and fit scores (added with the delete release)
 - **Deleting is permanent in the app** (`docs/DELETE.md`). Recovery routes, in order: the **audit log** (every deleted row's full old values, Settings → Data & security), then the **nightly backup** (30 days) with the restore tool.
 - **Fit scores and the CV/JD text saved for scoring are derived data** — they are *not* in the nightly backup, because they can always be recalculated from the stored CV and JD files (press *Score now* on the mandate). Restoring a backup brings back the people, mandates and files; scores reappear after one *Score now*.
+- **Your screening findings and a mandate's extra criteria are your own input, not derived data**, so they **are** in the nightly backup (`screening_findings`, `mandate_criteria`; backup function version 2) and in the restore order, after the candidates and mandates they belong to. A backup taken before this release simply has none.
 - Stored CV / JD **files** are not part of the database backup (they live in Supabase Storage); deleting a record deletes its file for good.

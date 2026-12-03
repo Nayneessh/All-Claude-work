@@ -65,7 +65,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
       <section className="fit-sec" aria-label="Screening questions"><div className="row"><h3 className="grow">Questions to ask when you speak to {who.split(' ')[0] || 'them'}</h3>
         <button className="btn xs" onClick={() => copy(r.questions.map((q, i) => `${i + 1}. ${q.q}`).join('\n'), 'Questions')}><Icon n="copy" size={12} /> Copy</button></div>
         <ol className="fit-q">{r.questions.map((q, i) => <li key={q.key ?? i}><div>{q.q}</div><div className="tiny muted">Why: {q.why}</div>
-          {onFinding && q.key && <AnswerBox itemKey={q.key} topic={q.kind === 'skill' ? q.key.slice(6) : q.q.slice(0, 60)} kind={q.kind ?? 'general'} existing={mine.get(q.key)} delta={deltaOf(q.key)} onSave={onFinding} onRemove={onRemoveFinding} />}</li>)}</ol></section>
+          {onFinding && q.key && <AnswerBox itemKey={q.key} topic={q.label ?? (q.kind === 'skill' ? q.key.slice(6) : q.q.slice(0, 60))} kind={q.kind ?? 'general'} existing={mine.get(q.key)} delta={deltaOf(q.key)} onSave={onFinding} onRemove={onRemoveFinding} />}</li>)}</ol></section>
 
       <section className="fit-sec" aria-label="Things to probe"><h3>Probe — missing or unclear in the CV</h3>
         {r.probes.length === 0 ? <div className="small muted">Nothing stands out as missing.</div> : <ul className="fit-list">{r.probes.map((p, i) => <li key={p.key ?? i}><b>{p.topic}.</b> {p.detail}

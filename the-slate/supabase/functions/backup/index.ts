@@ -8,7 +8,7 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 // restore order (parents before children)
 const TABLES: [string, string][] = [['allowed_emails', 'email'], ['companies', 'id'], ['agencies', 'id'], ['config_options', 'id'], ['mandates', 'id'], ['mandate_agencies', 'id'], ['mandate_documents', 'id'], ['candidates', 'id'],
-  ['candidate_mandates', 'id'], ['candidate_status_history', 'id'], ['candidate_files', 'id'], ['comments', 'id'], ['steps', 'id'], ['reminders', 'id'], ['recruitment_activities', 'id'], ['slate_tasks', 'id'], ['slate_done', 'id'],
+  ['candidate_mandates', 'id'], ['candidate_status_history', 'id'], ['candidate_files', 'id'], ['comments', 'id'], ['screening_findings', 'id'], ['mandate_criteria', 'id'], ['steps', 'id'], ['reminders', 'id'], ['recruitment_activities', 'id'], ['slate_tasks', 'id'], ['slate_done', 'id'],
   ['slate_overrides', 'id'], ['sop_documents', 'id'], ['sop_revisions', 'id'], ['notifications', 'id'], ['app_settings', 'user_id'], ['audit_log', 'id']];
 const KEEP_DAYS = 30, KEEP_MIN = 7, PAGE = 1000;
 

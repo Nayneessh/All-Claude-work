@@ -4,7 +4,7 @@ import { A, B, as, freshDb, q } from './harness';
 import { buildRestoreSql } from '../../scripts/restore-from-backup.mjs';
 import { runChecks, summarize, toMarkdown } from '../../scripts/health/check.mjs';
 
-const TABLES = ['allowed_emails', 'companies', 'agencies', 'config_options', 'mandates', 'mandate_agencies', 'mandate_documents', 'candidates', 'candidate_mandates', 'candidate_status_history', 'candidate_files', 'comments', 'steps', 'reminders',
+const TABLES = ['allowed_emails', 'companies', 'agencies', 'config_options', 'mandates', 'mandate_agencies', 'mandate_documents', 'candidates', 'candidate_mandates', 'candidate_status_history', 'candidate_files', 'comments', 'screening_findings', 'mandate_criteria', 'steps', 'reminders',
   'recruitment_activities', 'slate_tasks', 'slate_done', 'slate_overrides', 'sop_documents', 'sop_revisions', 'notifications', 'app_settings', 'audit_log'];
 
 describe('backup → restore round trip (the recovery procedure)', () => {
@@ -17,6 +17,8 @@ describe('backup → restore round trip (the recovery procedure)', () => {
     await rpc(`select public.slate_set_candidate_stage($1,$2,'rejected','Client rejection','not a fit')`, [c, m]);
     await rpc(`insert into public.slate_tasks (title, repeat, start_date, due_time) values ('Call HM','daily','2026-11-01','15:00') returning id`);
     await rpc(`select public.slate_ensure_sop()`);
+    await rpc(`select public.slate_save_mandate_criteria($1, $2::jsonb)`, [m, JSON.stringify([{ text: 'Has raised debt from banks', importance: 'must' }])]);
+    await rpc(`insert into public.screening_findings (candidate_id, mandate_id, key, topic, kind, verdict, magnitude, answer) values ($1,$2,'custom:x','Reason for leaving','general','better',3,'Wants a larger remit')`, [c, m]);
     // exactly what the backup function does: dump every table, in restore order
     const tables: Record<string, unknown[]> = {}; const counts: Record<string, number> = {};
     for (const t of TABLES) { const rows = (await src.query(`select * from public.${t} order by 1`)).rows; tables[t] = rows; counts[t] = rows.length; }
