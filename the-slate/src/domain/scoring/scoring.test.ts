@@ -122,4 +122,75 @@ describe('the fit score', () => {
     const t = screeningSheet(good, { name: 'Anita Deshpande', mandate: 'CFO — Aroma' }); expect(t).toMatch(/Screening sheet — Anita Deshpande/); expect(t).toMatch(/Why this score/); expect(t).toMatch(/Questions to ask/); expect(t).toMatch(/Probe/); expect(t).not.toMatch(/undefined/);
   });
   it('names the engine so old scores can be told apart', () => { expect(strong.engine).toBe(ENGINE); });
+
+  describe('extra criteria from the hiring manager', () => {
+    const who = { designation: 'Chief Financial Officer', current_location: 'Mumbai', expected_ctc: '2 crore' };
+    const plain = scoreFit(cfo(CV_CFO_STRONG, who));
+    const withCrit = (criteria: NonNullable<FitInput['criteria']>) => scoreFit({ ...cfo(CV_CFO_STRONG, who), criteria });
+    it('adds a part to the score only when there are criteria, and the parts still add up to 100', () => {
+      expect(plain.components.find((c) => c.key === 'criteria')!.ratio).toBeNull(); expect(plain.criteria).toEqual([]);
+      const r = withCrit([{ text: 'Middle East expansion', importance: 'must' }]); const c = r.components.find((x) => x.key === 'criteria')!;
+      expect(c.weight).toBeGreaterThan(5); expect(r.components.reduce((n, x) => n + x.weight, 0)).toBeGreaterThan(99.5); expect(r.components.reduce((n, x) => n + x.weight, 0)).toBeLessThan(100.5);
+    });
+    it('a met criterion keeps the score; a missing must-have lowers it, and says so in the reasons, the questions and the probes', () => {
+      const met = withCrit([{ text: 'IFRS, US GAAP', importance: 'must' }, { text: 'treasury', importance: 'important' }]); expect(met.criteria.every((c) => c.met === 'yes')).toBe(true); expect(met.score).toBeGreaterThanOrEqual(plain.score - 2);
+      const miss = withCrit([{ text: 'Middle East expansion', importance: 'must' }, { text: 'IFRS', importance: 'must' }]);
+      expect(miss.score).toBeLessThan(plain.score - 4); expect(miss.criteria.map((c) => `${c.text}:${c.met}`)).toEqual(['Middle East expansion:no', 'IFRS:yes']);
+      expect(miss.reasons.some((r) => /Missing what you asked for: Middle East expansion/.test(r.title))).toBe(true);
+      expect(miss.questions.find((q) => q.key === 'skill:middle east expansion')!.q).toMatch(/hiring manager also wants Middle East expansion/);
+      expect(miss.probes.map((p) => p.topic)).toContain('Your extra criteria not in the CV'); expect(miss.approach.join(' ')).toMatch(/Check what you added/);
+    });
+    it('a nice-to-have costs less than a must-have, and never asks a question', () => {
+      const must = withCrit([{ text: 'Middle East expansion', importance: 'must' }]); const nice = withCrit([{ text: 'Middle East expansion', importance: 'nice' }]);
+      expect(nice.score).toBeGreaterThanOrEqual(must.score); expect(nice.questions.some((q) => q.key === 'skill:middle east expansion')).toBe(false);
+    });
+    it('understands alternatives, plurals and the built-in skill list', () => {
+      const r = withCrit([{ text: 'GCC or Middle East', importance: 'important' }, { text: 'raising debt from banks', importance: 'important' }, { text: 'merger integrations', importance: 'important' }]);
+      expect(r.criteria.map((c) => c.met)).toEqual(['no', 'yes', 'yes']); // "raised INR 650 crore of debt from 11 banks"; "post-merger integration"
+    });
+    it('ignores blanks and meaningless text', () => { expect(withCrit([{ text: ' ', importance: 'must' }, { text: 'the', importance: 'must' }]).criteria).toEqual([]); });
+  });
+
+  describe('findings from the screening call', () => {
+    const who = { designation: 'Senior Manager – Finance', current_location: 'Pune', open_to_relocate: false };
+    const base = scoreFit(cfo(CV_CFO_PARTIAL, who)); const gap = base.questions.find((q) => q.kind === 'skill')!;
+    const run = (findings: NonNullable<FitInput['findings']>) => scoreFit({ ...cfo(CV_CFO_PARTIAL, who), findings });
+    it('every question and probe has a stable key, and a gap is a "skill" question', () => {
+      for (const q of base.questions) { expect(q.key).toMatch(/^(skill|q):/); expect(q.kind === 'skill' ? q.key.startsWith('skill:') : true).toBe(true); } for (const p of base.probes) expect(p.key).toMatch(/^p:/);
+      expect(new Set(base.questions.map((q) => q.key)).size).toBe(base.questions.length); expect(gap).toBeTruthy();
+    });
+    it('confirming a gap raises the score, closes it in the lists, and the question stays so the answer can be edited', () => {
+      const r = run([{ key: gap.key, topic: gap.key.slice(6), kind: 'skill', verdict: 'confirmed', magnitude: 0, answer: 'Ran treasury at a previous firm' }]);
+      expect(r.score).toBeGreaterThan(base.score); expect(r.baseScore).toBe(base.score); expect(r.adjustments).toHaveLength(1); expect(r.adjustments[0].delta).toBe(r.score - base.score);
+      expect(r.questions.some((q) => q.key === gap.key)).toBe(true); expect(r.missing.map((m) => m.toLowerCase())).not.toContain(gap.key.slice(6)); expect(r.matched.map((m) => m.toLowerCase())).toContain(gap.key.slice(6));
+    });
+    it('"partly" is worth half, and "does not have it" changes nothing for a gap the CV already lacked', () => {
+      const full = run([{ key: gap.key, topic: 't', kind: 'skill', verdict: 'confirmed', magnitude: 0, answer: '' }]); const half = run([{ key: gap.key, topic: 't', kind: 'skill', verdict: 'partial', magnitude: 0, answer: '' }]); const none = run([{ key: gap.key, topic: 't', kind: 'skill', verdict: 'not', magnitude: 0, answer: '' }]);
+      expect(half.score).toBeGreaterThan(base.score); expect(half.score).toBeLessThan(full.score); expect(none.score).toBe(base.score);
+    });
+    it('finding that a skill the CV only claimed is not real lowers the score', () => {
+      const strong = scoreFit(cfo(CV_CFO_STRONG, { designation: 'Chief Financial Officer', current_location: 'Mumbai' })); const t = strong.matched.find((m) => /IFRS/i.test(m))!;
+      const r = scoreFit({ ...cfo(CV_CFO_STRONG, { designation: 'Chief Financial Officer', current_location: 'Mumbai' }), findings: [{ key: `skill:${t.toLowerCase()}`, topic: t, kind: 'skill', verdict: 'not', magnitude: 0, answer: 'Only watched the audit team do it' }] });
+      expect(r.score).toBeLessThan(strong.score); expect(r.adjustments[0].delta).toBeLessThan(0);
+    });
+    it('a general finding moves the score by its size, within ±15 overall', () => {
+      const up = run([{ key: 'q:notice', topic: 'Notice period', kind: 'general', verdict: 'better', magnitude: 5, answer: 'Can join in 30 days' }]); expect(up.score).toBe(base.score + 5); expect(up.adjustments[0].delta).toBe(5);
+      const down = run([{ key: 'q:motivation', topic: 'Motivation', kind: 'general', verdict: 'worse', magnitude: 6, answer: 'Vague about why' }]); expect(down.score).toBe(base.score - 6);
+      const lots = run([1, 2, 3, 4].map((i) => ({ key: `custom:${i}`, topic: `t${i}`, kind: 'general' as const, verdict: 'better' as const, magnitude: 6, answer: '' }))); expect(lots.score).toBe(Math.min(100, base.score + 15));
+      expect(run([{ key: 'q:notice', topic: 'x', kind: 'general', verdict: 'neutral', magnitude: 0, answer: '' }]).score).toBe(base.score);
+    });
+    it('the recruiter\'s findings are always among the five reasons, first, with their words', () => {
+      const r = run([{ key: 'q:notice', topic: 'Notice period', kind: 'general', verdict: 'better', magnitude: 5, answer: 'Can join in 30 days' }]);
+      expect(r.reasons).toHaveLength(5); expect(r.reasons[0].source).toBe('call'); expect(r.reasons[0].title).toMatch(/Your call: Notice period/); expect(r.reasons[0].detail).toMatch(/Can join in 30 days/);
+    });
+    it('cannot lift a clearly different line of work above the cap', () => {
+      const r = scoreFit({ ...cfo(CV_DEV, { designation: 'Senior Software Engineer', current_location: 'Mumbai' }), findings: [{ key: 'custom:a', topic: 'Keen', kind: 'general', verdict: 'better', magnitude: 10, answer: '' }, { key: 'custom:b', topic: 'Keen 2', kind: 'general', verdict: 'better', magnitude: 10, answer: '' }] });
+      expect(r.score).toBeLessThanOrEqual(30);
+    });
+    it('is deterministic, and the screening sheet carries the findings and criteria', () => {
+      const f = [{ key: gap.key, topic: 'Treasury', kind: 'skill' as const, verdict: 'confirmed' as const, magnitude: 0, answer: 'Yes, 4 years' }];
+      expect(run(f)).toEqual(run(f)); const t = screeningSheet(scoreFit({ ...cfo(CV_CFO_PARTIAL, who), findings: f, criteria: [{ text: 'Middle East expansion', importance: 'must' }] }), { name: 'V', mandate: 'CFO' });
+      expect(t).toMatch(/Findings from the call — score \d+% → \d+%/); expect(t).toMatch(/Yes, 4 years/); expect(t).toMatch(/Your extra criteria for this mandate/); expect(t).toMatch(/\[not shown\] Middle East expansion/);
+    });
+  });
 });

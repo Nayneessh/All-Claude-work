@@ -29,9 +29,9 @@ export function countCaps(raw: string, token: string): number {
   return raw.match(re)?.length ?? 0;
 }
 /** How many times the entry (any of its wordings) appears in the text. */
-export function countEntry(p: Prepared, e: { phrases: string[][]; caps: string[] }): number {
+export function countEntry(p: Prepared, e: { phrases: string[][]; caps: string[]; /** how far apart the words of a phrase may be (default 2) */ window?: number }): number {
   let n = 0;
-  for (const ph of e.phrases) { if (!p.set.has(ph[0])) continue; n += countPhrase(p, ph, ph.length > 1 ? 2 : 1); }
+  for (const ph of e.phrases) { if (!p.set.has(ph[0])) continue; n += countPhrase(p, ph, ph.length > 1 ? (e.window ?? 2) : 1); }
   for (const c of e.caps) n += countCaps(p.raw, c);
   return n;
 }

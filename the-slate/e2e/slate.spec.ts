@@ -107,7 +107,7 @@ test('mandate: JD can be viewed, replaced (history kept) and cards show the colo
   await expect(card.locator('.band')).toHaveCSS('background-color', 'rgb(123, 30, 46)'); // Critical = maroon
   await page.screenshot({ path: 'test-results/shots/mandates.png', fullPage: true });
   await card.click();
-  await page.locator('input[type=file][hidden]').first().setInputFiles({ name: 'jd-v2.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK\u0003\u0004 test') });
+  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles({ name: 'jd-v2.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK\u0003\u0004 test') });
   await page.getByRole('button', { name: 'Replace' }).last().click().catch(() => {});
   await expect(page.getByText('jd-v2.docx').first()).toBeVisible();
   await expect(page.getByText(/1 earlier version/)).toBeVisible();
@@ -116,7 +116,7 @@ test('mandate: JD can be viewed, replaced (history kept) and cards show the colo
   const { data } = await db.from('mandate_documents').select('file_name,is_current').eq('mandate_id', mm!.id).order('created_at'); const cur = data!.filter((d) => d.is_current);
   expect(cur.map((d) => d.file_name)).toEqual(['jd-v2.docx']); expect(data).toHaveLength(2);
   // an unsupported file is refused
-  await page.locator('input[type=file][hidden]').first().setInputFiles({ name: 'virus.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') });
+  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles({ name: 'virus.exe', mimeType: 'application/x-msdownload', buffer: Buffer.from('MZ') });
   await expect(page.getByText(/Only PDF and Word/)).toBeVisible();
 });
 
@@ -357,7 +357,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   // 1 — no JD yet: the page says what to do
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('No JD uploaded')).toBeVisible();
   // 2 — upload the JD (read on this device)
-  await page.locator('input[type=file]').first().setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
   const jdRow = (await db.from('mandate_documents').select('id').eq('mandate_id', mid).eq('is_current', true).single()).data!;
   await expect.poll(async () => ((await db.from('mandate_document_text').select('body').eq('doc_id', jdRow.id)).data ?? []).length, { message: 'the JD text was saved' }).toBe(1);
   // 3 — bulk-upload four CVs to this mandate; each is scored the moment it is saved
@@ -394,7 +394,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so
-  await page.locator('input[type=file]').first().setInputFiles(FIT('jd-dev.pdf')); await expect(page.getByRole('dialog')).toContainText('Replace the job description?'); await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
+  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-dev.pdf')); await expect(page.getByRole('dialog')).toContainText('Replace the job description?'); await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
   await expect(page.getByText('JD replaced')).toBeVisible(); await expect(page.getByText(/Scored 4 candidates/)).toBeVisible({ timeout: 60_000 });
   await expect(rows.first().locator('td:first-child')).toContainText(`${TA} Karthik`); const order2 = await rows.locator('td:first-child').allInnerTexts(); expect(order2[0]).toContain(`${TA} Karthik`);
   expect(await pct(rows.first().locator('.fit'))).toBeGreaterThanOrEqual(70); expect(await pct(rows.last().locator('.fit'))).toBeLessThan(40);

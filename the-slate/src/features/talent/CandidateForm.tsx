@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../data/api';
 import { parseCandidate } from '../../data/nlClient';
@@ -65,7 +65,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
   const cvStart: Form = { ...blank(presetMandateId), ...Object.fromEntries(Object.entries(cv?.result?.fields ?? {}).filter(([, v]) => !!v)) } as Form;
   const [draft, setDraft, clearDraft] = useDraft<Form>(editing ? `cand-${candidate!.id}` : 'cand-new', editing ? fromCand(candidate!) : blank(presetMandateId));
   const [f, setF] = useState<Form>(cv ? cvStart : editing || !presetMandateId ? draft : { ...draft, mandate_id: presetMandateId });
-  const [cvFile, setCvFile] = useState<File | undefined>(cv?.file);
+  const [cvFile, setCvFile] = useState<File | undefined>(cv?.file); const [cvText, setCvText] = useState<string | undefined>(cv?.text); const [readingCv, setReadingCv] = useState(false); const cvInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'quick' | 'form'>(startInQuick && !editing && !cv ? 'quick' : 'form');
   const [text, setText] = useState(''); const [parse, setParse] = useState<ParseResult<CandidateInput> | null>((cv?.result as unknown as ParseResult<CandidateInput>) ?? null); const [parsing, setParsing] = useState(false);
   const [dirty, setDirty] = useState(!!cv); const [errors, setErrors] = useState<Record<string, string>>({}); const [dup, setDup] = useState<{ id: string; name: string; by: string } | null>(null); const [dupOk, setDupOk] = useState(false);
@@ -77,6 +77,17 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
   const miss = (k: string) => !!parse && parse.missing.includes(k) && !(f as unknown as Record<string, unknown>)[k];
   const openMandates = (mandates.data ?? []);
 
+  /** "Have the CV?" — read it on this device and fill the empty fields from it; the file is attached and saved with the candidate. Anything already typed is kept. */
+  async function fillFromCv(file: File | undefined) {
+    if (!file) return; if (cvInput.current) cvInput.current.value = ''; setReadingCv(true);
+    const { readCv } = await import('../../lib/cvImport'); const r = await readCv(file); setReadingCv(false);
+    if (!r.ok && r.reason === 'invalid') { toast.error(r.message); return; }
+    setCvFile(file); setDirty(true);
+    if (!r.ok) { setCvText(undefined); toast.warn(r.message); return; }
+    setCvText(r.text); setParse(r.result as unknown as ParseResult<CandidateInput>);
+    const n: Form = { ...f }; for (const [k, v] of Object.entries(r.result.fields)) { if (v && !(n as unknown as Record<string, unknown>)[k]) (n as unknown as Record<string, unknown>)[k] = v; }
+    setF(n); if (!cv) setDraft(n); setErrors({});
+  }
   async function understand() {
     if (!text.trim()) return; setParsing(true);
     const r = await parseCandidate(text, { today, sources, mandates: openMandates.filter((m) => m.status !== 'cancelled').map((m) => ({ id: m.id, title: m.title, company: m.company_name })) });
@@ -99,7 +110,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
     if (id) {
       discard(); setDirty(false);
       // the CV travels with the new candidate; if it cannot be stored the candidate is still saved and the CV can be added from the profile
-      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile, cv?.file === cvFile ? cv.text : undefined); if (f.mandate_id) { const best = await scoreAfterCv(id, cv?.file === cvFile && cv.text ? { id: fid, text: cv.text } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
+      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile, cvText); if (f.mandate_id) { const best = await scoreAfterCv(id, cvText ? { id: fid, text: cvText } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
       onSaved(id);
     }
   }
@@ -116,6 +127,9 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
         </div>)}
       {tab === 'form' && (
         <div className="stack">
+          {!editing && !cvFile && <div className="cv-drop small-drop" role="region" aria-label="Fill the form from a CV"><div className="cv-txt"><b>Have the CV?</b><span className="small muted">Upload it and the details are filled in for you to check. It is read on this device and saved with the candidate{f.mandate_id ? ' against this mandate' : ''}.</span></div>
+            <input ref={cvInput} type="file" hidden aria-label="Upload a CV to fill this form" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => fillFromCv(e.target.files?.[0])} />
+            <button type="button" className="btn" onClick={() => cvInput.current?.click()} disabled={readingCv}>{readingCv ? <><span className="spinner" /> Reading…</> : <><Icon n="upload" size={15} /> Upload a CV</>}</button></div>}
           {cvFile && <div className="cv-file" role="status"><Icon n="file" size={16} /><span className="trunc" style={{ maxWidth: 260 }}>{cvFile.name}</span><span className="muted tiny">{fmtBytes(cvFile.size)} · saved with the candidate</span><button type="button" className="btn xs" onClick={() => setCvFile(undefined)}>Don’t attach</button></div>}
           {cv?.note && <div className="banner warn" role="status">{cv.note}</div>}
           {parse && <ParseBanner r={parse as never} onDismiss={() => setParse(null)} />}

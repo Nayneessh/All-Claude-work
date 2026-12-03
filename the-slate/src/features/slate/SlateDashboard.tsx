@@ -61,7 +61,7 @@ function SlateTrends({ tasks, overrides, done, today }: { tasks: Task[]; overrid
   const cmp = { cur: t.pct, prev: t.prevPct ?? 0, delta: t.prevPct === null ? 0 : t.pct - t.prevPct, pct: t.prevPct === null || t.prevPct === 0 ? null : Math.round(((t.pct - t.prevPct) / t.prevPct) * 100) };
   const doneSeries = countByBucket(done.filter((d) => !d.undone_at).map((d) => d.day), bucketsFor(today, days * 2)); const doneLabels = bucketsFor(today, days * 2).map((b) => b.long);
   return (
-    <div className="stack" style={{ gap: 12 }}>
+    <div className="stack dash-skin" style={{ gap: 12 }}>
       <div className="row wrap"><h2 style={{ fontSize: 14, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--gold-2)' }}>Productivity trends</h2>
         <div className="right"><div className="seg" role="group" aria-label="Period">{([7, 30] as const).map((d) => <button type="button" key={d} className={days === d ? 'on' : ''} aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>)}</div></div></div>
       <div className="stat-tiles" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>

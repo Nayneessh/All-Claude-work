@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { ALL_RECRUITMENT_KEYS, K, useAction, useAgencies, useConfig, useMandate, useMandateAgencies, usePipeline, useSettings, useToday } from '../../data/hooks';
 import { BAND_META, computeBand, computeClock } from '../../domain/mandateClock';
-import type { Step } from '../../domain/types';
+import type { PipelineRow, Step } from '../../domain/types';
 import { fmtDate, fmtDateTime, fmtDateShort, fmtTime } from '../../lib/time';
 import { validateDocument } from '../../lib/storage';
 import { Chip, Empty, ErrorBox, Field, Icon, Loading, Progress, Ring, Section, Select, Tabs, TextArea, TextInput } from '../../ui/kit';
@@ -17,8 +17,11 @@ import { useConfirm } from '../../ui/Confirm';
 import { useToast } from '../../ui/Toast';
 import { FitBadge, FitDrawer } from '../fit/FitReport';
 import { fitState, inputsKey, scoreMany } from '../fit/scoring';
+import { CriteriaDialog, importanceLabel } from './CriteriaDialog';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm } from '../talent/CandidateForm';
+import { StageDialog } from '../talent/StageDialog';
+import { useCvIntake } from '../talent/CvIntake';
 import { MandateForm } from './MandateForm';
 import { bandStyle, stateChip, urgencyChip } from './MandateCard';
 
@@ -41,12 +44,18 @@ export default function MandateDetail() {
   const comments = useQuery({ queryKey: ['mandate-detail', 'comments', id], queryFn: () => api.comments({ mandateId: id }), enabled: !!id && tab === 'comments' });
   const funnel = useQuery({ queryKey: ['funnel', id], queryFn: () => api.funnel(id), enabled: !!id && tab === 'candidates' });
   const [comment, setComment] = useState('');
-  const refresh = [...ALL_RECRUITMENT_KEYS, ['mandate-detail'], K.mandateAgencies, ['scores'], ['fit'], ['cv-ids']];
+  const refresh = [...ALL_RECRUITMENT_KEYS, ['mandate-detail'], K.mandateAgencies, ['scores'], ['fit'], ['cv-ids'], ['criteria'], ['mandate-findings'], ['findings']];
   // fit scores: who has a CV, what each is scored at, and whether that score still matches the CV and JD
   const toast = useToast();
   const candIds = (pipe.data ?? []).filter((p) => p.mandate_id === id).map((p) => p.candidate_id);
   const scores = useQuery({ queryKey: ['scores', id], queryFn: () => api.mandateScores(id!), enabled: !!id });
+  const criteria = useQuery({ queryKey: ['criteria', id], queryFn: () => api.criteria(id!), enabled: !!id });
+  const allFindings = useQuery({ queryKey: ['mandate-findings', id], queryFn: () => api.mandateFindings(id!), enabled: !!id });
+  const [critOpen, setCritOpen] = useState(false);
   const cvIds = useQuery({ queryKey: ['cv-ids', id, candIds.join(',')], queryFn: () => api.cvIds(candIds), enabled: !!id && candIds.length > 0 });
+  const [stageRow, setStageRow] = useState<PipelineRow | null>(null); // "Update status" without leaving the mandate
+  const added = async (cid: string) => { void cid; await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('Candidate added to this mandate'); };
+  const intake = useCvIntake({ presetMandateId: id, onSaved: added, afterBatch: () => { void Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); } });
   const [fitOpen, setFitOpen] = useState<{ candidateId: string; who: string; stale: boolean } | null>(null); const [scoring, setScoring] = useState<{ done: number; total: number } | null>(null); const [byFit, setByFit] = useState(true);
 
   if (q.isLoading) return <Loading />;
@@ -60,8 +69,9 @@ export default function MandateDetail() {
   const older = (docs.data ?? []).filter((d) => !d.is_current);
   const stageLabel = (k: string) => cfg.allStages.find((s) => s.key === k)?.label ?? k;
   const scoreMap = new Map((scores.data ?? []).map((s) => [s.candidate_id, s]));
-  const fitReady = !!scores.data && !!docs.data && (cands.length === 0 || !!cvIds.data); // until all three are in, show nothing about fit rather than a wrong flash
-  const fitRows = cands.map((c) => ({ c, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m)) }));
+  const findingsBy = new Map<string, NonNullable<typeof allFindings.data>>(); for (const f of allFindings.data ?? []) findingsBy.set(f.candidate_id, [...(findingsBy.get(f.candidate_id) ?? []), f]);
+  const fitReady = !!scores.data && !!docs.data && !!criteria.data && !!allFindings.data && (cands.length === 0 || !!cvIds.data); // until all three are in, show nothing about fit rather than a wrong flash
+  const fitRows = cands.map((c) => ({ c, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m, { criteria: criteria.data ?? [], findings: findingsBy.get(c.candidate_id) ?? [] })) }));
   const todo = fitReady ? fitRows.filter((r) => r.state === 'unscored' || r.state === 'stale') : []; const staleN = todo.filter((r) => r.state === 'stale').length; const noCvN = fitReady ? fitRows.filter((r) => r.state === 'no_cv').length : 0;
   const ranked = byFit && fitRows.some((r) => r.score); const shown = ranked ? [...fitRows].sort((a, b) => (b.score?.score ?? -1) - (a.score?.score ?? -1)) : fitRows;
   /** Scores the given candidates against the current JD, one after another, on this device. */
@@ -115,6 +125,7 @@ export default function MandateDetail() {
       <div className="row"><button className="btn sm" onClick={() => nav('/mandates')}><Icon n="back" size={15} /> Mandates</button>
         <div className="right row wrap"><DashButton />
           <button className="btn" onClick={() => setAddCand(true)}><Icon n="plus" size={15} /> Add candidate</button>
+          <button className="btn" onClick={intake.choose} disabled={intake.reading} title="Upload one CV (the form is filled in for you) or several at once — they are added to this mandate"><Icon n="upload" size={15} /> {intake.reading ? 'Reading…' : 'Upload CVs'}</button>
           <button className="btn" onClick={() => setStatusDlg(true)}>Change status</button>
           <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>
           <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></div></div>
@@ -160,13 +171,13 @@ export default function MandateDetail() {
                   : <div className="row wrap small muted"><span className="grow">{fitRows.some((r) => r.score) ? `Ranked by fit with “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.` : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
                 {ranked && <div className="row"><button className="btn xs" onClick={() => setByFit(false)}>Show in the order added</button></div>}
                 {!ranked && fitRows.some((r) => r.score) && <div className="row"><button className="btn xs" onClick={() => setByFit(true)}>Rank by fit</button></div>}
-                {cands.length === 0 ? <Empty title="No candidates yet"><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button></Empty> :
+                {cands.length === 0 ? <Empty title="No candidates yet"><div className="row wrap" style={{ justifyContent: 'center' }}><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button><button className="btn" onClick={intake.choose}><Icon n="upload" size={15} /> Upload CVs</button></div></Empty> :
                   <div className="scroll-x"><table className="t"><thead><tr><th>Candidate</th><th title="How well the CV fits the job description">Fit</th><th className="hide-sm">Current role</th><th>Stage</th><th>Status</th><th className="hide-sm">Source</th><th className="hide-sm">Updated</th><th><span className="sr-only">Remove</span></th></tr></thead>
                     <tbody>{shown.map(({ c, score, state }, i) => (
                       <tr key={c.association_id} className="click" onClick={() => nav(`/talent/${c.candidate_id}`)}>
                         <td><b>{ranked && score ? <span className="muted tiny">#{i + 1} </span> : null}{c.name}</b></td>
                         <td><FitBadge score={score?.score} band={score?.band} state={fitReady ? state : undefined} onClick={score ? () => setFitOpen({ candidateId: c.candidate_id, who: c.name, stale: state === 'stale' }) : undefined} /></td><td className="small dim hide-sm">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
-                        <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip></td>
+                        <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip> <button className="btn xs" onClick={(e) => { e.stopPropagation(); setStageRow(c); }} aria-label={`Update status of ${c.name}`} title="Change this candidate's stage or status here — no need to open the profile">Update status</button></td>
                         <td className="small hide-sm">{c.source ?? '—'}</td><td className="small muted hide-sm">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td>
                         <td><button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button></td></tr>))}</tbody></table></div>}
               </div>)}
@@ -184,12 +195,16 @@ export default function MandateDetail() {
         </div>
 
         <div className="stack">
-          <Section title="Job description" actions={<><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={14} /> {current ? 'Replace' : 'Upload'}</button></>}>
+          <Section title="Job description" actions={<><input ref={fileRef} type="file" hidden aria-label="Upload the job description" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={14} /> {current ? 'Replace' : 'Upload'}</button></>}>
             {current ? (
               <div className="stack-s"><div className="row"><Icon n="file" /><div className="grow"><div className="bold trunc">{current.file_name}</div><div className="tiny muted">{((current.size ?? 0) / 1024).toFixed(0)} KB · uploaded {fmtDateTime(current.created_at, settings.timezone)}</div></div></div>
                 <div className="row wrap"><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, false)}>View</button><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, true)}><Icon n="download" size={14} /> Download</button><button className="btn sm danger-ghost" onClick={() => removeJd(current)} aria-label={`Delete ${current.file_name}`}><Icon n="trash" size={14} /> Delete</button></div>
                 {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button><button className="btn xs danger-ghost" onClick={() => removeJd(d)} aria-label={`Delete ${d.file_name}`}><Icon n="trash" size={12} /></button></div>)}</details>}
               </div>) : <Empty title="No JD uploaded">PDF or Word, up to 10 MB. Stored privately.</Empty>}
+          </Section>
+          <Section title="What else to look for" sub="beyond the JD" actions={<button className="btn sm" onClick={() => setCritOpen(true)}><Icon n="edit" size={14} /> {(criteria.data ?? []).length ? 'Edit' : 'Add'}</button>}>
+            {(criteria.data ?? []).length === 0 ? <div className="small muted">Nothing beyond the job description yet. After you speak to the hiring manager, add what else they want — it counts in every candidate’s fit score.</div>
+              : <div className="crit-chips">{criteria.data!.map((c) => <Chip key={c.id} tone={c.importance === 'must' ? 'gold' : c.importance === 'nice' ? undefined : 'info'} title={importanceLabel(c.importance)}>{c.importance === 'must' ? '★ ' : ''}{c.text}</Chip>)}</div>}
           </Section>
           <Section title="Consultants & agencies" actions={<AddConsultant mandateId={m.id} refresh={refresh} />}>
             {myLinks.length === 0 ? <div className="muted small">Not shared with any external consultant.</div> : <div className="stack-s">{myLinks.map((l) => (
@@ -202,7 +217,10 @@ export default function MandateDetail() {
       </div>
 
       {edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
-      {addCand && <CandidateForm presetMandateId={m.id} onClose={() => setAddCand(false)} onSaved={(cid) => { setAddCand(false); nav(`/talent/${cid}`); }} />}
+      {addCand && <CandidateForm presetMandateId={m.id} onClose={() => setAddCand(false)} onSaved={(cid) => { setAddCand(false); void added(cid); }} />}
+      {critOpen && <CriteriaDialog mandateId={m.id} current={criteria.data ?? []} hasCandidates={cands.length > 0} onClose={() => setCritOpen(false)} onSaved={async () => { setCritOpen(false); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); const have = await api.cvIds(candIds); const rows = fitRows.filter((r) => have.has(r.c.candidate_id)); if (current && rows.length) await scoreAll(rows); }} />}
+      {stageRow && <StageDialog row={stageRow} intent="update" onClose={() => setStageRow(null)} />}
+      {intake.input}{intake.dialogs}
       {statusDlg && <StatusDialog m={m} onClose={() => setStatusDlg(false)} />}
       {fitOpen && <FitDrawer candidateId={fitOpen.candidateId} mandateId={m.id} who={fitOpen.who} mandate={m.title} stale={fitOpen.stale} onClose={() => setFitOpen(null)} onChanged={() => Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })))} />}
       {fmtTime('00:00') && null}

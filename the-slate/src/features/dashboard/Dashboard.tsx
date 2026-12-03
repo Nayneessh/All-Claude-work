@@ -41,8 +41,9 @@ export function DashboardView({ mode = 'page', initialTab = 'mandates' }: { mode
   const labelFor = (k: keyof DashFilter, v: string): string => (k === 'state' ? STATE_META.find((s) => s.key === v)?.label ?? v : k === 'status' ? ({ active: 'In process', on_hold: 'On hold', dropped: 'Dropped out' } as Record<string, string>)[v] ?? v[0].toUpperCase() + v.slice(1) : k === 'urgency' ? v : labels.get(`${k}|${v}`) ?? v);
 
   return (
-    <div className="stack" style={{ gap: 14 }}>
-      <div className="row wrap">{mode === 'page' && <h1>Dashboard</h1>}<span className="muted">{sample ? 'Showing made-up sample records' : 'Everything below is calculated live from your records'}</span></div>
+    <div className="stack dash-skin" style={{ gap: 14 }}>
+      <div className="row wrap">{mode === 'page' && <h1>Dashboard</h1>}<span className="muted">{sample ? 'Showing made-up sample records' : 'Everything below is calculated live from your records'}</span>
+        <span className="right row dash-pills"><span className={`pill ${sample ? 'sample' : 'live'}`}>{sample ? 'SAMPLE' : <><i className="live-dot" aria-hidden="true" /> LIVE</>}</span><span className="pill">Last {RANGES.find((r) => r.key === range)?.label ?? ''}</span></span></div>
       <Tabs value={tab} onChange={(v) => setParam('tab', v === 'mandates' ? null : v)} tabs={[{ value: 'mandates', label: 'Mandates' }, { value: 'candidates', label: 'Candidates' }]} />
       <DashBar range={range} onRange={(r) => setParam('range', r === '30d' ? null : r)} sample={sample} onSample={(on) => { setSample(on); setFilter({}); setParam('sample', on ? '1' : null); }} filter={filter} labelFor={labelFor}
         onClear={() => setFilter({})} onRemove={(k) => setFilter((f) => ({ ...f, [k]: undefined }))}

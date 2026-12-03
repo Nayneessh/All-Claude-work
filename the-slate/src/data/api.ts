@@ -2,7 +2,7 @@ import { supabase, must, friendlyError } from '../lib/supabase';
 import { jdStore, cvStore, safeName, docMime } from '../lib/storage';
 import { mergeSettings } from '../lib/settings';
 import type { Activity, Agency, AppNotification, Candidate, CandidateFile, Comment, ConfigKind, ConfigOption, MandateAgency, MandateDocument, MandateRow, PipelineRow,
-  FitScoreFull, FitScoreRow, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
+  FitScoreFull, FitScoreRow, MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
 import type { MandateInput } from '../domain/nl/mandateParser';
 import type { CandidateInput } from '../domain/nl/candidateParser';
 import type { FunnelRow, ActivityRow } from '../domain/analytics';
@@ -114,6 +114,13 @@ export const api = {
   mandateScores: (mandateId: string) => must(supabase.from('candidate_scores').select('candidate_id,mandate_id,score,band,engine,cv_file_id,jd_doc_id,inputs_key,computed_at').eq('mandate_id', mandateId)) as Promise<FitScoreRow[]>,
   candidateScores: (candidateId: string) => must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId)) as Promise<FitScoreFull[]>,
   fit: async (candidateId: string, mandateId: string) => (await must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId).eq('mandate_id', mandateId).maybeSingle())) as FitScoreFull | null,
+  // extra criteria for a mandate (beyond the JD) and the recruiter's findings after a screening call — both feed the score
+  criteria: (mandateId: string) => must(supabase.from('mandate_criteria').select('id,mandate_id,text,importance,position').eq('mandate_id', mandateId).order('position')) as Promise<MandateCriterion[]>,
+  saveCriteria: async (mandateId: string, list: { text: string; importance: 'must' | 'important' | 'nice' }[]) => (await must(supabase.rpc('slate_save_mandate_criteria', { p_mandate: mandateId, p: list }))) as number,
+  findings: (candidateId: string, mandateId: string) => must(supabase.from('screening_findings').select('id,candidate_id,mandate_id,key,topic,kind,verdict,magnitude,answer,updated_at').eq('candidate_id', candidateId).eq('mandate_id', mandateId).order('created_at')) as Promise<ScreeningFinding[]>,
+  mandateFindings: (mandateId: string) => must(supabase.from('screening_findings').select('id,candidate_id,mandate_id,key,topic,kind,verdict,magnitude,answer,updated_at').eq('mandate_id', mandateId)) as Promise<ScreeningFinding[]>,
+  saveFinding: async (f: { candidate_id: string; mandate_id: string; key: string; topic: string; kind: 'skill' | 'general'; verdict: ScreeningFinding['verdict']; magnitude: number; answer: string }) => { await must(supabase.from('screening_findings').upsert(f, { onConflict: 'candidate_id,mandate_id,key' }).select('id')); },
+  deleteFinding: async (id: string) => { await must(supabase.from('screening_findings').delete().eq('id', id).select('id')); },
   saveFit: async (r: Omit<FitScoreFull, 'computed_at'>) => { await must(supabase.from('candidate_scores').upsert({ ...r, computed_at: new Date().toISOString() }, { onConflict: 'candidate_id,mandate_id' }).select('score')); },
   cvUrl: (path: string, download?: string) => cvStore.url(path, { download }),
 
@@ -201,11 +208,11 @@ export const api = {
   exportRecord: async (kind: 'candidate' | 'mandate', id: string) => {
     const stamp = { exported_at: new Date().toISOString(), note: 'A copy taken before deleting. Stored files (CV / JD) are not included; their names are.' };
     if (kind === 'candidate') {
-      const [candidate, pipeline, history, comments, files, steps] = await Promise.all([api.candidate(id), api.candidatePipeline(id), api.history(id), api.comments({ candidateId: id }), api.files(id), api.steps({ candidateId: id })]);
-      return { ...stamp, kind, candidate, pipeline, history, comments, files: files.map((f) => ({ file_name: f.file_name, size: f.size, created_at: f.created_at })), steps };
+      const [candidate, pipeline, history, comments, files, steps, findings] = await Promise.all([api.candidate(id), api.candidatePipeline(id), api.history(id), api.comments({ candidateId: id }), api.files(id), api.steps({ candidateId: id }), must(supabase.from('screening_findings').select('mandate_id,topic,kind,verdict,magnitude,answer,updated_at').eq('candidate_id', id))]);
+      return { ...stamp, kind, candidate, pipeline, history, comments, files: files.map((f) => ({ file_name: f.file_name, size: f.size, created_at: f.created_at })), steps, screening_findings: findings };
     }
-    const [mandate, pipe, documents, comments, steps] = await Promise.all([api.mandate(id), api.pipeline(), api.documents(id), api.comments({ mandateId: id }), api.steps({ mandateId: id })]);
-    return { ...stamp, kind, mandate, candidates: pipe.filter((p) => p.mandate_id === id), documents: documents.map((d) => ({ file_name: d.file_name, kind: d.kind, size: d.size, created_at: d.created_at })), comments, steps };
+    const [mandate, pipe, documents, comments, steps, criteria, findings] = await Promise.all([api.mandate(id), api.pipeline(), api.documents(id), api.comments({ mandateId: id }), api.steps({ mandateId: id }), api.criteria(id), api.mandateFindings(id)]);
+    return { ...stamp, kind, mandate, candidates: pipe.filter((p) => p.mandate_id === id), documents: documents.map((d) => ({ file_name: d.file_name, kind: d.kind, size: d.size, created_at: d.created_at })), comments, steps, extra_criteria: criteria, screening_findings: findings };
   },
 
   // ---------------------------------------------------------------- notifications, SOP, push, audit, backups
@@ -232,7 +239,7 @@ export const api = {
 };
 
 /** Every table a user owns, for the "download everything" export. */
-export const EXPORT_TABLES = ['companies', 'agencies', 'mandates', 'mandate_agencies', 'mandate_documents', 'candidates', 'candidate_mandates', 'candidate_status_history', 'candidate_files', 'comments',
+export const EXPORT_TABLES = ['mandate_criteria', 'screening_findings', 'companies', 'agencies', 'mandates', 'mandate_agencies', 'mandate_documents', 'candidates', 'candidate_mandates', 'candidate_status_history', 'candidate_files', 'comments',
   'steps', 'reminders', 'recruitment_activities', 'config_options', 'slate_tasks', 'slate_done', 'slate_overrides', 'sop_documents', 'notifications', 'app_settings', 'audit_log'] as const;
 export async function exportEverything(): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {};

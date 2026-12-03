@@ -92,6 +92,10 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyInApp: true, idleLogoutMinutes: 0, joiningAlertDays: [7, 1, 0], defaultCountryCode: '91', numberClickOpens: 'call', whatsappGreeting: '',
 };
 
+/** What the recruiter found out after speaking to a candidate: the answer to one gap or question, and what it means for the score. */
+export interface ScreeningFinding { id: string; candidate_id: string; mandate_id: string; key: string; topic: string; kind: 'skill' | 'general'; verdict: 'confirmed' | 'partial' | 'not' | 'better' | 'neutral' | 'worse'; magnitude: number; answer: string; updated_at: string }
+/** An extra thing to look for in the CVs of a mandate, beyond its job description. */
+export interface MandateCriterion { id: string; mandate_id: string; text: string; importance: 'must' | 'important' | 'nice'; position: number }
 /** A stored fit score (the list view leaves out the full explanation, which is only fetched when one score is opened). */
 export interface FitScoreRow { candidate_id: string; mandate_id: string; score: number; band: 'strong' | 'good' | 'possible' | 'weak'; engine: string; cv_file_id: string | null; jd_doc_id: string | null; inputs_key: string | null; computed_at: string }
 export interface FitScoreFull extends FitScoreRow { result: import('./scoring').FitResult }

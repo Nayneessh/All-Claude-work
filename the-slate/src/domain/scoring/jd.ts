@@ -3,7 +3,7 @@ import { LADDER } from './vocab';
 import { isStop, lines, normalise, prepare, pretty, stems, tokenize, type Prepared } from './text';
 
 /** One thing the job description asks for. */
-export interface JdTerm { label: string; kind: Kind; phrases: string[][]; caps: string[]; soft: boolean; /** how much the JD cares: 1 is an ordinary mention */ weight: number; must: boolean; nice: boolean; /** appears among the job's responsibilities */ resp: boolean; mentions: number; inTitle: boolean }
+export interface JdTerm { label: string; kind: Kind; phrases: string[][]; caps: string[]; /** how far apart the words of a phrase may be (default 2) */ window?: number; soft: boolean; /** how much the JD cares: 1 is an ordinary mention */ weight: number; must: boolean; nice: boolean; /** appears among the job's responsibilities */ resp: boolean; mentions: number; inTitle: boolean }
 export interface JdProfile {
   title: string; skills: JdTerm[]; industries: JdTerm[]; degrees: JdTerm[];
   years: { min: number | null; max: number | null; text: string | null };

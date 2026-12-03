@@ -5,7 +5,7 @@ import { useAction } from '../../data/hooks';
 import { ENGINE } from '../../domain/scoring';
 import type { Candidate, PipelineRow } from '../../domain/types';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
-import { FitBadge, FitReport } from './FitReport';
+import { FitBadge, FitLive } from './FitReport';
 import { inputsKey, scoreCandidate } from './scoring';
 
 /** "Fit & screening" on a candidate's profile: for every mandate they are on — the score, the reasons, the approach, the questions to ask, what to probe. */
@@ -25,9 +25,11 @@ function FitRow({ candidate, row, cvId, hasCv }: { candidate: Candidate; row: Pi
   const jd = useQuery({ queryKey: ['cur-jd', row.mandate_id], queryFn: () => api.currentJd(row.mandate_id) });
   const m = useQuery({ queryKey: ['mandate', row.mandate_id], queryFn: () => api.mandate(row.mandate_id) });
   const fit = useQuery({ queryKey: ['fit', candidate.id, row.mandate_id], queryFn: () => api.fit(candidate.id, row.mandate_id) });
-  if (jd.isLoading || fit.isLoading || m.isLoading) return <Loading />;
+  const crit = useQuery({ queryKey: ['criteria', row.mandate_id], queryFn: () => api.criteria(row.mandate_id) });
+  const fnd = useQuery({ queryKey: ['findings', candidate.id, row.mandate_id], queryFn: () => api.findings(candidate.id, row.mandate_id) });
+  if (jd.isLoading || fit.isLoading || m.isLoading || crit.isLoading || fnd.isLoading) return <Loading />;
   if (fit.error) return <ErrorBox error={fit.error} retry={() => fit.refetch()} />;
-  const stale = !!fit.data && !!m.data && (fit.data.engine !== ENGINE || fit.data.cv_file_id !== cvId || fit.data.jd_doc_id !== jd.data?.id || fit.data.inputs_key !== inputsKey(candidate, m.data));
+  const stale = !!fit.data && !!m.data && (fit.data.engine !== ENGINE || fit.data.cv_file_id !== cvId || fit.data.jd_doc_id !== jd.data?.id || fit.data.inputs_key !== inputsKey(candidate, m.data, { criteria: crit.data ?? [], findings: fnd.data ?? [] }));
   async function score() {
     const r = await run(async () => { const o = await scoreCandidate(candidate.id, row.mandate_id); if (!o.ok) throw new Error(o.message); return o; }, { success: 'Fit calculated' });
     if (r) await Promise.all([['fit'], ['scores'], ['cv-ids'], ['cv-latest'], ['cur-jd']].map((k) => qc.invalidateQueries({ queryKey: k })));
@@ -39,7 +41,7 @@ function FitRow({ candidate, row, cvId, hasCv }: { candidate: Candidate; row: Pi
       {!jd.data ? <div className="small muted"><Icon n="file" size={14} /> This mandate has no job description yet. <Link to={`/mandates/${row.mandate_id}`}>Upload one</Link> to score this candidate against it.</div>
         : !hasCv && !fit.data ? <div className="small muted">Upload a CV to see how it fits “{jd.data.file_name}”.</div>
         : !fit.data ? <div className="row wrap"><span className="small muted grow">Not scored against “{jd.data.file_name}” yet. The score is calculated on your device.</span><button className="btn primary" onClick={score} disabled={busy}>{busy ? <span className="spinner" /> : 'Score now'}</button></div>
-        : <FitReport fit={fit.data} who={candidate.name} mandate={row.mandate_title} stale={stale} onRescore={score} busy={busy} />}
+        : <FitLive fit={fit.data} candidateId={candidate.id} mandateId={row.mandate_id} who={candidate.name} mandate={row.mandate_title} stale={stale} />}
     </div>
   );
 }

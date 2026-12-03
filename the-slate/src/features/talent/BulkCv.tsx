@@ -36,10 +36,10 @@ const MISSING_LABEL: Record<string, string> = { name: 'name', phone: 'phone', em
  * with the details filled in for you to check. Scroll, fix anything that is off, and press Save — per card, or "Save all".
  * Nothing is created until you press Save, and a CV that looks like someone already in the pool is held back until you say it is a different person.
  */
-export function BulkCv({ files, onClose }: { files: File[]; onClose: () => void }) {
+export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /** the mandate the CVs are for (e.g. when started from a mandate page) */ presetMandateId?: string; onClose: () => void }) {
   const { user } = useAuth(); const cfg = useConfig(); const mandates = useMandates(); const toast = useToast(); const qc = useQueryClient();
   const [items, setItems] = useState<Item[]>(() => files.map((file, i) => ({ key: `${i}-${file.name}-${file.size}`, file, state: 'queued', form: blank(), missing: [], dupOk: false, errors: {}, saving: false, skipped: false })));
-  const [mandateId, setMandateId] = useState(''); const [source, setSource] = useState(''); const [savingAll, setSavingAll] = useState(false);
+  const [mandateId, setMandateId] = useState(presetMandateId ?? ''); const [source, setSource] = useState(''); const [savingAll, setSavingAll] = useState(false);
   const patch = (key: string, p: Partial<Item> | ((it: Item) => Partial<Item>)) => setItems((cur) => cur.map((it) => (it.key === key ? { ...it, ...(typeof p === 'function' ? p(it) : p) } : it)));
   const mountedRef = useRef(true);
 

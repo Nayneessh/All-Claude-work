@@ -15,7 +15,7 @@
 @media (min-width: 900px) and (max-width: 1199px) { .viz-grid > .c4 { grid-column: span 6; } }
 
 /* ---- toolbar (one row above the charts) ---- */
-.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; position: sticky; top: calc(var(--topbar) + 6px); z-index: 20; background: rgba(11,23,48,.92); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 12px; }
+.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; background: #0B1730; border: 1px solid var(--line); border-radius: 12px; } /* part of the page: it scrolls away with the charts instead of floating over them */
 .dash-bar .lbl { margin-right: -4px; } .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12.5px; color: var(--text-2); user-select: none; }
 .switch input { appearance: none; width: 34px; height: 20px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--line-2); position: relative; cursor: pointer; transition: background .15s; flex: none; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); transition: transform .15s, background .15s; }
@@ -127,3 +127,32 @@ button.dn-row { cursor: pointer; } div.dn-row { cursor: default; } .stat-tile:no
 .tip-list li span { min-width: 0; overflow-wrap: anywhere; }
 .tip-list li em { font-style: normal; color: #7F93B8; font-size: 11.5px; margin-left: auto; padding-left: 8px; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .tip-more { color: #7F93B8; font-size: 11.5px; margin-top: 3px; }
+
+/* ======================================================================================================================
+   Dashboard skin — a deep forest-green canvas, glass panels with a thin lime edge and a small bright tab, big numbers, glowing lines.
+   (Golden headings and numbers stay; lime marks what you can press and what is going up.) Scoped to .dash-skin: nothing else changes.
+   ====================================================================================================================== */
+.dash-skin { --lime: #A3E635; --lime-2: #C6F25B; --sk-panel: linear-gradient(165deg, #0C2817 0%, #08190F 55%, #061109 100%); --sk-edge: rgba(163,230,53,.24); --sk-edge-2: rgba(163,230,53,.42);
+  --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B; --viz-grid: rgba(163,230,53,.10); --viz-axis: rgba(163,230,53,.28); --viz-cross: rgba(198,242,91,.6);
+  position: relative; padding: 18px; border-radius: 20px; border: 1px solid rgba(163,230,53,.16); color: var(--text);
+  background: radial-gradient(900px 420px at 92% -8%, rgba(163,230,53,.12), transparent 62%), radial-gradient(700px 380px at -6% 108%, rgba(31,164,99,.12), transparent 60%), #050E08; }
+:is(.main, .drawer) .dash-skin :is(.card, .stat-tile, .insight, .sample-banner) { --line: var(--sk-edge); --line-2: var(--sk-edge-2); --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B; --surface: #0B2214; --surface-2: #0E2C1B; --surface-3: #16402A; }
+:is(.main, .drawer) .dash-skin .card { position: relative; background: var(--sk-panel); border: 1px solid var(--sk-edge); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 28px rgba(163,230,53,.05); }
+:is(.main, .drawer) .dash-skin .card::before, :is(.main, .drawer) .dash-skin .stat-tile::after { content: ""; position: absolute; top: -1px; left: 16px; width: 54px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--lime), transparent); box-shadow: 0 0 10px rgba(163,230,53,.7); pointer-events: none; }
+:is(.main, .drawer) .dash-skin .stat-tile { background: var(--sk-panel); border: 1px solid var(--sk-edge); border-radius: 16px; padding: 14px 16px 13px; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 28px rgba(163,230,53,.05); }
+:is(.main, .drawer) .dash-skin .stat-tile::before { content: none; }
+:is(.main, .drawer) .dash-skin .st-value { font-size: 36px; font-weight: 800; letter-spacing: -.02em; color: #F7FAF4; } .dash-skin .st-label { color: var(--text-3); letter-spacing: .08em; }
+.dash-skin .stat-tile .spark-svg path { filter: drop-shadow(0 0 4px rgba(163,230,53,.55)); } .dash-skin .trend-wrap svg path { filter: drop-shadow(0 0 4px rgba(163,230,53,.35)); }
+:is(.main, .drawer) .dash-skin .delta.good { color: #B8F24A; background: rgba(163,230,53,.14); } :is(.main, .drawer) .dash-skin .delta.flat { color: var(--text-2); background: rgba(195,214,200,.10); }
+:is(.main, .drawer) .dash-skin .insight { background: var(--sk-panel); border: 1px solid var(--sk-edge); border-radius: 14px; }
+:is(.main, .drawer) .dash-skin .dash-bar { background: rgba(8,26,15,.78); border: 1px solid var(--sk-edge); border-radius: 14px; --surface: #0B2214; --line: var(--sk-edge); --line-2: var(--sk-edge-2); --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B; }
+:is(.main, .drawer) .dash-skin .seg { background: rgba(4,12,7,.85); border-color: var(--sk-edge); } :is(.main, .drawer) .dash-skin .seg button { color: var(--text-2); } :is(.main, .drawer) .dash-skin .seg button.on { background: var(--lime); color: #0B1A06; box-shadow: 0 0 14px rgba(163,230,53,.45); }
+:is(.main, .drawer) .dash-skin .switch input:checked { background: rgba(163,230,53,.22); border-color: var(--lime); } :is(.main, .drawer) .dash-skin .switch input:checked::after { background: var(--lime); }
+:is(.main, .drawer) .dash-skin .tabs { border-bottom-color: var(--sk-edge); } :is(.main, .drawer) .dash-skin .tabs button.on { color: var(--lime-2); border-bottom-color: var(--lime); }
+:is(.main, .drawer) .dash-skin .fchip { border-color: var(--sk-edge-2); color: var(--lime-2); } :is(.main, .drawer) .dash-skin .hb-row.on, :is(.main, .drawer) .dash-skin .dn-row.on { box-shadow: 0 0 0 1px var(--sk-edge-2) inset; }
+:is(.main, .drawer) .dash-skin .btn.sm, :is(.main, .drawer) .dash-skin .viz-card .btn { border-color: var(--sk-edge-2); }
+.dash-pills { gap: 8px; } .pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 13px; border-radius: 14px; border: 1px solid var(--sk-edge-2, var(--gold-line)); background: rgba(8,26,15,.8); color: var(--text-2); font-size: 12px; font-weight: 650; letter-spacing: .04em; }
+.pill.live { border-color: var(--lime, #A3E635); color: #D9F99D; box-shadow: 0 0 12px rgba(163,230,53,.25); } .pill.sample { border-color: var(--gold-line); color: var(--gold-2); } .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime, #A3E635); box-shadow: 0 0 8px var(--lime, #A3E635); }
+/* in the side panel the canvas fills the whole panel */
+.drawer .modal-b:has(> .dash-skin) { padding: 0; background: #050E08; } .drawer .dash-skin { border-radius: 0; border: 0; min-height: 100%; }
+@media (max-width: 600px) { .dash-skin { padding: 10px; border-radius: 14px; } :is(.main, .drawer) .dash-skin .st-value { font-size: 28px; } }

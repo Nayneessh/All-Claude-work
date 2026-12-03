@@ -1,33 +1,51 @@
 import { analyseCv, type CvProfile } from './cv';
 import { analyseJd, levelOf, levelOfLabel, type JdProfile, type JdTerm } from './jd';
 import { countEntry } from './match';
+import { criterionTerm, IMPORTANCE_WEIGHT, type Criterion } from './criteria';
 import { prepare } from './text';
 import { FUNCTIONS, LEVEL_LABEL, REGIONS } from './vocab';
 
 /** Bump when the scoring rules change: a stored score from an older engine is shown as out of date and can be recomputed. */
-export const ENGINE = 'fit-1';
+export const ENGINE = 'fit-2';
 
+/** What the recruiter found out after speaking to the candidate: the answer to a gap or a question, and what it does to the score. */
+export interface Finding {
+  /** which gap or question this answers (the `key` of a Question / Probe, or "custom:…" for the recruiter's own) */
+  key: string; topic: string; kind: 'skill' | 'general';
+  /** skill: confirmed (has it) · partial · not (does not have it). general: better / neutral / worse, worth `magnitude` points */
+  verdict: 'confirmed' | 'partial' | 'not' | 'better' | 'neutral' | 'worse'; magnitude: number; answer: string;
+}
+export type { Criterion } from './criteria';
 export interface FitInput {
   jdText: string; cvText: string;
+  /** extra things to look for, beyond the job description (from the conversation with the hiring manager) */
+  criteria?: Criterion[];
+  /** the recruiter's own findings from the screening call */
+  findings?: Finding[];
   mandate: { title: string; location?: string | null; level?: string | null; workMode?: string | null; budget?: string | null };
   candidate: { name?: string; designation?: string | null; current_company?: string | null; current_location?: string | null; current_ctc?: string | null; expected_ctc?: string | null; notice_period?: string | null; open_to_relocate?: boolean | null };
   now?: Date;
 }
 export type Band = 'strong' | 'good' | 'possible' | 'weak';
-export interface Component { key: 'skills' | 'role' | 'experience' | 'seniority' | 'industry' | 'education' | 'location'; label: string; /** points available (all components add to 100) */ weight: number; points: number; ratio: number | null; detail: string }
-export interface Reason { tone: 'plus' | 'minus' | 'note'; title: string; detail: string; /** points gained (plus) or lost (minus) — how the reasons are ranked */ impact: number }
-export interface Question { q: string; why: string }
-export interface Probe { topic: string; detail: string }
+export interface Component { key: 'skills' | 'role' | 'experience' | 'seniority' | 'industry' | 'education' | 'location' | 'criteria'; label: string; /** points available (all components add to 100) */ weight: number; points: number; ratio: number | null; detail: string }
+export interface Reason { tone: 'plus' | 'minus' | 'note'; title: string; detail: string; /** points gained (plus) or lost (minus) — how the reasons are ranked */ impact: number; /** from the recruiter's own findings after a call — always shown first */ source?: 'call' }
+/** `key` ties a question or probe to the recruiter's answer; `kind` skill = a gap in the CV that the answer can close. */
+export interface Question { key: string; kind: 'skill' | 'general'; q: string; why: string }
+export interface Probe { key: string; topic: string; detail: string }
+export interface Adjustment { key: string; topic: string; verdict: Finding['verdict']; /** points this one finding moved the score */ delta: number; answer: string }
+export interface CriterionResult { text: string; importance: Criterion['importance']; met: 'yes' | 'partly' | 'no'; via: 'cv' | 'call' }
 export interface FitResult {
   engine: string; score: number; band: Band; label: string;
   confidence: { level: 'high' | 'medium' | 'low'; notes: string[] };
   components: Component[]; reasons: Reason[]; approach: string[]; questions: Question[]; probes: Probe[];
   matched: string[]; missing: string[];
+  /** the score before the recruiter's findings, and what each finding did to it */
+  baseScore: number; adjustments: Adjustment[]; criteria: CriterionResult[];
   facts: { cvYears: number | null; jdYearsMin: number | null; jdYearsMax: number | null; cvLevel: string | null; jdLevel: string | null; cvTitle: string | null; pitch: string };
 }
 
-const BASE_WEIGHT: Record<Component['key'], number> = { skills: 40, role: 15, experience: 15, seniority: 10, industry: 10, education: 5, location: 5 };
-const LABEL: Record<Component['key'], string> = { skills: 'Skills & knowledge asked for', role: 'Kind of role', experience: 'Years of experience', seniority: 'Seniority', industry: 'Industry background', education: 'Qualifications', location: 'Location' };
+const BASE_WEIGHT: Record<Component['key'], number> = { skills: 40, role: 15, experience: 15, seniority: 10, industry: 10, education: 5, location: 5, criteria: 15 };
+const LABEL: Record<Component['key'], string> = { skills: 'Skills & knowledge asked for', role: 'Kind of role', experience: 'Years of experience', seniority: 'Seniority', industry: 'Industry background', education: 'Qualifications', location: 'Location', criteria: 'Your extra criteria' };
 /** The band a percentage falls in: 80+ strong, 65+ good, 50+ possible, below that weak. */
 export const bandOf = (score: number): Band => (score >= 80 ? 'strong' : score >= 65 ? 'good' : score >= 50 ? 'possible' : 'weak');
 const clamp = (n: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
@@ -66,21 +84,40 @@ function sameMarket(a: string, b: string): boolean {
 const hasTerm = (cv: CvProfile, t: JdTerm) => countEntry(cv.prepared, t) > 0;
 
 // ------------------------------------------------------------------------------------------------ the score
+/** The fit score, and — when the recruiter has recorded findings from a call — what each of them did to it. */
 export function scoreFit(input: FitInput): FitResult {
+  const findings = (input.findings ?? []).filter((f) => f.key && f.topic);
+  const full = build(input, findings);
+  if (findings.length === 0) return full;
+  const base = build(input, []);
+  const adjustments: Adjustment[] = findings.map((f) => ({ key: f.key, topic: f.topic, verdict: f.verdict, delta: full.score - build(input, findings.filter((x) => x !== f)).score, answer: f.answer }));
+  return { ...full, baseScore: base.score, adjustments };
+}
+
+const FACTOR: Partial<Record<Finding['verdict'], number>> = { confirmed: 1, partial: 0.5, not: 0 };
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+function build(input: FitInput, findings: Finding[]): FitResult {
   const now = input.now ?? new Date(); const jd = analyseJd(input.jdText, input.mandate.title); const cv = analyseCv(input.cvText, now); const cand = input.candidate;
   const cvTitle = (cand.designation ?? '').trim() || cv.titles[0] || null; const reqFns = functionsOf(`${input.mandate.title} ${jd.title}`);
   const reasons: Reason[] = []; const probes: Probe[] = []; const comps: { key: Component['key']; ratio: number | null; detail: string }[] = [];
 
   // 1 ── skills & knowledge
   const skills = jd.skills; const totalW = skills.reduce((n, t) => n + t.weight, 0);
-  const hits = skills.filter((t) => hasTerm(cv, t)); const miss = skills.filter((t) => !hasTerm(cv, t));
-  const matchedW = hits.reduce((n, t) => n + t.weight, 0); const rawR = totalW > 0 ? matchedW / totalW : 0;
+  // what the recruiter found out on the call overrides what the CV says: confirmed = has it, partly = half, not = does not have it
+  const said = new Map(findings.filter((f) => f.kind === 'skill').map((f) => [f.key, f] as const));
+  const factorOf = (t: JdTerm) => { const f = said.get(`skill:${t.label.toLowerCase()}`); return f ? (FACTOR[f.verdict] ?? 0) : (hasTerm(cv, t) ? 1 : 0); };
+  const hits = skills.filter((t) => factorOf(t) > 0); const miss = skills.filter((t) => factorOf(t) === 0);
+  const matchedW = skills.reduce((n, t) => n + t.weight * factorOf(t), 0); const rawR = totalW > 0 ? matchedW / totalW : 0;
   const skillRatio = skills.length >= 3 ? clamp(rawR / 0.9) : null;
-  comps.push({ key: 'skills', ratio: skillRatio, detail: skills.length >= 3 ? `${hits.length} of ${skills.length} things the JD asks for are in the CV (${Math.round(rawR * 100)}% by importance).` : 'The job description names too few specific skills to compare.' });
+  comps.push({ key: 'skills', ratio: skillRatio, detail: skills.length >= 3 ? `${hits.length} of ${skills.length} things the JD asks for are in the CV${said.size ? ' or confirmed by you' : ''} (${Math.round(rawR * 100)}% by importance).` : 'The job description names too few specific skills to compare.' });
   const mustMiss = miss.filter((t) => t.must && !t.soft); const respMiss = miss.filter((t) => !t.must && t.resp && !t.soft); const matchedNames = hits.sort((a, b) => b.weight - a.weight).map((t) => t.label);
   const missNames = [...mustMiss, ...respMiss, ...miss.filter((t) => !mustMiss.includes(t) && !respMiss.includes(t))].map((t) => t.label);
+  // the same lists as the CV alone gives them — the questions and probes are built from these, so an answered gap keeps its question (and its answer) on screen
+  const missBase = skills.filter((t) => !hasTerm(cv, t)); const mustMissBase = missBase.filter((t) => t.must && !t.soft); const respMissBase = missBase.filter((t) => !t.must && t.resp && !t.soft);
+  const askAbout = [...mustMissBase, ...respMissBase.slice(0, Math.max(0, 3 - mustMissBase.length))];
   // terms that appear exactly once, in a list, are claims rather than evidence
-  const thin = hits.filter((t) => t.must && !t.soft && countEntry(cv.prepared, t) === 1).map((t) => t.label);
+  const thin = skills.filter((t) => hasTerm(cv, t) && t.must && !t.soft && countEntry(cv.prepared, t) === 1).map((t) => t.label);
 
   // 2 ── kind of role
   const candFns = functionsOf(cvTitle ?? ''); const pastFns = functionsOf(cv.titles.join(' | '));
@@ -140,24 +177,34 @@ export function scoreFit(input: FitInput): FitResult {
   }
   comps.push({ key: 'location', ratio: locRatio, detail: locDetail });
 
+  // 8 ── your extra criteria (what the hiring manager wants beyond the JD)
+  const critTerms = (input.criteria ?? []).map((c) => ({ c, t: criterionTerm(c) })).filter((x): x is { c: Criterion; t: JdTerm } => !!x.t);
+  const critBase = (x: { t: JdTerm }) => (hasTerm(cv, x.t) ? 1 : 0);
+  const critFactor = (x: { t: JdTerm }) => { const f = said.get(`skill:${x.t.label.toLowerCase()}`); return f ? (FACTOR[f.verdict] ?? 0) : critBase(x); };
+  const critW = critTerms.reduce((n, x) => n + IMPORTANCE_WEIGHT[x.c.importance], 0);
+  const critR = critW ? critTerms.reduce((n, x) => n + IMPORTANCE_WEIGHT[x.c.importance] * critFactor(x), 0) / critW : 0;
+  comps.push({ key: 'criteria', ratio: critTerms.length ? critR : null, detail: critTerms.length ? `${critTerms.filter((x) => critFactor(x) >= 1).length} of your ${critTerms.length} extra criteria are met (${critTerms.filter((x) => said.has(`skill:${x.t.label.toLowerCase()}`)).length} settled by your findings).` : 'No extra criteria were added to this mandate.' });
+
   // ---- weights: components the JD or CV cannot speak to are left out, and the rest share the 100 points
   const live = comps.filter((c) => c.ratio !== null); const sumW = live.reduce((n, c) => n + BASE_WEIGHT[c.key], 0) || 1;
   const components: Component[] = comps.map((c) => { const w = c.ratio === null ? 0 : round1((BASE_WEIGHT[c.key] / sumW) * 100); return { key: c.key, label: LABEL[c.key], weight: w, points: round1(w * (c.ratio ?? 0)), ratio: c.ratio === null ? null : round1(c.ratio * 100) / 100, detail: c.detail }; });
   // a clearly different line of work cannot be a good fit, however long the career or however close the city
-  const score = clamp(Math.min(Math.round(components.reduce((n, c) => n + c.points, 0)), relevance < 0.3 ? 30 : 100), 0, 100);
+  // what the recruiter judged on the call and could not tie to a gap ("much keener than the CV suggested", "vague about the last role") moves the score directly, within ±15
+  const adj = clamp(findings.filter((f) => f.kind === 'general').reduce((n, f) => n + (f.verdict === 'better' ? Math.abs(f.magnitude) : f.verdict === 'worse' ? -Math.abs(f.magnitude) : 0), 0), -15, 15);
+  const score = clamp(Math.min(Math.round(components.reduce((n, c) => n + c.points, 0) + adj), relevance < 0.3 ? 30 : 100), 0, 100);
   const band = bandOf(score);
   const get = (k: Component['key']) => components.find((c) => c.key === k)!;
 
   // ---- confidence
   const notes: string[] = []; if (jd.words < 120) notes.push('The job description is short, so the comparison rests on little.'); if (skills.length < 5) notes.push('Few specific requirements could be read from the job description.');
-  if (cv.words < 150) notes.push('The CV has very little text to compare.'); if (live.length < 5) notes.push(`${7 - live.length} of the 7 checks could not be made (${comps.filter((c) => c.ratio === null).map((c) => LABEL[c.key].toLowerCase()).join(', ')}).`);
+  if (cv.words < 150) notes.push('The CV has very little text to compare.'); if (live.length < 5) notes.push(`${comps.length - live.length} of the ${comps.length} checks could not be made (${comps.filter((c) => c.ratio === null).map((c) => LABEL[c.key].toLowerCase()).join(', ')}).`);
   const confidence = { level: (notes.length >= 2 ? 'low' : notes.length === 1 ? 'medium' : 'high') as 'low' | 'medium' | 'high', notes };
 
   // ---- findings → the top five reasons
   const add = (tone: Reason['tone'], title: string, detail: string, impact: number) => reasons.push({ tone, title, detail, impact: round1(impact) });
   const sk = get('skills');
   if (skillRatio !== null) {
-    if (hits.length) add('plus', `Has ${hits.length} of the ${skills.length} things the JD asks for`, `Found in the CV: ${list(matchedNames, 6)}.`, sk.points);
+    if (hits.length) add('plus', `Has ${hits.length} of the ${skills.length} things the JD asks for`, `Found in the CV${said.size ? ' or confirmed by you' : ''}: ${list(matchedNames, 6)}.`, sk.points);
     if (miss.length) add('minus', mustMiss.length ? `Missing ${list(mustMiss.map((t) => t.label), 4)} — listed as required` : respMiss.length ? `Not shown in the CV: ${list(respMiss.map((t) => t.label), 4)} — part of the job` : `Not found in the CV: ${list(missNames, 4)}`,
       `${mustMiss.length ? 'The JD lists these as requirements. ' : respMiss.length ? 'The JD names these among the job\'s responsibilities. ' : ''}Not in the CV: ${list(missNames, 8)}. They may simply be unwritten — worth asking.`, sk.weight - sk.points);
   } else add('note', 'Skills could not be compared', sk.detail, 0.6);
@@ -167,6 +214,22 @@ export function scoreFit(input: FitInput): FitResult {
   const id = get('industry'); if (indRatio !== null) add(indRatio >= 0.7 ? 'plus' : 'minus', indRatio >= 0.7 ? `Has worked in ${list(indHits.map((t) => t.label), 3)}` : `No sign of ${list(ind.filter((t) => !indHits.includes(t)).map((t) => t.label), 3)} experience`, id.detail, indRatio >= 0.7 ? id.points : id.weight - id.points);
   const ed = get('education'); if (eduRatio !== null) add(eduRatio >= 1 ? 'plus' : 'minus', eduRatio >= 1 ? `Has the required qualification (${list(degHits.map((t) => t.label), 2)})` : `Required qualification not shown (${list(mustDeg.map((t) => t.label), 2)})`, ed.detail, eduRatio >= 1 ? ed.points : ed.weight - ed.points);
   const lo = get('location'); if (locRatio !== null) add(locRatio >= 0.7 ? 'plus' : 'minus', locRatio >= 1 ? `Already in ${mLoc || 'the right city'}` : locRatio >= 0.7 ? 'Elsewhere, but willing to move' : 'Location is a problem', lo.detail, locRatio >= 0.7 ? lo.points : lo.weight - lo.points);
+  // the recruiter's extra criteria
+  if (critTerms.length) {
+    const cr = get('criteria'); const met = critTerms.filter((x) => critFactor(x) >= 1); const unmet = critTerms.filter((x) => critFactor(x) < 1 && x.c.importance !== 'nice');
+    if (met.length) add('plus', `Meets ${met.length} of your ${critTerms.length} extra criteria`, `${list(met.map((x) => x.c.text), 4)}.`, cr.points);
+    if (unmet.length) add('minus', `Missing what you asked for: ${list(unmet.map((x) => x.c.text), 3)}`, `You added ${unmet.length === 1 ? 'this' : 'these'} to the mandate (${list(unmet.map((x) => `${x.c.text} — ${x.c.importance === 'must' ? 'a must-have' : 'important'}`), 4)}) and the CV does not show ${unmet.length === 1 ? 'it' : 'them'}. Ask.`, cr.weight - cr.points);
+  }
+  // what the recruiter found out on the call — always shown first
+  for (const f of findings) {
+    const t = skills.find((x) => `skill:${x.label.toLowerCase()}` === f.key); const ct = critTerms.find((x) => `skill:${x.t.label.toLowerCase()}` === f.key);
+    let delta = 0;
+    if (f.kind === 'general') delta = f.verdict === 'better' ? Math.abs(f.magnitude) : f.verdict === 'worse' ? -Math.abs(f.magnitude) : 0;
+    else if (t && totalW > 0) delta = ((factorOf(t) - (hasTerm(cv, t) ? 1 : 0)) * t.weight / totalW / 0.9) * sk.weight;
+    else if (ct && critW > 0) delta = ((critFactor(ct) - critBase(ct)) * IMPORTANCE_WEIGHT[ct.c.importance] / critW) * get('criteria').weight;
+    const word = f.kind === 'skill' ? ({ confirmed: 'confirmed', partial: 'partly confirmed', not: 'not there', better: '', neutral: '', worse: '' }[f.verdict]) : ({ better: 'better than it looked', worse: 'worse than it looked', neutral: 'no change', confirmed: '', partial: '', not: '' }[f.verdict]);
+    reasons.push({ tone: delta > 0 ? 'plus' : delta < 0 ? 'minus' : 'note', title: `Your call: ${f.topic} — ${word}`, detail: f.answer.trim() ? `“${f.answer.trim().slice(0, 240)}”` : 'Recorded after speaking to the candidate.', impact: round1(Math.abs(delta)), source: 'call' });
+  }
   // things that are not in the score but matter
   const over = y !== null && rmax !== null && y > rmax + 8 || (reqLvl !== null && candLvl !== null && candLvl - reqLvl >= 2);
   if (over) add('minus', 'May be over-qualified', `More senior or longer-serving than the role is built for (${y ?? '?'} years; ${candLvl ? LEVEL_LABEL[candLvl] : 'level unknown'}). Check motivation and budget.`, 2.5);
@@ -181,15 +244,22 @@ export function scoreFit(input: FitInput): FitResult {
   // ---- guidance
   const matched = matchedNames.slice(0, 12); const missing = missNames.slice(0, 12);
   const pitch = `${cvTitle ?? 'Professional'}${y !== null ? ` with about ${Math.round(y)} years` : ''}${matched.length ? ` in ${matched.slice(0, 3).join(', ')}` : ''}${cLoc ? `, based in ${cLoc}` : ''}`;
-  const approach = buildApproach({ band, score, mustMiss: [...mustMiss, ...respMiss.slice(0, Math.max(0, 3 - mustMiss.length))], missNames, over, hopper, locRatio, mLoc, cLoc, cand, budgetL, wantL, expRatio, roleRatio, pitch, reqFns, candFns });
-  const questions = buildQuestions({ jd, cv, cand, mustMiss: [...mustMiss, ...respMiss.slice(0, Math.max(0, 3 - mustMiss.length))], hits, thin, y, rmin, rmax, reqLvl, candLvl, cvTitle, mLoc, cLoc, locRatio, budget: input.mandate.budget ?? null, mandateTitle: input.mandate.title, hopper, band });
-  const probesOut = buildProbes({ cv, jd, cand, mustMiss: [...mustMiss, ...respMiss.slice(0, Math.max(0, 5 - mustMiss.length))], thin, missNames, y, reqLvl, candLvl, locRatio, mLoc, cLoc, probes });
+  const critAsk = critTerms.filter((x) => critBase(x) === 0 && x.c.importance !== 'nice');
+  const critOpen = critTerms.filter((x) => critFactor(x) < 1 && x.c.importance !== 'nice');
+  const approach = buildApproach({ band, score, critOpen: critOpen.map((x) => x.c.text), called: findings.length, mustMiss: [...mustMiss, ...respMiss.slice(0, Math.max(0, 3 - mustMiss.length))], missNames, over, hopper, locRatio, mLoc, cLoc, cand, budgetL, wantL, expRatio, roleRatio, pitch, reqFns, candFns });
+  const questions = buildQuestions({ jd, cv, cand, mustMiss: askAbout, critAsk: critAsk.map((x) => x.c), hits: skills.filter((t) => hasTerm(cv, t)), thin, y, rmin, rmax, reqLvl, candLvl, cvTitle, mLoc, cLoc, locRatio, budget: input.mandate.budget ?? null, mandateTitle: input.mandate.title, hopper, band });
+  const probesOut = buildProbes({ cv, jd, cand, mustMiss: [...mustMissBase, ...respMissBase.slice(0, Math.max(0, 5 - mustMissBase.length))], critAsk: critAsk.map((x) => x.c), thin, missNames: missBase.map((t) => t.label), y, reqLvl, candLvl, locRatio, mLoc, cLoc, probes });
   return { engine: ENGINE, score, band, label: { strong: 'Strong fit', good: 'Good fit', possible: 'Possible fit', weak: 'Weak fit' }[band], confidence, components, reasons: top, approach, questions, probes: probesOut, matched, missing,
+    baseScore: score, adjustments: [],
+    criteria: critTerms.map((x) => ({ text: x.c.text, importance: x.c.importance, met: critFactor(x) >= 1 ? 'yes' as const : critFactor(x) > 0 ? 'partly' as const : 'no' as const, via: said.has(`skill:${x.t.label.toLowerCase()}`) ? 'call' as const : 'cv' as const })),
     facts: { cvYears: y, jdYearsMin: rmin, jdYearsMax: rmax, cvLevel: candLvl ? LEVEL_LABEL[candLvl] : null, jdLevel: reqLvl ? LEVEL_LABEL[reqLvl] : null, cvTitle, pitch } };
 }
 
 /** The five most telling findings: biggest impact first, but never five of one kind when the other kind exists. */
 function pickTop(all: Reason[], n: number): Reason[] {
+  // the recruiter's own findings come first (at most two), then the biggest of everything else
+  const pinned = all.filter((r) => r.source === 'call').sort((a, b) => b.impact - a.impact).slice(0, 2);
+  if (pinned.length) { const rest = pickTop(all.filter((r) => !pinned.includes(r) && r.source !== 'call'), n - pinned.length); return [...pinned, ...rest]; }
   const sorted = [...all].sort((a, b) => b.impact - a.impact); const out = sorted.slice(0, n);
   const hasMinus = out.some((r) => r.tone === 'minus'); const hasPlus = out.some((r) => r.tone === 'plus');
   const bestMinus = sorted.find((r) => r.tone === 'minus' && r.impact >= 1.5 && !out.includes(r)); const bestPlus = sorted.find((r) => r.tone === 'plus' && r.impact >= 1.5 && !out.includes(r));
@@ -198,7 +268,7 @@ function pickTop(all: Reason[], n: number): Reason[] {
 }
 
 // ------------------------------------------------------------------------------------------------ what to do about it
-interface AppCtx { band: Band; score: number; mustMiss: JdTerm[]; missNames: string[]; over: boolean; hopper: boolean; locRatio: number | null; mLoc: string; cLoc: string; cand: FitInput['candidate']; budgetL: number | null; wantL: number | null; expRatio: number | null; roleRatio: number | null; pitch: string; reqFns: Set<string>; candFns: Set<string> }
+interface AppCtx { band: Band; score: number; critOpen: string[]; called: number; mustMiss: JdTerm[]; missNames: string[]; over: boolean; hopper: boolean; locRatio: number | null; mLoc: string; cLoc: string; cand: FitInput['candidate']; budgetL: number | null; wantL: number | null; expRatio: number | null; roleRatio: number | null; pitch: string; reqFns: Set<string>; candFns: Set<string> }
 function buildApproach(c: AppCtx): string[] {
   const out: string[] = [];
   if (c.band === 'strong') out.push('Fast-track: call within a day. A CV like this is likely to be approached by others too — confirm interest, notice period and expectations on the first call, then put them forward early.');
@@ -208,6 +278,8 @@ function buildApproach(c: AppCtx): string[] {
   if (c.band === 'weak') { if (c.mustMiss.length) out.push(`Reconsider only if a short call shows real exposure to ${list(c.mustMiss.map((t) => t.label), 3)}; otherwise move on.`); }
   else if (c.mustMiss.length) out.push(`Test the skills the CV does not show — ${list(c.mustMiss.map((t) => t.label), 3)} — early in the call; if there is no real exposure, stop there.`);
   else if (c.missNames.length) out.push(`Ask about ${list(c.missNames, 3)}, which the JD mentions and the CV does not.`);
+  if (c.critOpen.length && c.band !== 'weak') out.push(`Check what you added for this mandate: ${list(c.critOpen, 3)} — the CV does not show ${c.critOpen.length === 1 ? 'it' : 'them'}.`);
+  if (c.called > 0) out.push(`The score already includes ${c.called} finding${c.called === 1 ? '' : 's'} you recorded after speaking to the candidate.`);
   if (c.band !== 'weak' && c.locRatio !== null && c.locRatio < 0.7 && c.mLoc) out.push(`Settle location first: the role is in ${c.mLoc}${c.cLoc ? ` and the candidate is in ${c.cLoc}` : ''}. Ask about relocation and the timeline before spending more time.`);
   if (c.budgetL !== null && c.wantL !== null && c.wantL > c.budgetL * 1.15) out.push('Say the budget early and plainly — the stated expectation is above it.');
   else if (c.wantL === null && c.band !== 'weak') out.push('Get current and expected compensation on the first call; neither is on file.');
@@ -217,43 +289,45 @@ function buildApproach(c: AppCtx): string[] {
   return out.slice(0, 6);
 }
 
-interface QCtx { jd: JdProfile; cv: CvProfile; cand: FitInput['candidate']; mustMiss: JdTerm[]; hits: JdTerm[]; thin: string[]; y: number | null; rmin: number | null; rmax: number | null; reqLvl: number | null; candLvl: number | null; cvTitle: string | null; mLoc: string; cLoc: string; locRatio: number | null; budget: string | null; mandateTitle: string; hopper: boolean; band: Band }
+interface QCtx { critAsk: Criterion[]; jd: JdProfile; cv: CvProfile; cand: FitInput['candidate']; mustMiss: JdTerm[]; hits: JdTerm[]; thin: string[]; y: number | null; rmin: number | null; rmax: number | null; reqLvl: number | null; candLvl: number | null; cvTitle: string | null; mLoc: string; cLoc: string; locRatio: number | null; budget: string | null; mandateTitle: string; hopper: boolean; band: Band }
 function buildQuestions(c: QCtx): Question[] {
-  const qs: Question[] = [];
-  for (const t of c.mustMiss.slice(0, 3)) qs.push({ q: `The role needs ${t.label}, and I don't see it in your CV. What experience do you have with it — where, how recently, and at what scale?`, why: 'Required in the JD, not shown in the CV. Either a real gap or something left off.' });
-  for (const t of c.hits.filter((x) => x.must && !x.soft).slice(0, 2)) qs.push({ q: `Tell me about the biggest ${t.label} piece of work you have led: what was the problem, your own role, and the result in numbers?`, why: `${cap(t.label)} is central to the JD; get a concrete example rather than a keyword.` });
-  if (c.rmin !== null && c.y !== null && c.y < c.rmin) qs.push({ q: `This role is built for about ${c.rmin}+ years and your CV shows about ${c.y}. Which of your roles carried the most responsibility, and how large was the team and the budget?`, why: 'Experience is below what the JD asks for; test whether depth makes up for years.' });
-  else if (c.rmax !== null && c.y !== null && c.y > c.rmax + 8) qs.push({ q: `You have about ${c.y} years against the ${c.rmin}–${c.rmax} this role is built for. What makes this the right next step for you now?`, why: 'Over-qualified candidates leave or get bored; check motivation and expectations.' });
-  if (c.reqLvl !== null && c.candLvl !== null && c.candLvl < c.reqLvl) qs.push({ q: 'What is the largest team you have managed, the budget or P&L you owned, and who did you report to?', why: `The role is more senior than the current title (${c.cvTitle ?? 'not stated'}).` });
-  else if (!c.cv.hasTeamSize) qs.push({ q: 'How many people report to you, directly and indirectly, and what budget do you control?', why: 'The CV gives no team size.' });
-  if (c.locRatio !== null && c.locRatio < 1 && c.mLoc) qs.push({ q: `The role is based in ${c.mLoc}${c.cLoc ? ` and you are in ${c.cLoc}` : ''}. Would you relocate, and by when?`, why: 'Location is not a match yet.' });
-  qs.push({ q: 'What is your notice period, and is it negotiable? Do you hold any other offers or are you in other processes?', why: c.cand.notice_period ? `Notice on file: ${c.cand.notice_period}. Confirm it and find out about competition.` : 'Notice period is not on file.' });
-  qs.push({ q: `What is your current compensation and what are you expecting? ${c.budget ? `(The budget is ${c.budget}.)` : ''}`.trim(), why: c.cand.expected_ctc ? `Expectation on file: ${c.cand.expected_ctc}.` : 'Neither current nor expected compensation is on file.' });
-  qs.push({ q: 'Why are you looking to move, and what would the next role need to give you that this one does not?', why: 'Motivation is the best predictor of whether an offer is accepted and stays accepted.' });
-  if (c.hopper) qs.push({ q: 'Take me through why you left each of your last few jobs. Which of those moves would you make differently?', why: 'Several short stints in the CV.' });
-  if (c.cv.gaps.length) qs.push({ q: `What were you doing between ${c.cv.gaps[0].from} and ${c.cv.gaps[0].to}?`, why: `A ${c.cv.gaps[0].months}-month gap that the CV does not explain.` });
-  if (c.thin.length) qs.push({ q: `Your CV mentions ${list(c.thin, 3)} only once. Walk me through one specific example of your work on ${c.thin[0]}: what you did and what changed because of it.`, why: 'Listed, but not evidenced anywhere else in the CV.' });
-  const seen = new Set<string>(); return qs.filter((q) => (seen.has(q.q) ? false : (seen.add(q.q), true))).slice(0, 10);
+  const qs: Question[] = []; const g = (key: string, q: string, why: string) => qs.push({ key, kind: 'general', q, why });
+  for (const t of c.mustMiss.slice(0, 3)) qs.push({ key: `skill:${t.label.toLowerCase()}`, kind: 'skill', q: `The role needs ${t.label}, and I don't see it in your CV. What experience do you have with it — where, how recently, and at what scale?`, why: 'Required in the JD, not shown in the CV. Either a real gap or something left off.' });
+  for (const x of c.critAsk.slice(0, 3)) qs.push({ key: `skill:${x.text.trim().toLowerCase()}`, kind: 'skill', q: `The hiring manager also wants ${x.text}, and I don't see it in your CV. What experience do you have with it?`, why: `Added by you to this mandate as ${x.importance === 'must' ? 'a must-have' : 'important'}; not shown in the CV.` });
+  for (const t of c.hits.filter((x) => x.must && !x.soft).slice(0, 2)) g(`q:central:${slug(t.label)}`, `Tell me about the biggest ${t.label} piece of work you have led: what was the problem, your own role, and the result in numbers?`, `${cap(t.label)} is central to the JD; get a concrete example rather than a keyword.`);
+  if (c.rmin !== null && c.y !== null && c.y < c.rmin) g('q:experience', `This role is built for about ${c.rmin}+ years and your CV shows about ${c.y}. Which of your roles carried the most responsibility, and how large was the team and the budget?`, 'Experience is below what the JD asks for; test whether depth makes up for years.');
+  else if (c.rmax !== null && c.y !== null && c.y > c.rmax + 8) g('q:overqualified', `You have about ${c.y} years against the ${c.rmin}–${c.rmax} this role is built for. What makes this the right next step for you now?`, 'Over-qualified candidates leave or get bored; check motivation and expectations.');
+  if (c.reqLvl !== null && c.candLvl !== null && c.candLvl < c.reqLvl) g('q:team', 'What is the largest team you have managed, the budget or P&L you owned, and who did you report to?', `The role is more senior than the current title (${c.cvTitle ?? 'not stated'}).`);
+  else if (!c.cv.hasTeamSize) g('q:team', 'How many people report to you, directly and indirectly, and what budget do you control?', 'The CV gives no team size.');
+  if (c.locRatio !== null && c.locRatio < 1 && c.mLoc) g('q:location', `The role is based in ${c.mLoc}${c.cLoc ? ` and you are in ${c.cLoc}` : ''}. Would you relocate, and by when?`, 'Location is not a match yet.');
+  g('q:notice', 'What is your notice period, and is it negotiable? Do you hold any other offers or are you in other processes?', c.cand.notice_period ? `Notice on file: ${c.cand.notice_period}. Confirm it and find out about competition.` : 'Notice period is not on file.');
+  g('q:pay', `What is your current compensation and what are you expecting? ${c.budget ? `(The budget is ${c.budget}.)` : ''}`.trim(), c.cand.expected_ctc ? `Expectation on file: ${c.cand.expected_ctc}.` : 'Neither current nor expected compensation is on file.');
+  g('q:motivation', 'Why are you looking to move, and what would the next role need to give you that this one does not?', 'Motivation is the best predictor of whether an offer is accepted and stays accepted.');
+  if (c.hopper) g('q:short-stays', 'Take me through why you left each of your last few jobs. Which of those moves would you make differently?', 'Several short stints in the CV.');
+  if (c.cv.gaps.length) g('q:gap', `What were you doing between ${c.cv.gaps[0].from} and ${c.cv.gaps[0].to}?`, `A ${c.cv.gaps[0].months}-month gap that the CV does not explain.`);
+  if (c.thin.length) g(`q:thin:${slug(c.thin[0])}`, `Your CV mentions ${list(c.thin, 3)} only once. Walk me through one specific example of your work on ${c.thin[0]}: what you did and what changed because of it.`, 'Listed, but not evidenced anywhere else in the CV.');
+  const seen = new Set<string>(); return qs.filter((q) => (seen.has(q.key) || seen.has(q.q) ? false : (seen.add(q.key), seen.add(q.q), true))).slice(0, 10);
 }
 
-interface PCtx { cv: CvProfile; jd: JdProfile; cand: FitInput['candidate']; mustMiss: JdTerm[]; thin: string[]; missNames: string[]; y: number | null; reqLvl: number | null; candLvl: number | null; locRatio: number | null; mLoc: string; cLoc: string; probes: Probe[] }
+interface PCtx { critAsk: Criterion[]; cv: CvProfile; jd: JdProfile; cand: FitInput['candidate']; mustMiss: JdTerm[]; thin: string[]; missNames: string[]; y: number | null; reqLvl: number | null; candLvl: number | null; locRatio: number | null; mLoc: string; cLoc: string; probes: Probe[] }
 function buildProbes(c: PCtx): Probe[] {
-  const p: Probe[] = [];
-  if (c.mustMiss.length) p.push({ topic: 'Required skills not in the CV', detail: `${list(c.mustMiss.map((t) => t.label), 5)} — ask directly; they may be missing from the CV rather than from the person.` });
-  else if (c.missNames.length) p.push({ topic: 'Mentioned in the JD, absent from the CV', detail: list(c.missNames, 5) });
-  if (c.thin.length) p.push({ topic: 'Claimed once, never shown', detail: `${list(c.thin, 4)} — appears once in the CV, with no example. Ask for one.` });
-  if (c.cv.numbers < 3) p.push({ topic: 'No numbers', detail: 'The CV gives almost no figures — revenue, budget, team size, savings, growth. Ask for the scale of what they have run.' });
-  if (!c.cv.hasTeamSize && (c.reqLvl ?? 0) >= 4) p.push({ topic: 'Team size not stated', detail: 'For a managerial role the CV does not say how many people they led.' });
-  if (!c.cv.hasBudget && (c.reqLvl ?? 0) >= 6) p.push({ topic: 'No P&L or budget ownership', detail: 'Nothing about revenue, budget or P&L responsibility — ask what they were accountable for.' });
-  if (!c.cv.hasReporting && (c.reqLvl ?? 0) >= 6) p.push({ topic: 'Reporting line unclear', detail: 'It does not say who they report to — important for judging real seniority.' });
-  if (!c.cv.hasDates) p.push({ topic: 'No dates', detail: 'No employment dates could be read, so total experience and job stability cannot be checked. Ask for a dated career summary.' });
-  for (const g of c.cv.gaps.slice(0, 2)) p.push({ topic: 'Gap in the career', detail: `${g.from} – ${g.to} (${g.months} months) is not explained.` });
-  if (c.cv.shortStints >= 1) p.push({ topic: 'Short stays', detail: `${c.cv.shortStints} job${c.cv.shortStints === 1 ? '' : 's'} lasting under a year. Ask what happened.` });
-  if (c.candLvl !== null && c.reqLvl !== null && c.candLvl > c.reqLvl + 1) p.push({ topic: 'Motivation for a step down', detail: 'More senior than the role — check why they would take it, and what they expect.' });
-  if (c.cv.words < 150) p.push({ topic: 'Very thin CV', detail: 'There is little to go on. Ask for a fuller CV or a verbal career walk-through before judging.' });
-  if (!c.cand.current_location) p.push({ topic: 'Location not recorded', detail: 'Current city is not on file.' });
-  if (!c.cand.notice_period) p.push({ topic: 'Notice period not recorded', detail: 'Ask, and note it on the profile.' });
-  if (!c.cand.expected_ctc) p.push({ topic: 'Expectation not recorded', detail: 'Expected compensation is not on file.' });
+  const p: Probe[] = []; const add = (topic: string, detail: string, more = '') => p.push({ key: `p:${slug(topic + more)}`, topic, detail });
+  if (c.mustMiss.length) add('Required skills not in the CV', `${list(c.mustMiss.map((t) => t.label), 5)} — ask directly; they may be missing from the CV rather than from the person.`);
+  else if (c.missNames.length) add('Mentioned in the JD, absent from the CV', list(c.missNames, 5));
+  if (c.critAsk.length) add('Your extra criteria not in the CV', `${list(c.critAsk.map((x) => x.text), 5)} — you asked for ${c.critAsk.length === 1 ? 'this' : 'these'} on top of the JD; the CV does not show ${c.critAsk.length === 1 ? 'it' : 'them'}.`);
+  if (c.thin.length) add('Claimed once, never shown', `${list(c.thin, 4)} — appears once in the CV, with no example. Ask for one.`);
+  if (c.cv.numbers < 3) add('No numbers', 'The CV gives almost no figures — revenue, budget, team size, savings, growth. Ask for the scale of what they have run.');
+  if (!c.cv.hasTeamSize && (c.reqLvl ?? 0) >= 4) add('Team size not stated', 'For a managerial role the CV does not say how many people they led.');
+  if (!c.cv.hasBudget && (c.reqLvl ?? 0) >= 6) add('No P&L or budget ownership', 'Nothing about revenue, budget or P&L responsibility — ask what they were accountable for.');
+  if (!c.cv.hasReporting && (c.reqLvl ?? 0) >= 6) add('Reporting line unclear', 'It does not say who they report to — important for judging real seniority.');
+  if (!c.cv.hasDates) add('No dates', 'No employment dates could be read, so total experience and job stability cannot be checked. Ask for a dated career summary.');
+  for (const g of c.cv.gaps.slice(0, 2)) add('Gap in the career', `${g.from} – ${g.to} (${g.months} months) is not explained.`, g.from);
+  if (c.cv.shortStints >= 1) add('Short stays', `${c.cv.shortStints} job${c.cv.shortStints === 1 ? '' : 's'} lasting under a year. Ask what happened.`);
+  if (c.candLvl !== null && c.reqLvl !== null && c.candLvl > c.reqLvl + 1) add('Motivation for a step down', 'More senior than the role — check why they would take it, and what they expect.');
+  if (c.cv.words < 150) add('Very thin CV', 'There is little to go on. Ask for a fuller CV or a verbal career walk-through before judging.');
+  if (!c.cand.current_location) add('Location not recorded', 'Current city is not on file.');
+  if (!c.cand.notice_period) add('Notice period not recorded', 'Ask, and note it on the profile.');
+  if (!c.cand.expected_ctc) add('Expectation not recorded', 'Expected compensation is not on file.');
   return p.slice(0, 10);
 }
 
@@ -261,6 +335,8 @@ function buildProbes(c: PCtx): Probe[] {
 export function screeningSheet(r: FitResult, who: { name: string; mandate: string }): string {
   const out: string[] = [`Screening sheet — ${who.name} for ${who.mandate}`, `Fit: ${r.score}% (${r.label})`, '', 'Why this score'];
   r.reasons.forEach((x, i) => out.push(`${i + 1}. ${x.tone === 'minus' ? '(-) ' : x.tone === 'plus' ? '(+) ' : ''}${x.title} — ${x.detail}`));
+  if (r.criteria.length) { out.push('', 'Your extra criteria for this mandate'); r.criteria.forEach((c) => out.push(`- ${c.met === 'yes' ? '[met] ' : c.met === 'partly' ? '[partly] ' : '[not shown] '}${c.text} (${c.importance === 'must' ? 'must-have' : c.importance === 'important' ? 'important' : 'nice to have'})`)); }
+  if (r.adjustments.length) { out.push('', `Findings from the call — score ${r.baseScore}% → ${r.score}%`); r.adjustments.forEach((a) => out.push(`- ${a.topic}: ${a.verdict}${a.delta ? ` (${a.delta > 0 ? '+' : ''}${a.delta})` : ''}${a.answer.trim() ? ` — ${a.answer.trim()}` : ''}`)); }
   out.push('', 'Suggested approach'); r.approach.forEach((a) => out.push(`- ${a}`));
   out.push('', 'Questions to ask'); r.questions.forEach((q, i) => out.push(`${i + 1}. ${q.q}`));
   out.push('', 'Probe — missing or unclear in the CV'); r.probes.forEach((p) => out.push(`- ${p.topic}: ${p.detail}`));

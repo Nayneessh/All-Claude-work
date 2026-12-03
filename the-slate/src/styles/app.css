@@ -183,12 +183,12 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
    If something ever shows dark text on a dark panel, add its class to the list. (scripts/audit/contrast.mjs finds these.)
    ================================================================================================ */
 .main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(235,203,99,.34); --line-2: rgba(235,203,99,.5); }
-.main :is(.bulkbar, .bulk-card, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
+.main :is(.dash-skin, .bulkbar, .bulk-card, .ans, .fit-moved, .fit-crit li, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
 .login .box {
   --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --gold-2: #EBCB63; --focus: var(--gold); --line: #1F3560; --line-2: #2B4678;
 }
 /* containers that take their text colour by inheritance must not inherit the page's golden text */
-.main :is(.bulkbar, .bulk-card, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
+.main :is(.dash-skin, .bulkbar, .bulk-card, .ans, .fit-moved, .fit-crit li, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
 .main a, .login a { text-decoration: underline; text-underline-offset: 2px; } .main .btn, .main .card a.btn, .main a.btn { text-decoration: none; }
 .tabs button.on { border-bottom-color: var(--ink); } .main .tabs { border-bottom-color: rgba(235,203,99,.4); }
 
@@ -221,7 +221,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .btn.wa { border-color: #25a55f; color: #7fe3ab; } .btn.wa:hover { background: rgba(37,165,95,.18); }
 .contact-kv { flex: 1 1 380px; } .contact-kv dd { overflow-wrap: anywhere; }
 .cv-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1.5px dashed #D4AF37; border-radius: 14px; background: #0F1E3A; }
-.cv-drop.over { background: #1B2F5A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
+.cv-drop.small-drop { padding: 10px 14px; } .cv-drop.over { background: #1B2F5A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
 .cv-drop .cv-txt { flex: 1 1 260px; min-width: 0; } .cv-drop .cv-txt b { display: block; } .cv-file { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); }
 
 /* ---- The Slate: add many tasks at once ---- */
@@ -247,7 +247,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .selbox.picked .selbox-cover { border-color: var(--gold); background: rgba(212,175,55,.14); }
 .selbox-mark { position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--gold-line); background: var(--bg-2); display: grid; place-items: center; color: #1b1500; }
 .selbox.picked .selbox-mark { background: var(--gold); border-color: var(--gold); }
-.bulkbar { position: sticky; top: 8px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--surface-2); color: var(--text); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.bulkbar { position: sticky; top: calc(var(--topbar) + 6px); z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--surface-2); color: var(--text); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
 
 /* Bulk CV upload: one card per CV, scrolled and saved one by one (or all at once). */
 .bulk-shared { align-items: start; } .bulk-list { gap: 12px; }
@@ -286,3 +286,13 @@ button.fit { cursor: pointer; } button.fit:hover { filter: brightness(1.15); }
 
 /* On a phone the candidates table keeps only what is needed to choose a person; the rest is on their profile. */
 @media (max-width: 700px) { .hide-sm { display: none; } .t td, .t th { padding-left: 8px; padding-right: 8px; } }
+
+/* Findings from the screening call, and the recruiter's extra criteria. */
+.ans { margin-top: 8px; padding: 8px 10px; border-radius: 10px; border: 1px dashed var(--line-2); background: var(--bg-2); color: var(--text); } .ans.saved { display: flex; align-items: flex-start; gap: 10px; border-style: solid; border-color: var(--gold-line); background: var(--gold-bg); } .ans.open { border-style: solid; }
+.ans-add { margin-top: 6px; } .ans-d.up { color: #7fe3b0; font-weight: 700; } .ans-d.down { color: #ff9d8f; font-weight: 700; }
+.fit-moved { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--gold-bg); color: var(--text); } .fit-moved .up { color: #7fe3b0; font-weight: 700; } .fit-moved .down { color: #ff9d8f; font-weight: 700; } .fit-moved ul { margin-top: 6px; }
+.fit-reasons li.call { box-shadow: inset 0 0 0 1px var(--gold-line); }
+.fit-crit { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } .fit-crit li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.fit-crit li.yes .fit-ic { color: #7fe3b0; background: var(--green-bg); } .fit-crit li.no .fit-ic { color: #ff9d8f; background: rgba(229,96,79,.16); } .fit-crit li.partly .fit-ic { color: #ffc27a; background: rgba(255,170,80,.16); }
+.crit-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px auto; gap: 8px; align-items: center; } @media (max-width: 560px) { .crit-row { grid-template-columns: 1fr auto; } .crit-row .select { grid-column: 1; } }
+.crit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
