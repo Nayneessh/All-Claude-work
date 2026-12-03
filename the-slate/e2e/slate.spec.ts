@@ -410,7 +410,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
 
 test('mandate page: upload CVs right there (the mandate carries through), update a status without leaving, add what the hiring manager also wants, and record what you found on the call — the score follows', async ({ page }) => {
   test.setTimeout(300_000);
-  const db = await dbClient(); const lo = T.toLowerCase();
+  const db = await dbClient(); const lo = T.toLowerCase(); const TM = TA + "M"; // its own people: the fit test above also has a Rajiv, an Anita, a Vikram and a Karthik
   const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} PageCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
   const cv = page.locator('input[type=file][aria-label="Upload a CV"]'); const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]'); const dlg = page.getByRole('dialog');
   await page.goto(`/mandates/${mid}`); await expect(page.getByRole('button', { name: 'Upload CVs' }).first()).toBeVisible(); await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
@@ -418,29 +418,29 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   // 1 — one CV: the form opens filled in, with THIS mandate already chosen; saving keeps you on the mandate page
   await cv.setInputFiles(FIT('cv-cfo-partial.pdf')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
   await expect(dlg.getByLabel('Candidate name')).toHaveValue('Vikram Joshi'); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/);
-  await dlg.getByLabel('Candidate name').fill(`${TA} Vikram`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.v@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  await dlg.getByLabel('Candidate name').fill(`${TM} Vikram`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.v@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
   await expect(page.getByText('Candidate added to this mandate')).toBeVisible({ timeout: 60_000 }); expect(page.url(), 'still on the mandate').toBe(url); await expect(rows).toHaveCount(1); await expect(rows.first().locator('.fit')).toContainText('%');
   // 2 — several CVs: the queue starts with the mandate chosen
   await cv.setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-dev.pdf')]); await expect(dlg.getByRole('heading', { name: 'Add candidates from 2 CVs' })).toBeVisible(); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 });
   await expect(dlg.getByRole('combobox', { name: /Add all of them to a mandate/ })).toHaveValue(/Chief Financial Officer/);
   const card = (f: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${f.replace('.', '\\.')}`) });
-  for (const [f, nm, k] of [['cv-cfo-strong.pdf', 'Rajiv', 'r'], ['cv-dev.pdf', 'Karthik', 'k']]) { await card(f).getByLabel('Candidate name').fill(`${TA} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
+  for (const [f, nm, k] of [['cv-cfo-strong.pdf', 'Rajiv', 'r'], ['cv-dev.pdf', 'Karthik', 'k']]) { await card(f).getByLabel('Candidate name').fill(`${TM} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
   await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved .fit')).toHaveCount(2, { timeout: 90_000 }); await dlg.getByRole('button', { name: 'Done' }).click(); await expect(rows).toHaveCount(3);
   // 3 — "Add candidate" also takes a CV, with this mandate chosen
   await page.getByRole('button', { name: 'Add candidate' }).click(); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/); await expect(dlg.getByRole('region', { name: 'Fill the form from a CV' })).toBeVisible();
   await dlg.locator('input[type=file][aria-label="Upload a CV to fill this form"]').setInputFiles(FIT('cv-cfo-good.docx')); await expect(dlg.getByLabel('Candidate name')).toHaveValue('Anita Deshpande', { timeout: 30_000 }); await expect(dlg.getByText('cv-cfo-good.docx')).toBeVisible();
-  await dlg.getByLabel('Candidate name').fill(`${TA} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.an@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  await dlg.getByLabel('Candidate name').fill(`${TM} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.an@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
   await expect(rows).toHaveCount(4, { timeout: 60_000 }); expect(page.url()).toBe(url);
   const { data: cm } = await db.from('candidate_mandates').select('candidate_id,mandate_id').eq('mandate_id', mid); expect(cm).toHaveLength(4);
   // 4 — the status changes right in the table (a reason is required to reject), and the history records it
-  const vik = rows.filter({ hasText: `${TA} Vikram` }); await vik.getByRole('button', { name: /Update status of/ }).click(); await expect(dlg).toContainText(`Update status — ${TA} Vikram`);
+  const vik = rows.filter({ hasText: `${TM} Vikram` }); await vik.getByRole('button', { name: /Update status of/ }).click(); await expect(dlg).toContainText(`Update status — ${TM} Vikram`);
   await dlg.getByLabel('New status').selectOption({ label: 'Rejected' }); await expect(dlg.getByRole('button', { name: 'Record change' })).toBeDisabled(); await dlg.getByLabel(/Rejection reason/).selectOption('Client rejection'); await dlg.getByLabel('Comment', { exact: true }).fill('Not senior enough'); await dlg.getByRole('button', { name: 'Record change' }).click();
   await expect(page.getByText('Status recorded')).toBeVisible(); await expect(vik.getByText('rejected', { exact: true })).toBeVisible(); expect(page.url()).toBe(url);
-  const vid = (await db.from('candidates').select('id').like('name', `${TA} Vikram`).single()).data!.id;
+  const vid = (await db.from('candidates').select('id').like('name', `${TM} Vikram`).single()).data!.id;
   expect((await db.from('candidate_mandates').select('status').eq('candidate_id', vid).eq('mandate_id', mid).single()).data!.status).toBe('rejected');
   expect((await db.from('candidate_status_history').select('reason').eq('candidate_id', vid).eq('to_stage', 'rejected')).data![0].reason).toBe('Client rejection');
   // 5 — what the hiring manager also wants: a dialog on the mandate, counted in everyone's score
-  const rajiv = rows.filter({ hasText: `${TA} Rajiv` }); await expect(rajiv.locator('.fit')).toContainText('%'); const before = Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, ''));
+  const rajiv = rows.filter({ hasText: `${TM} Rajiv` }); await expect(rajiv.locator('.fit')).toContainText('%'); const before = Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, ''));
   await expect(page.getByText(/Nothing beyond the job description yet/)).toBeVisible(); await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await expect(dlg.getByRole('heading', { name: 'What else to look for in the CVs' })).toBeVisible();
   await dlg.getByLabel('Criterion 1', { exact: true }).fill('Middle East expansion'); await dlg.getByLabel('How much criterion 1 matters').selectOption('must'); await dlg.getByRole('button', { name: 'Add another' }).click(); await dlg.getByLabel('Criterion 2', { exact: true }).fill('IFRS'); await dlg.getByLabel('How much criterion 2 matters').selectOption('important');
   await page.screenshot({ path: 'test-results/shots/criteria-dialog.png', fullPage: false }); await dlg.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText(/Scored \d+ candidate/)).toBeVisible({ timeout: 90_000 });
@@ -454,7 +454,7 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   await expect(page.getByText(/Saved — the score is now \d+% \(was \d+%\)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.getByText(/Your findings moved this score/)).toBeVisible();
   const raised = Number((await drawer.getByLabel(/^Fit \d+ percent/).innerText()).replace(/\D/g, '')); expect(raised, 'confirming the gap raises the score').toBeGreaterThan(lowered);
   await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('confirmed by you'); await expect(drawer.locator('.fit-reasons li.call').first()).toContainText('Your call: Middle East expansion');
-  const rid = (await db.from('candidates').select('id').like('name', `${TA} Rajiv`).single()).data!.id; const f1 = (await db.from('screening_findings').select('key,verdict,answer,kind').eq('candidate_id', rid)).data!; expect(f1).toEqual([{ key: 'skill:middle east expansion', verdict: 'confirmed', answer: 'Ran the GCC business for three years', kind: 'skill' }]);
+  const rid = (await db.from('candidates').select('id').like('name', `${TM} Rajiv`).single()).data!.id; const f1 = (await db.from('screening_findings').select('key,verdict,answer,kind').eq('candidate_id', rid)).data!; expect(f1).toEqual([{ key: 'skill:middle east expansion', verdict: 'confirmed', answer: 'Ran the GCC business for three years', kind: 'skill' }]);
   // a judgement about something that is not a gap (notice period) moves the score a few points
   await drawer.getByRole('button', { name: /Record what you found on .*notice period/i }).first().click(); await drawer.getByLabel('What the candidate said').fill('Can join in 30 days'); await drawer.getByLabel('What does this do to your view of the candidate?').selectOption('better3'); await drawer.getByRole('button', { name: 'Save and update the score' }).click();
   await expect(page.getByText(/Saved — the score (is now|stays)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.locator('.fit-moved')).toContainText('Notice period');
