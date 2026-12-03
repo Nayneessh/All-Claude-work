@@ -3,8 +3,8 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_EE6mrvEkygN8con6Tbf6LMb3i8xJ`, commit `8a20f68` (delete everywhere, dashboard panel on every page, paste many tasks, upload many CVs, candidate fit scores) |
-| Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied (latest: delete functions, JD delete policy, fit-score tables); 4 edge functions deployed |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_Dn96gPfQrBGwfjXVZfwei43AkJjW`, commit `ab6b82b` (CV upload and status change from the mandate page, findings after a call, extra criteria, scrolling period bar, green dashboards; on top of delete everywhere, dashboard panel, paste many tasks, many CVs, fit scores) |
+| Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied (latest: screening findings and mandate criteria; before that delete functions, JD delete policy, fit-score tables); 5 edge functions deployed (`backup` is version 2, with the two new tables) |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
 
@@ -31,6 +31,9 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 | Reminders | web push + in-app bell; **no** e-mail or SMS (needs a provider key) |
 | Deleting | **permanent**, with a confirmation that lists what goes and what stays (typed `DELETE` for bigger ones), a *download a copy first* option, every deleted row kept in the audit log, 30-day nightly backups behind it. No recycle bin (ask if you want one) — `docs/DELETE.md` |
 | Candidate fit score | calculated **on your device** by fixed rules (no AI service, nothing sent anywhere), explained line by line; it ranks and prepares the screening call, it does not decide — `docs/SCORING.md` |
+| Findings after a call | each answer you record carries a verdict, not a number you type: skills are *has it / partly / does not* (replace what the CV showed); everything else is *a little or a lot, better or worse* (±3 / ±6), and **all of them together can move a score by at most ±15** so a few impressions cannot overturn the CV. Stored per candidate **and** mandate |
+| Extra criteria | up to the limits in the dialog; each is *must / important / nice* (weights 3 / 2 / 1) and counts for 15 of the 100 **only when you have added any**; matched by words within about five words of each other, like JD skills |
+| Dashboard look | the green glass style is a scoped skin (`.dash-skin`): I read your image-only message as a look reference for the dashboards. If you meant something else, say so — it is one class to remove |
 | Mandates page charts | the inline chart strip was replaced by the dashboard panel (its charts are in the panel) so the dashboard behaves the same on every page |
 | Logo | text placeholder "YOUR LOGO HERE", top right, as instructed — nothing invented |
 
@@ -41,8 +44,10 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 - A Free Supabase project pauses after ~7 days without traffic; the daily jobs keep it awake.
 - The AI reader is unavailable until the key in 2.3 is set.
 - The fit score is rule-based: it reads words, not meaning; a skill written in an unusual way can be missed, and a missing skill may just be unwritten. Scanned / photographed CVs and JDs have no text and cannot be scored. It has been tested on invented cases, not on real hiring outcomes (`docs/SCORING.md`).
-- Deleted items cannot be undone from the app. Fit scores are derived data and are not in the nightly backup (press *Score now* after a restore).
+- Deleted items cannot be undone from the app. Fit scores are derived data and are not in the nightly backup (press *Score now* after a restore). Your findings and criteria are in the backup.
+- **Existing scores show as out of date once.** The score engine changed (`fit-1` → `fit-2`: criteria and findings), so scores calculated by the previous release are marked *out of date (\*)* until you press **Score now** on the mandate — one click re-scores everyone with a CV. Nothing is lost.
+- Findings and criteria are your judgement and are matched by words: a criterion written in a way the CV does not echo will read as missing, and the report turns that into a question rather than a verdict.
 - One throw-away E2E test account (`slate-e2e-temp@…`) exists in Supabase Auth with no data; delete it in Dashboard → Authentication → Users when you no longer need to re-run the E2E suite.
 
 ## 5. Rollback
-Vercel keeps earlier production deployments: the release before this one (`dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, Upload CV / Call / WhatsApp — it works unchanged against the current database, which only gained new functions and tables), the dashboards-less THE SLATE (`dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb`) and the original Hiring Copilot app (`dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL`). Vercel → Deployments → ⋯ → *Promote to Production*. Note: promotion moves the project domain; if `hiring-copilot-nayneessnh6.vercel.app` does not follow, assign it to the deployment under Settings → Domains. Database changes are additive; the original columns were never dropped, and the pre-migration snapshot allows a data-level restore.
+Vercel keeps earlier production deployments: the release before this one (`dpl_EE6mrvEkygN8con6Tbf6LMb3i8xJ`, delete / dashboard panel / many CVs / fit scores — it works unchanged against the current database, which only gained two tables and a function), the one before that (`dpl_7Xr3nZYqBLcU3L1gpdWCrYqP8r8n`, Upload CV / Call / WhatsApp — it works unchanged against the current database, which only gained new functions and tables), the dashboards-less THE SLATE (`dpl_EEvVc6RoMnx1Nvos2sDTCyppRaJb`) and the original Hiring Copilot app (`dpl_6m7xELkmPj6vGqaN7bxBRmd2bpCL`). Vercel → Deployments → ⋯ → *Promote to Production*. Note: promotion moves the project domain; if `hiring-copilot-nayneessnh6.vercel.app` does not follow, assign it to the deployment under Settings → Domains. Database changes are additive; the original columns were never dropped, and the pre-migration snapshot allows a data-level restore.
