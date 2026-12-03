@@ -468,7 +468,7 @@ test('mandate page: upload CVs right there (the mandate carries through), update
 
 test('dashboard: the period bar is part of the page — it scrolls away with the charts instead of floating over them', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 }); await page.goto('/?sample=1'); const bar = page.locator('.dash-bar'); await expect(bar).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
-  expect(await bar.evaluate((e) => getComputedStyle(e).position), 'not sticky and not fixed').toBe('relative'); const y0 = (await bar.boundingBox())!.y;
+  expect(['static', 'relative'], 'not sticky and not fixed').toContain(await bar.evaluate((e) => getComputedStyle(e).position)); const y0 = (await bar.boundingBox())!.y;
   await page.mouse.move(640, 400); await page.mouse.wheel(0, 700); await page.waitForTimeout(500); const y1 = (await bar.boundingBox())!.y; expect(y1, 'it moved up with the page').toBeLessThan(y0 - 300);
   await openMenu(page, 'The Slate'); await page.getByRole('heading', { name: 'The Slate', level: 1 }).waitFor(); await page.getByRole('button', { name: /^Dashboard/ }).click(); const panel = page.getByRole('dialog', { name: 'Slate dashboard' }); await expect(panel.locator('.dash-skin')).toBeVisible();
   const skin = await panel.locator('.dash-skin').evaluate((e) => getComputedStyle(e).backgroundColor); expect(skin).toMatch(/rgb\(5, 14, 8\)|rgba\(5, 14, 8/); // the dark forest-green canvas
