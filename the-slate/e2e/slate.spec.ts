@@ -429,7 +429,7 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   // 3 — "Add candidate" also takes a CV, with this mandate chosen
   await page.getByRole('button', { name: 'Add candidate' }).click(); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/); await expect(dlg.getByRole('region', { name: 'Fill the form from a CV' })).toBeVisible();
   await dlg.locator('input[type=file][aria-label="Upload a CV to fill this form"]').setInputFiles(FIT('cv-cfo-good.docx')); await expect(dlg.getByLabel('Candidate name')).toHaveValue('Anita Deshpande', { timeout: 30_000 }); await expect(dlg.getByText('cv-cfo-good.docx')).toBeVisible();
-  await dlg.getByLabel('Candidate name').fill(`${TA} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.a@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  await dlg.getByLabel('Candidate name').fill(`${TA} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.an@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
   await expect(rows).toHaveCount(4, { timeout: 60_000 }); expect(page.url()).toBe(url);
   const { data: cm } = await db.from('candidate_mandates').select('candidate_id,mandate_id').eq('mandate_id', mid); expect(cm).toHaveLength(4);
   // 4 — the status changes right in the table (a reason is required to reject), and the history records it
