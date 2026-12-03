@@ -559,7 +559,7 @@ test('dashboard: sample preview fills every chart, is clearly labelled, and neve
   const db = await dbClient();
   const before = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
   await page.goto('/'); await page.getByRole('checkbox', { name: /Preview with sample data/ }).check();
-  await expect(page).toHaveURL(/sample=1/); await expect(page.getByText('SAMPLE', { exact: true })).toBeVisible(); await expect(page.getByText(/not your data and nothing is saved/)).toBeVisible();
+  await expect(page).toHaveURL(/sample=1/); await expect(page.getByRole('note').getByText('SAMPLE', { exact: true })).toBeVisible(); await expect(page.locator('.pill.sample')).toBeVisible(); await expect(page.getByText(/not your data and nothing is saved/)).toBeVisible();
   await expect(page.getByText('Showing made-up sample records')).toBeVisible();
   // mandates tab
   await expect(page.locator('.stat-tile')).toHaveCount(8); await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile')).not.toHaveCount(0); await expect(page.locator('.fn-row')).not.toHaveCount(0);
