@@ -2,6 +2,18 @@
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
+# Release of 4 December 2026 (second) — findings after a call: no manual score
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **413 / 413 passed** (397 before; +16: 11 for the notes reader — negation, "limited / only", "will check", answers under a skill question, relocation, a real long debrief with a "what we told him" section — and the engine tests rewritten for words instead of verdicts) |
+| End-to-end, local build | **45 / 45** — the mandate-page test now asserts there is no score or verdict control, that saving shows "Read as: …", and that a remark about the notice period leaves the score unchanged |
+| End-to-end, deployed preview | **45 / 45**, bundle `index-DYc-Uuym.js` identical to the local build |
+| End-to-end, **production** (`dpl_9FB2svPrp5zZvuRcGNiwKuLRoJbG`, code commit `f119b79`) | **45 / 45**; routes 200, security headers present; main address pointed at the new deployment by hand |
+| Production security smoke | **57 / 57** |
+| Real-data check | your one recorded finding (a long debrief on a Data Centre engineering candidate) was run through the new reader read-only: it credits only what the candidate is described as having, skips "what we told him", "not probed / not established" and "no data center work at other companies", and reads the relocation line as willing. That candidate's stored score (75, which included the old +6) was **not touched**; it will show as out of date and be recalculated from the words when you press *Score now* |
+| Your data | nothing changed: no migration; counts after the release 13 mandates, 9 candidates, 9 links, 9 CVs, 4 JDs, 7 comments, 99 tasks (79 on 3 Dec: your additions), 9 scores, 1 finding (still stored as before) |
+
 # Release of 4 December 2026 — accuracy of the mandate numbers, one look on every page
 
 | Layer | Result |
