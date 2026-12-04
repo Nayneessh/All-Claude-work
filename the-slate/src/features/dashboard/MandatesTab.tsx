@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { agencyStats, agingBy, criticalAttention, funnelSteps, summarizeActivity, upcomingJoiners, type ActivityRangeKey, type AgingBy } from '../../domain/analytics';
-import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket, eventDays, eventNames, foldStacks, locationStats, locKey, mandateInsights, mandateNames, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, withStackNames, without, STATE_META,
+import { agencyStats, agingBy, criticalAttention, funnelSteps, mandateKpis, summarizeActivity, upcomingJoiners, type ActivityRangeKey, type AgingBy } from '../../domain/analytics';
+import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket, eventDays, eventNames, foldStacks, locationStats, locKey, mandateInsights, mandateNames, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, withStackNames, without, STATE_META, ACTIVE_STATES,
   type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey } from '../../domain/dash';
 import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
@@ -24,7 +24,6 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const full = useMemo(() => scoped(data, mcs, filter), [data, mcs, filter]);
   const ev = useMemo(() => eventDays(full, tz), [full, tz]);
   const view = (dim: keyof DashFilter) => scoped(data, mcs, without(filter, dim));
-  const open = full.mcs.filter((x) => x.clock.state !== 'closed');
   const funnelRows = useMemo(() => funnelSteps(computeFunnel(stages, full.pipeline, full.flow)), [stages, full]);
   const locsAll = useMemo(() => locationStats(full.mcs, full.pipeline, inactivityDays), [full, inactivityDays]);
   const insights = useMemo(() => mandateInsights({ s: full, days: ev, today, windowDays: days, inactivityDays, locations: locsAll, funnel: funnelRows, tz }), [full, ev, today, days, inactivityDays, locsAll, funnelRows, tz]);
@@ -33,26 +32,27 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   // ---- headline tiles
   const filled = metric(ev.filled, today, days); const cands = metric(ev.candidates, today, days); const offers = metric(ev.offered, today, days); const joins = metric(ev.joined, today, days);
   const ttf = useMemo(() => timeToFill(full.mcs, today, days, tz), [full.mcs, today, days, tz]);
-  // Total = every mandate. Each has exactly one received day (clamped to today so a later-dated one is still counted, not lost). Active = the healthy state only.
+  // Total = every mandate. Each has exactly one received day (clamped to today so a later-dated one is still counted, not lost). Active = every mandate whose STATUS is active (on track + idle + overdue); health is shown beside it, never instead of it.
   const received = ev.opened.map((d) => (d > today ? today : d)); const totalAt = (d: string) => received.filter((x) => x <= d).length;
-  const winStart = buckets[0].from; const total = full.mcs.length; const totalStart = totalAt(addDays(winStart, -1)); const activeN = full.mcs.filter((x) => x.clock.state === 'active').length;
+  const winStart = buckets[0].from; const total = full.mcs.length; const totalStart = totalAt(addDays(winStart, -1)); const kp = mandateKpis(full.mcs); const activeN = kp.active;
   const sb2 = bucketsFor(today, days * 2); const totalSpark = sb2.map((b) => totalAt(b.to)); const totalLabels = sb2.map((b) => `Total at the end of ${b.long}`);
-  const attention = useMemo(() => criticalAttention(full.mcs, { inactivityDays, limit: 8 }), [full.mcs, inactivityDays]);
+  const attentionAll = useMemo(() => criticalAttention(full.mcs, { inactivityDays }), [full.mcs, inactivityDays]); const attention = attentionAll.slice(0, 8); // the tile counts them all; the table lists the worst 8
 
 
   // ---- what each number is made of (shown on hover)
   const states = stateMix(full.mcs); const later = ev.opened.filter((d) => d > today).length;
-  const notActive = states.filter((x) => x.key !== 'active' && x.value > 0).map((x) => `${x.value} ${x.label.toLowerCase()}`).join(' · ');
+  const healthParts = [[kp.onTrack, 'on track'], [kp.idle, 'idle'], [kp.overdue, 'overdue']] as const; const activeSub = healthParts.filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`).join(' · ');
+  const statusMix = [{ n: kp.active, label: 'Active', color: 'var(--green)' }, { n: kp.onHold, label: 'On hold', color: 'var(--info)' }, { n: kp.closed, label: 'Closed (filled or cancelled)', color: 'var(--viz-other)' }];
   const tipTotal = (
-    <TipBody title="Total mandates" def="Every mandate you have, open or closed. Total = Active + Inactive + On hold + Overdue + Closed.">
-      {states.map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} />)}
+    <TipBody title="Total mandates" def="Every mandate you have, whatever its status. Total = Active + On hold + Closed.">
+      {statusMix.map((x) => <TipRow key={x.label} color={x.color} value={x.n} label={x.label} />)}
       <TipRow value={totalStart} label={`already existed at the start of the period (${fmtDateShort(winStart)})`} />
       {later > 0 && <TipRow value={later} label="have a received date after today" />}
     </TipBody>);
   const tipActive = (
-    <TipBody title="Active mandates" def="Open, with recent activity, not on hold and not past their target close. Never more than the total — the others below are the difference.">
-      {states.map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} hot={x.key === 'active'} />)}
-      <TipRow value={total} label="total mandates" />
+    <TipBody title="Active mandates" def={`Mandates whose status is Active — not on hold, not closed. Their health is shown below: on track, idle (no meaningful activity for ${inactivityDays}+ days) or overdue (past the target close date). Active = On track + Idle + Overdue.`}>
+      {states.filter((x) => ACTIVE_STATES.includes(x.key)).map((x) => <TipRow key={x.key} color={x.color} value={x.value} label={x.label} hot={x.key === 'active'} />)}
+      <TipRow value={activeN} label="active mandates" /><TipRow value={kp.onHold} label="on hold (not counted as active)" /><TipRow value={kp.closed} label="closed (not counted as active)" />
     </TipBody>);
   const tipFilled = <PeriodTip title="Filled" def="Mandates closed as filled in the period." cmp={filled.cmp} today={today} days={days} />;
   const tipTtf = (
@@ -63,7 +63,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const tipOffers = <PeriodTip title="Offers" def="Candidates moved to Offered in the period." cmp={offers.cmp} today={today} days={days} />;
   const tipJoins = <PeriodTip title="Joinings" def="Candidates recorded as joined in the period." cmp={joins.cmp} today={today} days={days} />;
   const tipAttention = (
-    <TipBody title="Needs attention" def="Open mandates that are overdue, idle, empty, nearing close or open a long time — worst first.">
+    <TipBody title="Needs attention" def={`Open mandates that are overdue, idle, empty, nearing close or open a long time — worst first. ${attentionAll.length} in all${attentionAll.length > 6 ? '; the six worst are named here' : ''}.`}>
       {attention.slice(0, 6).map(({ mc, reasons }) => <TipRow key={mc.m.id} value={mc.m.urgency} label={`${mc.m.title}${mc.m.company_name ? ` — ${mc.m.company_name}` : ''}`} sub={reasons[0]} />)}
       {attention.length === 0 && <div className="tip-sub">Nothing is stalled, overdue or empty.</div>}
     </TipBody>);
@@ -118,14 +118,14 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
       <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
 
       <div className="stat-tiles" aria-label="Headline numbers">
-        <StatTile label="Total mandates" value={total} tone="gold" delta={<Delta c={{ cur: total, prev: totalStart, delta: total - totalStart, pct: totalStart ? Math.round(((total - totalStart) / totalStart) * 100) : null }} neutral vs={vs} />} spark={totalSpark} split={Math.floor(totalSpark.length / 2)} sparkLabels={totalLabels} sub={`${open.length} open · ${total - open.length} closed`} tip={tipTotal} />
-        <StatTile label="Active mandates" value={activeN} tone="green" sub={notActive ? `not active: ${notActive}` : total ? 'every mandate is active' : 'no mandates yet'} tip={tipActive} />
+        <StatTile label="Total mandates" value={total} tone="gold" delta={<Delta c={{ cur: total, prev: totalStart, delta: total - totalStart, pct: totalStart ? Math.round(((total - totalStart) / totalStart) * 100) : null }} neutral vs={vs} />} spark={totalSpark} split={Math.floor(totalSpark.length / 2)} sparkLabels={totalLabels} sub={`${kp.active} active · ${kp.onHold} on hold · ${kp.closed} closed`} tip={tipTotal} />
+        <StatTile label="Active mandates" value={activeN} tone="green" sub={total === 0 ? 'no mandates yet' : activeN === 0 ? 'none active right now' : activeSub} tip={tipActive} />
         <StatTile label="Filled" value={filled.cmp.cur} tone="green" delta={<Delta c={filled.cmp} vs={vs} />} spark={filled.spark} split={filled.split} sub={`vs ${filled.cmp.prev} in the previous ${vs}`} tip={tipFilled} sparkLabels={filled.labels} />
         <StatTile label="Avg time to fill" value={ttf.cur === null ? '—' : `${ttf.cur} d`} tone="blue" delta={ttf.cur !== null && ttf.prev !== null ? <Delta c={{ cur: ttf.cur, prev: ttf.prev, delta: ttf.cur - ttf.prev, pct: ttf.prev ? Math.round(((ttf.cur - ttf.prev) / ttf.prev) * 100) : null }} upIsGood={false} vs={vs} unit=" d" /> : undefined} sub={ttf.n ? `${ttf.n} filled in this period` : 'No mandate filled in this period'} tip={tipTtf} />
         <StatTile label="Candidates added" value={cands.cmp.cur} tone="blue" delta={<Delta c={cands.cmp} vs={vs} />} spark={cands.spark} split={cands.split} sub={`vs ${cands.cmp.prev} in the previous ${vs}`} tip={tipCands} sparkLabels={cands.labels} />
         <StatTile label="Offers" value={offers.cmp.cur} tone="gold" delta={<Delta c={offers.cmp} vs={vs} />} spark={offers.spark} split={offers.split} sub={`vs ${offers.cmp.prev} in the previous ${vs}`} tip={tipOffers} sparkLabels={offers.labels} />
         <StatTile label="Joinings" value={joins.cmp.cur} tone="green" delta={<Delta c={joins.cmp} vs={vs} />} spark={joins.spark} split={joins.split} sub={`vs ${joins.cmp.prev} in the previous ${vs}`} tip={tipJoins} sparkLabels={joins.labels} />
-        <StatTile label="Needs attention" value={attention.length} tone={attention.length ? 'red' : 'green'} sub={attention.length ? 'listed worst-first below' : 'nothing stalled or overdue'} tip={tipAttention} />
+        <StatTile label="Needs attention" value={attentionAll.length} tone={attentionAll.length ? 'red' : 'green'} sub={attentionAll.length ? (attentionAll.length > attention.length ? `worst ${attention.length} listed below` : 'listed worst-first below') : 'nothing stalled or overdue'} tip={tipAttention} />
       </div>
 
       <GroupTitle title="Trends" sub="what is going up or down" />
@@ -136,9 +136,9 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
 
       <GroupTitle title="Portfolio" sub="click any slice, bar or tile to focus every chart on it" />
       <div className="viz-grid">
-        <div className="c4"><ChartCard title="Mandate health" sub="every mandate is in exactly one state" empty={mixState.every((s) => s.value === 0)} emptyText="No mandates yet." table={{ head: ['State', 'Mandates'], rows: mixState.map((s) => [s.label, s.value]) }}>
-          <Donut data={mixState} centerLabel="mandates" itemsLabel="Roles" active={filter.state ?? null} onPick={(k) => pick('state', k)} ariaLabel="Mandates by state" /></ChartCard></div>
-        <div className="c4"><ChartCard title="Priority × status" sub="how urgent work is progressing" empty={mixUrg.every((r) => r.total === 0)} emptyText="No mandates yet." table={{ head: ['Priority', ...STATE_META.map((s) => s.label)], rows: mixUrg.map((r) => [r.urgency, ...STATE_META.map((s) => r[s.key])]) }}>
+        <div className="c4"><ChartCard title="Mandate health" sub="every mandate in one group, most serious first · Active = On track + Idle + Overdue" empty={mixState.every((s) => s.value === 0)} emptyText="No mandates yet." table={{ head: ['Health', 'Mandates'], rows: mixState.map((s) => [s.label, s.value]) }}>
+          <Donut data={mixState} centerLabel="mandates" itemsLabel="Roles" active={filter.state ?? null} onPick={(k) => pick('state', k)} ariaLabel="Mandates by health" /></ChartCard></div>
+        <div className="c4"><ChartCard title="Priority × health" sub="how urgent work is progressing" empty={mixUrg.every((r) => r.total === 0)} emptyText="No mandates yet." table={{ head: ['Priority', ...STATE_META.map((s) => s.label)], rows: mixUrg.map((r) => [r.urgency, ...STATE_META.map((s) => r[s.key])]) }}>
           <HBars legend={stateLegend} itemsLabel="Roles" active={filter.urgency ?? null} onPick={(k) => pick('urgency', k)} labelWidth={72} rows={mixUrg.map((r) => ({ key: r.urgency, label: r.urgency, value: r.total, items: r.items, stack: STATE_META.map((s) => ({ key: s.key, label: s.label, value: r[s.key], color: s.color, items: r.segItems[s.key] })) }))} /></ChartCard></div>
         <div className="c4"><ChartCard title="Hiring level" sub="seniority of the roles" empty={levels.length === 0} emptyText="No mandates yet." table={{ head: ['Level', 'Mandates'], rows: levels.map((l) => [l.label, l.value]) }}>
           <HBars legend={stateLegend} itemsLabel="Roles" active={filter.level ?? null} onPick={(k) => k !== '__other' && pick('level', k)} labelWidth={96} rows={toRows(levels)} /></ChartCard></div>
@@ -150,9 +150,9 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
         <div className="c5"><ChartCard title="Location league" sub="ranked by open mandates" empty={locs.filter((l) => l.open > 0).length === 0} emptyText="No open mandates." >
           <HBars itemsLabel="Roles" active={filter.location ?? null} onPick={(k) => pick('location', k)} labelWidth={96} rows={locs.filter((l) => l.open > 0).slice(0, 8).map((l) => ({ key: l.key, label: l.label, value: l.open, items: openAt(l.key), sub: `avg ${l.avgDays} d${l.critical ? ` · ${l.critical} critical` : ''}` }))} /></ChartCard></div>
 
-        <div className="c6"><ChartCard title="Company-wise" sub="mandates per company, by status" empty={companies.length === 0} emptyText="No mandates yet." table={{ head: ['Company', 'Mandates', ...STATE_META.map((s) => s.label)], rows: companies.map((c) => [c.label, c.value, ...STATE_META.map((s) => c.stack.find((x) => x.key === s.key)?.value ?? 0)]) }}>
+        <div className="c6"><ChartCard title="Company-wise" sub="mandates per company, by health" empty={companies.length === 0} emptyText="No mandates yet." table={{ head: ['Company', 'Mandates', ...STATE_META.map((s) => s.label)], rows: companies.map((c) => [c.label, c.value, ...STATE_META.map((s) => c.stack.find((x) => x.key === s.key)?.value ?? 0)]) }}>
           <HBars legend={stateLegend} itemsLabel="Roles" active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} labelWidth={130} rows={toRows(companies)} /></ChartCard></div>
-        <div className="c6"><ChartCard title="Requirement aging" sub="open mandates: days since work started" actions={<Seg value={aging} onChange={setAging} options={[{ value: 'company', label: 'Company' }, { value: 'location', label: 'Location' }, { value: 'level', label: 'Level' }, { value: 'agency', label: 'Agency' }, { value: 'mandate', label: 'Mandate' }]} />}
+        <div className="c6"><ChartCard title="Requirement aging" sub="open mandates: days open — from the work start date, else the date received" actions={<Seg value={aging} onChange={setAging} options={[{ value: 'company', label: 'Company' }, { value: 'location', label: 'Location' }, { value: 'level', label: 'Level' }, { value: 'agency', label: 'Agency' }, { value: 'mandate', label: 'Mandate' }]} />}
           empty={ages.length === 0} emptyText="No open mandates." table={{ head: [aging, 'Open', 'Avg days', 'Oldest', '0–15', '16–30', '31–60', '60+'], rows: ages.map((a) => [a.label, a.count, a.avgDays, a.maxDays, a.b0, a.b16, a.b31, a.b61]) }}>
           <HBars itemsLabel="Roles" legend={AGE.map((a) => ({ key: a.key, label: a.label, color: a.color }))} labelWidth={130} max={Math.max(1, ...ages.slice(0, 8).map((a) => a.count))}
             onPick={aging === 'company' || aging === 'location' || aging === 'level' ? (k) => pick(aging === 'company' ? 'company' : aging === 'location' ? 'location' : 'level', k) : undefined}

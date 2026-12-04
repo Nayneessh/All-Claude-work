@@ -15,11 +15,11 @@
 @media (min-width: 900px) and (max-width: 1199px) { .viz-grid > .c4 { grid-column: span 6; } }
 
 /* ---- toolbar (one row above the charts) ---- */
-.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; background: #0B1730; border: 1px solid var(--line); border-radius: 12px; } /* part of the page: it scrolls away with the charts instead of floating over them */
+.dash-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; background: rgba(8,26,15,.78); border: 1px solid var(--line); border-radius: 12px; } /* part of the page: it scrolls away with the charts instead of floating over them */
 .dash-bar .lbl { margin-right: -4px; } .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12.5px; color: var(--text-2); user-select: none; }
 .switch input { appearance: none; width: 34px; height: 20px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--line-2); position: relative; cursor: pointer; transition: background .15s; flex: none; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); transition: transform .15s, background .15s; }
-.switch input:checked { background: var(--gold-bg); border-color: var(--gold-line); } .switch input:checked::after { transform: translateX(14px); background: var(--gold-2); }
+.switch input:checked { background: rgba(163,230,53,.22); border-color: var(--lime); } .switch input:checked::after { transform: translateX(14px); background: var(--lime); }
 .switch input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .fchips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 11px; border-radius: 14px; background: linear-gradient(var(--gold-bg), var(--gold-bg)), var(--surface); border: 1px solid var(--gold-line); color: var(--gold-2); font-size: 12.5px; font-weight: 600; }
@@ -67,10 +67,10 @@ button.lg { cursor: pointer; border: 1px solid transparent; } button.lg:hover { 
 .col-g { outline: none; } .col-g.click { cursor: pointer; } .col-g.hot path { filter: brightness(1.18); } .col-g:focus-visible rect:first-child { stroke: var(--gold); stroke-width: 1.5; rx: 6; } .trend-svg { outline: none; display: block; touch-action: pan-y; } .trend-svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
 
 /* ---- tooltip ---- */
-.viz-tip { position: fixed; left: -9999px; top: 0; z-index: 400; pointer-events: none; min-width: 190px; max-width: 380px; padding: 10px 12px; border-radius: 10px; background: #0A1428; border: 1px solid var(--line-2, #2B4678); box-shadow: var(--shadow); font-size: 12px; color: #B3C0DA; animation: fade .08s; }
-.tip-title { font-weight: 650; color: #EEF1F8; margin-bottom: 5px; font-size: 12px; } .tip-row { display: flex; align-items: baseline; gap: 7px; padding: 1.5px 0; } .tip-row b { color: #EEF1F8; font-size: 13px; font-variant-numeric: tabular-nums; }
-.tip-row.hot { background: rgba(235,203,99,.14); border-radius: 5px; margin: 0 -5px; padding: 1.5px 5px; } .tip-row.hot b { color: #EBCB63; } .tip-def { color: #7F93B8; font-size: 11.5px; margin: -2px 0 6px; line-height: 1.35; }
-.tip-row em { margin-left: auto; font-style: normal; color: var(--text-3); padding-left: 10px; } .tip-key { width: 12px; height: 3px; border-radius: 2px; flex: none; align-self: center; } .tip-sub { margin-top: 5px; color: #7F93B8; font-size: 11.5px; }
+.viz-tip { position: fixed; left: -9999px; top: 0; z-index: 400; pointer-events: none; min-width: 190px; max-width: 380px; padding: 10px 12px; border-radius: 10px; background: #07160D; border: 1px solid var(--line-2, rgba(163,230,53,.40)); box-shadow: var(--shadow); font-size: 12px; color: #C3D6C8; animation: fade .08s; }
+.tip-title { font-weight: 650; color: #F1F6EE; margin-bottom: 5px; font-size: 12px; } .tip-row { display: flex; align-items: baseline; gap: 7px; padding: 1.5px 0; } .tip-row b { color: #F1F6EE; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tip-row.hot { background: rgba(235,203,99,.14); border-radius: 5px; margin: 0 -5px; padding: 1.5px 5px; } .tip-row.hot b { color: #EBCB63; } .tip-def { color: #8FB39B; font-size: 11.5px; margin: -2px 0 6px; line-height: 1.35; }
+.tip-row em { margin-left: auto; font-style: normal; color: var(--text-3); padding-left: 10px; } .tip-key { width: 12px; height: 3px; border-radius: 2px; flex: none; align-self: center; } .tip-sub { margin-top: 5px; color: #8FB39B; font-size: 11.5px; }
 
 /* ---- treemap ---- */
 .treemap { position: relative; width: 100%; } .tm-tile { all: unset; box-sizing: border-box; position: absolute; border-radius: 6px; padding: 8px 9px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; transition: opacity .15s, filter .15s, left .35s, top .35s, width .35s, height .35s; }
@@ -116,17 +116,17 @@ button.insight { cursor: pointer; transition: border-color .15s, transform .15s;
 
 button.dn-row { cursor: pointer; } div.dn-row { cursor: default; } .stat-tile:not(button) { cursor: default; } .spark-svg { cursor: crosshair; } .heat-cell, .insight { cursor: default; } button.insight { cursor: pointer; } tr[data-tip-row] { cursor: default; }
 .dn-big, .dn-small { pointer-events: none; }
-.tip-line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 2px 0; } .tip-line span { color: #B3C0DA; min-width: 0; } .tip-line b { color: #EEF1F8; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tip-line { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 2px 0; } .tip-line span { color: #C3D6C8; min-width: 0; } .tip-line b { color: #F1F6EE; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 /* Names behind a bar / slice / tile — the role titles, tasks or candidates a number is made of */
 .tip-list { margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(127,147,184,.28); }
-.tip-list-h { color: #7F93B8; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 3px; }
+.tip-list-h { color: #8FB39B; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 3px; }
 .tip-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.tip-list li { display: flex; align-items: baseline; gap: 6px; color: #EEF1F8; font-size: 12.5px; line-height: 1.35; min-width: 0; }
+.tip-list li { display: flex; align-items: baseline; gap: 6px; color: #F1F6EE; font-size: 12.5px; line-height: 1.35; min-width: 0; }
 .tip-list li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #BC9619; flex: none; align-self: center; }
 .tip-list li span { min-width: 0; overflow-wrap: anywhere; }
-.tip-list li em { font-style: normal; color: #7F93B8; font-size: 11.5px; margin-left: auto; padding-left: 8px; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
-.tip-more { color: #7F93B8; font-size: 11.5px; margin-top: 3px; }
+.tip-list li em { font-style: normal; color: #8FB39B; font-size: 11.5px; margin-left: auto; padding-left: 8px; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.tip-more { color: #8FB39B; font-size: 11.5px; margin-top: 3px; }
 
 /* ======================================================================================================================
    Dashboard skin — a deep forest-green canvas, glass panels with a thin lime edge and a small bright tab, big numbers, glowing lines.

@@ -16,8 +16,16 @@ const rows = withClocks([
 describe('mandate dashboard maths', () => {
   it('states are mutually exclusive and add up to the total', () => {
     const k = mandateKpis(rows);
-    expect(k).toMatchObject({ total: 6, active: 2, inactive: 1, onHold: 1, overdue: 1, closed: 1, critical: 1, nearClose: 1 });
-    expect(k.active + k.inactive + k.onHold + k.overdue + k.closed).toBe(k.total);
+    expect(k).toMatchObject({ total: 6, open: 5, active: 4, onTrack: 2, idle: 1, overdue: 1, onHold: 1, closed: 1, critical: 1, nearClose: 1 });
+    // "Active" is the lifecycle status; On track / Idle / Overdue are its exclusive health slices; the three statuses add up to the total.
+    expect(k.onTrack + k.idle + k.overdue).toBe(k.active);
+    expect(k.active + k.onHold + k.closed).toBe(k.total);
+    expect(k.active + k.onHold).toBe(k.open);
+    expect(k.active).toBe(rows.filter((r) => r.m.status === 'active').length);
+  });
+  it('every mandate with status Active counts as Active, however stale (13 of 13, not just the healthy ones)', () => {
+    const many = withClocks(Array.from({ length: 13 }, (_, i) => mandate({ id: `m${i}`, title: `T${i}`, last_activity_at: i < 2 ? '2026-11-30T00:00:00Z' : '2026-11-01T00:00:00Z' })), { today: TODAY });
+    expect(mandateKpis(many)).toMatchObject({ total: 13, open: 13, active: 13, onTrack: 2, idle: 11, overdue: 0, onHold: 0, closed: 0 });
   });
   it('critical attention ranks overdue/idle/no-candidate mandates and skips healthy and closed ones', () => {
     const a = criticalAttention(rows, { inactivityDays: 5 });

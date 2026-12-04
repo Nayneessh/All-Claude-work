@@ -1,18 +1,19 @@
-/* THE SLATE — design system. Palette: Night Blue (canvas) · Golden (accent) · Green (positive). Tokens only; no raw colours in components. */
+/* THE SLATE — design system. Palette: Forest Green (canvas and panels) · Lime (what you can press / what is selected) · Golden (headings, numbers, text on the page). Tokens only; no raw colours in components. */
 :root {
-  --bg: #08111F; --bg-2: #0B1730; --surface: #0F1E3A; --surface-2: #14274A; --surface-3: #1A3159; --line: #1F3560; --line-2: #2B4678;
-  --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8;
+  --bg: #050E08; --bg-2: #08190F; --surface: #0B2214; --surface-2: #0E2C1B; --surface-3: #16402A; --line: rgba(163,230,53,.22); --line-2: rgba(163,230,53,.40);
+  --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B;
+  --lime: #A3E635; --lime-2: #C6F25B; --sk-panel: linear-gradient(165deg, #0C2817 0%, #08190F 55%, #061109 100%); --sk-edge: rgba(163,230,53,.24); --sk-edge-2: rgba(163,230,53,.42);
   --gold: #D4AF37; --gold-2: #EBCB63; --gold-3: #9E7F1C; --gold-bg: rgba(212,175,55,.13); --gold-line: rgba(212,175,55,.45);
   --green: #1FA463; --green-2: #3CC585; --green-3: #11704A; --green-bg: rgba(31,164,99,.15); --green-line: rgba(31,164,99,.5);
   --red: #E5604F; --red-bg: rgba(229,96,79,.14); --amber: #E8A93A; --amber-bg: rgba(232,169,58,.14); --info: #6FA8FF; --info-bg: rgba(111,168,255,.13);
-  --band-stalled: #4B505B; --band-critical: #7B1E2E; --band-joined: #D4AF37; --band-offered: #5FBF7F; --band-selected: #12834F; --band-shared: #7A58C2; --band-closed: #3A4A6B; --band-none: #22406E;
+  --band-stalled: #4B505B; --band-critical: #7B1E2E; --band-joined: #D4AF37; --band-offered: #5FBF7F; --band-selected: #12834F; --band-shared: #7A58C2; --band-closed: #3C5646; --band-none: #1F5A3C;
   --band-fg-joined: #1B1500; --band-fg-offered: #06210F;
   --radius: 12px; --radius-sm: 8px; --shadow: 0 8px 28px rgba(0,0,0,.35); --shadow-sm: 0 2px 10px rgba(0,0,0,.28);
   --font: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --pad: 20px; --topbar: 58px;
-  /* Canvas: the page is a blend of night blue and green. Anything printed directly on it is golden; the dark blue panels, top bar and menu keep their own light text.
+  /* Canvas: the page is deep forest green with a faint lime glow (the same look on every page). Anything printed directly on it is golden; the dark blue panels, top bar and menu keep their own light text.
      The gradient's darkest-to-lightest range is audited: every golden text tone stays >= 4.5:1 against its brightest (greenest) point. */
-  --page-a: #0B3A4A; --page-b: #0D4A36; --page: linear-gradient(135deg, var(--page-a) 0%, #0C4442 52%, var(--page-b) 100%);
+  --page-a: #050E08; --page-b: #081C10; --page: radial-gradient(900px 480px at 92% -8%, rgba(163,230,53,.10), transparent 62%), radial-gradient(760px 420px at -6% 108%, rgba(31,164,99,.14), transparent 60%), linear-gradient(135deg, var(--page-a) 0%, #07160D 55%, var(--page-b) 100%);
   --ink: #EBCB63; --ink-2: #E2C45F; --ink-3: #CFB35B; --focus: var(--gold);
 }
 [data-density="compact"] { --pad: 12px; }
@@ -37,7 +38,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- shell ---------- */
 .shell { min-height: 100%; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 40; height: var(--topbar); display: flex; align-items: center; gap: 12px; padding: 0 var(--pad);
-  background: linear-gradient(180deg, rgba(8,17,31,.96), rgba(8,17,31,.88)); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  background: linear-gradient(180deg, rgba(5,14,8,.96), rgba(5,14,8,.88)); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, var(--gold-line), transparent); }
 .burger { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); cursor: pointer; }
 .burger:hover { border-color: var(--gold-line); } .burger span { display: block; width: 18px; height: 2px; background: var(--gold-2); border-radius: 2px; position: relative; }
@@ -47,7 +48,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .logo-slot { height: 38px; min-width: 150px; padding: 0 14px; display: grid; place-items: center; border: 1.5px dashed var(--gold-line); border-radius: 8px; color: var(--gold); font-size: 11px; letter-spacing: .18em; font-weight: 700; background: var(--gold-bg); user-select: none; }
 .icon-btn { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); cursor: pointer; color: var(--text-2); }
 .icon-btn:hover { color: var(--gold-2); border-color: var(--gold-line); } .dot { position: absolute; top: 5px; right: 5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #C23B2C; color: #fff; font-size: 10px; display: grid; place-items: center; font-weight: 700; }
-.nav-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(2,6,14,.6); backdrop-filter: blur(2px); animation: fade .15s; }
+.nav-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(1,6,3,.6); backdrop-filter: blur(2px); animation: fade .15s; }
 .nav { position: fixed; z-index: 51; top: 0; bottom: 0; left: 0; width: min(320px, 88vw); background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-right: 1px solid var(--line-2); box-shadow: var(--shadow); padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; animation: slide-l .18s ease-out; }
 .nav .nav-head { padding: 6px 10px 16px; } .nav a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; color: var(--text-2); font-weight: 600; text-decoration: none; border: 1px solid transparent; }
 .nav a:hover { background: var(--surface); color: var(--text); } .nav a.active { background: linear-gradient(90deg, var(--gold-bg), transparent); color: var(--gold-2); border-color: var(--gold-line); }
@@ -96,14 +97,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .empty { text-align: center; padding: 34px 16px; color: var(--text-3); border: 1px dashed var(--line-2); border-radius: var(--radius); } .empty b { display: block; color: var(--text-2); margin-bottom: 4px; }
 .banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px; border: 1px solid; font-size: 13px; } .banner.warn { background: linear-gradient(var(--amber-bg), var(--amber-bg)), var(--surface); border-color: rgba(232,169,58,.5); } .banner.bad { background: linear-gradient(var(--red-bg), var(--red-bg)), var(--surface); border-color: rgba(229,96,79,.5); } .banner.good { background: linear-gradient(var(--green-bg), var(--green-bg)), var(--surface); border-color: var(--green-line); } .banner.info { background: linear-gradient(var(--info-bg), var(--info-bg)), var(--surface); border-color: rgba(111,168,255,.4); }
 .kbd { font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--bg); color: var(--text-2); }
-table.t { width: 100%; border-collapse: collapse; } .t th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } .t td { padding: 9px 10px; border-bottom: 1px solid rgba(31,53,96,.55); vertical-align: middle; } .t tr:hover td { background: rgba(212,175,55,.04); } .t .num { text-align: right; font-variant-numeric: tabular-nums; } .t tr.click { cursor: pointer; }
+table.t { width: 100%; border-collapse: collapse; } .t th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } .t td { padding: 9px 10px; border-bottom: 1px solid rgba(163,230,53,.14); vertical-align: middle; } .t tr:hover td { background: rgba(212,175,55,.04); } .t .num { text-align: right; font-variant-numeric: tabular-nums; } .t tr.click { cursor: pointer; }
 .scroll-x { overflow-x: auto; position: relative; } /* relative: an sr-only label inside must be clipped by this box, not push the page sideways */ .progress { height: 7px; border-radius: 4px; background: var(--bg); overflow: hidden; border: 1px solid var(--line); } .progress > i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--green-2)); } .progress.gold > i { background: linear-gradient(90deg, var(--gold-3), var(--gold-2)); } .progress.red > i { background: var(--red); }
 
 /* ---------- modal / drawer ---------- */
-.scrim { position: fixed; inset: 0; z-index: 60; background: rgba(2,6,14,.68); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; animation: fade .12s; }
+.scrim { position: fixed; inset: 0; z-index: 60; background: rgba(1,6,3,.68); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; animation: fade .12s; }
 .modal { width: min(640px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: linear-gradient(180deg, var(--surface), var(--bg-2)); border: 1px solid var(--line-2); border-radius: 16px; box-shadow: var(--shadow); animation: pop .14s; }
 .modal.wide { width: min(940px, 100%); } .modal-h { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); } .modal-h h2 { font-size: 17px; color: var(--gold-2); flex: 1; } .modal-b { padding: 18px; overflow: auto; } .modal-f { display: flex; gap: 10px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line); background: rgba(0,0,0,.12); border-radius: 0 0 16px 16px; }
-.drawer-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(2,6,14,.62); animation: fade .12s; display: flex; justify-content: flex-end; }
+.drawer-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(1,6,3,.62); animation: fade .12s; display: flex; justify-content: flex-end; }
 .drawer { width: min(760px, 100%); height: 100%; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--surface), var(--bg-2)); border-left: 1px solid var(--line-2); box-shadow: var(--shadow); animation: slide-r .16s ease-out; } .drawer .modal-b { flex: 1; } .drawer .modal-h, .drawer .modal-f { border-radius: 0; }
 .toasts { position: fixed; z-index: 90; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
 .toast { display: flex; gap: 10px; align-items: center; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--line-2); background: var(--surface-2); box-shadow: var(--shadow); animation: pop .15s; } .toast.ok { border-color: var(--green-line); } .toast.err { border-color: rgba(229,96,79,.6); } .toast.warn { border-color: var(--gold-line); } .toast button { margin-left: auto; }
@@ -152,7 +153,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .cal-head { display: grid; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: var(--topbar); z-index: 5; } .cal-head > div { padding: 8px 6px; text-align: center; font-size: 12px; color: var(--text-2); border-left: 1px solid var(--line); } .cal-head .today b { background: var(--gold); color: #1b1500; } .cal-head b { display: inline-grid; place-items: center; min-width: 26px; height: 26px; border-radius: 13px; font-size: 14px; margin-left: 4px; }
 .cal-body { display: grid; position: relative; overflow-y: auto; max-height: calc(100vh - 400px); min-height: 360px; } .cal-times { position: relative; } .cal-times span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 10.5px; color: var(--text-3); }
 .cal-col { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--hh) - 1px), var(--line) calc(var(--hh) - 1px), var(--line) var(--hh)); } .cal-col.today { background-color: rgba(212,175,55,.045); }
-.cal-col .q { position: absolute; left: 0; right: 0; border-top: 1px dotted rgba(43,70,120,.4); pointer-events: none; }
+.cal-col .q { position: absolute; left: 0; right: 0; border-top: 1px dotted rgba(163,230,53,.18); pointer-events: none; }
 .ev { position: absolute; border-radius: 8px; padding: 3px 7px 3px 9px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; border: 1px solid rgba(0,0,0,.35); background: var(--evc, #1b6b4a); color: #fff; font-size: 11.5px; line-height: 1.25; box-shadow: var(--shadow-sm); z-index: 2; }
 .ev::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--evb, var(--gold)); } .ev:hover { filter: brightness(1.1); z-index: 4; } .ev.dragging { cursor: grabbing; opacity: .92; z-index: 8; box-shadow: 0 10px 30px rgba(0,0,0,.55); outline: 2px solid var(--gold); } .ev.done { opacity: .5; text-decoration: line-through; } .ev.est-gap::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: repeating-linear-gradient(90deg, rgba(255,255,255,.55) 0 4px, transparent 4px 8px); }
 .ev .rz { position: absolute; left: 0; right: 0; height: 8px; cursor: ns-resize; } .ev .rz.b { bottom: 0; } .ev .rz.t { top: 0; } .ev .rz::after { content: ""; position: absolute; left: 50%; width: 22px; margin-left: -11px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.5); opacity: 0; } .ev:hover .rz::after { opacity: 1; } .ev .rz.b::after { bottom: 2px; } .ev .rz.t::after { top: 2px; }
@@ -178,14 +179,14 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 
 
 /* ================================================================================================
-   Canvas theme — blue-green page with golden text. Surfaces keep the night-blue look and their light text.
-   Inside .main and .login the shared text tokens mean "golden text on the blue-green page"; every dark surface below restores the light tokens for its own contents.
+   Canvas theme — forest-green page with golden text. Panels keep their own light text.
+   Inside .main and .login the shared text tokens mean "golden text on the green page"; every dark surface below restores the light tokens for its own contents.
    If something ever shows dark text on a dark panel, add its class to the list. (scripts/audit/contrast.mjs finds these.)
    ================================================================================================ */
 .main, .login { color: var(--text); --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --gold-2: var(--ink); --focus: var(--ink); --line: rgba(235,203,99,.34); --line-2: rgba(235,203,99,.5); }
 .main :is(.dash-skin, .bulkbar, .bulk-card, .ans, .fit-moved, .fit-crit li, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .sample-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
 .login .box {
-  --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --gold-2: #EBCB63; --focus: var(--gold); --line: #1F3560; --line-2: #2B4678;
+  --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B; --gold-2: #EBCB63; --focus: var(--gold); --line: rgba(163,230,53,.22); --line-2: rgba(163,230,53,.40);
 }
 /* containers that take their text colour by inheritance must not inherit the page's golden text */
 .main :is(.dash-skin, .bulkbar, .bulk-card, .ans, .fit-moved, .fit-crit li, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .banner, .sample-banner, .search-hero, .insight), .login .box { color: var(--text); }
@@ -194,7 +195,7 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 
 /* A transparent (ghost) button is as readable as whatever it sits on: golden on the page, light inside a dark panel. */
 .main .btn.ghost { --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); --focus: var(--ink); border-color: rgba(235,203,99,.55); }
-.main :is(.card, .banner, .sample-banner, .dash-bar, .insight, .task, .cal, .mcard, .ccard, .kpi, .search-hero) .btn.ghost { --text: #EEF1F8; --text-2: #B3C0DA; --text-3: #7F93B8; --focus: var(--gold); border-color: var(--line-2); }
+.main :is(.card, .banner, .sample-banner, .dash-bar, .insight, .task, .cal, .mcard, .ccard, .kpi, .search-hero) .btn.ghost { --text: #F1F6EE; --text-2: #C3D6C8; --text-3: #8FB39B; --focus: var(--gold); border-color: var(--line-2); }
 
 /* ---- The Slate: tick boxes on the calendar, the "this occurrence" panel, and the slide-in dashboard ---- */
 .cal-head { position: static; } /* it was sticky inside a clipped box, which pushed it down over the "All day" row */
@@ -209,8 +210,8 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .occ-done { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; } .occ-lbl { font-size: 12.5px; color: var(--text-2); min-width: 54px; }
 .occ-move { display: grid; gap: 8px; }
 .dash-btn { display: inline-flex; align-items: center; gap: 7px; } .dash-btn-sub { font-size: 11px; color: var(--text-2); padding-left: 7px; border-left: 1px solid var(--line-2); }
-.dash-tab { position: fixed; right: 0; top: 46%; z-index: 40; display: inline-flex; align-items: center; gap: 6px; writing-mode: vertical-rl; padding: 14px 6px; border: 1px solid var(--gold); border-right: 0; border-radius: 10px 0 0 10px; background: #0A1428; color: #EBCB63; font: 600 12px/1 inherit; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; box-shadow: var(--shadow); }
-.dash-tab:hover { background: #12224A; } .dash-tab svg { transform: rotate(180deg); }
+.dash-tab { position: fixed; right: 0; top: 46%; z-index: 40; display: inline-flex; align-items: center; gap: 6px; writing-mode: vertical-rl; padding: 14px 6px; border: 1px solid var(--gold); border-right: 0; border-radius: 10px 0 0 10px; background: #07160D; color: #EBCB63; font: 600 12px/1 inherit; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; box-shadow: var(--shadow); }
+.dash-tab:hover { background: #0E2C1B; } .dash-tab svg { transform: rotate(180deg); }
 .drawer.wide { width: min(1080px, 100%); } .drawer.wide .viz-grid > .c4 { grid-column: span 6; } .drawer.wide .viz-grid > .c4:last-child { grid-column: span 12; }
 @media (max-width: 720px) { .dash-tab { display: none; } .dash-btn-sub { display: none; } }
 
@@ -220,8 +221,8 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 .contact-acts { display: inline-flex; flex-wrap: wrap; gap: 5px; } .contact-acts .btn { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
 .btn.wa { border-color: #25a55f; color: #7fe3ab; } .btn.wa:hover { background: rgba(37,165,95,.18); }
 .contact-kv { flex: 1 1 380px; } .contact-kv dd { overflow-wrap: anywhere; }
-.cv-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1.5px dashed #D4AF37; border-radius: 14px; background: #0F1E3A; }
-.cv-drop.small-drop { padding: 10px 14px; } .cv-drop.over { background: #1B2F5A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
+.cv-drop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border: 1.5px dashed #D4AF37; border-radius: 14px; background: #0B2214; }
+.cv-drop.small-drop { padding: 10px 14px; } .cv-drop.over { background: #16402A; border-style: solid; } .cv-drop .cv-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(212,175,55,.18); color: var(--gold-2); flex: none; }
 .cv-drop .cv-txt { flex: 1 1 260px; min-width: 0; } .cv-drop .cv-txt b { display: block; } .cv-file { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); }
 
 /* ---- The Slate: add many tasks at once ---- */
@@ -238,12 +239,12 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--gold-line
 /* ---- Delete ---- */
 .del-list { margin: 0; padding-left: 20px; display: grid; gap: 3px; } .del-list li { color: var(--text); } .del-list.keep li::marker { color: var(--green-2); } .del-list li::marker { color: var(--red); }
 .btn.danger-ghost { color: #ff9b8f; border-color: rgba(229,96,79,.5); } .btn.danger-ghost:hover { background: rgba(229,96,79,.14); }
-.sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #1B2540; position: sticky; top: calc(var(--topbar) + 6px); z-index: 12; }
+.sel-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: #0E2C1B; position: sticky; top: calc(var(--topbar) + 6px); z-index: 12; }
 
 /* Select mode (bulk delete): a cover over each card, a tick, and a bar with the count. */
 .selbox { position: relative; display: flex; flex-direction: column; min-width: 0; } .selbox > :first-child { flex: 1; min-width: 0; }
 .selbox-cover { position: absolute; inset: 0; z-index: 3; border: 2px solid transparent; border-radius: 14px; background: transparent; cursor: pointer; text-align: left; }
-.selbox.on .selbox-cover { border-color: var(--line-2); background: rgba(8,17,31,.28); } .selbox.on:hover .selbox-cover { border-color: var(--gold-line); }
+.selbox.on .selbox-cover { border-color: var(--line-2); background: rgba(5,14,8,.28); } .selbox.on:hover .selbox-cover { border-color: var(--gold-line); }
 .selbox.picked .selbox-cover { border-color: var(--gold); background: rgba(212,175,55,.14); }
 .selbox-mark { position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--gold-line); background: var(--bg-2); display: grid; place-items: center; color: #1b1500; }
 .selbox.picked .selbox-mark { background: var(--gold); border-color: var(--gold); }
@@ -296,3 +297,19 @@ button.fit { cursor: pointer; } button.fit:hover { filter: brightness(1.15); }
 .fit-crit li.yes .fit-ic { color: #7fe3b0; background: var(--green-bg); } .fit-crit li.no .fit-ic { color: #ff9d8f; background: rgba(229,96,79,.16); } .fit-crit li.partly .fit-ic { color: #ffc27a; background: rgba(255,170,80,.16); }
 .crit-row { display: grid; grid-template-columns: minmax(0, 1fr) 170px auto; gap: 8px; align-items: center; } @media (max-width: 560px) { .crit-row { grid-template-columns: 1fr auto; } .crit-row .select { grid-column: 1; } }
 .crit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ================================================================================================
+   Forest theme — ONE look on every page: deep green canvas, glass panels with a thin lime edge and a small bright tab,
+   lime for what you can press or what is selected, gold for headings and numbers. (The dashboard canvas is the same palette, scoped further in viz.css.)
+   ================================================================================================ */
+.card, .kpi, .mcard, .ccard { background: var(--sk-panel); border-color: var(--sk-edge); box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 28px rgba(163,230,53,.05); }
+.card { position: relative; border-radius: 16px; }
+.card::before { content: ""; position: absolute; top: -1px; left: 16px; width: 54px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--lime), transparent); box-shadow: 0 0 10px rgba(163,230,53,.7); pointer-events: none; }
+button.kpi:hover, .mcard:hover, .ccard:hover { border-color: var(--sk-edge-2); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 30px rgba(163,230,53,.12); }
+.modal, .drawer { background: linear-gradient(165deg, #0C2817 0%, #08190F 55%, #061109 100%); border-color: var(--sk-edge-2); }
+.btn.primary { background: linear-gradient(180deg, var(--lime-2), var(--lime)); color: #0B1A06; border-color: var(--lime); box-shadow: 0 0 14px rgba(163,230,53,.28); }
+.seg button.on, .seg.green button.on { background: var(--lime); color: #0B1A06; box-shadow: 0 0 14px rgba(163,230,53,.4); }
+.tabs button.on, .main .tabs button.on { color: var(--lime-2); border-bottom-color: var(--lime); }
+.nav a.active { background: linear-gradient(90deg, rgba(163,230,53,.16), transparent); color: var(--lime-2); border-color: var(--sk-edge-2); }
+.input:focus, .select:focus, .textarea:focus { border-color: var(--lime); box-shadow: 0 0 0 3px rgba(163,230,53,.18); }
+.fchip { border-color: var(--sk-edge-2); color: var(--lime-2); }

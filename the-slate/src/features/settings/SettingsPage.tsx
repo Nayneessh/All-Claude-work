@@ -56,7 +56,7 @@ function Prefs() {
       <div className="form-grid">
         <Field label="Time zone" hint="Defines “today”, reminders and the daily reports"><Select value={f.timezone} onChange={(e) => set('timezone', e.target.value)} options={ZONES} /></Field>
         <Field label="Week starts on"><Select value={String(f.weekStartsOn)} onChange={(e) => set('weekStartsOn', Number(e.target.value) as 0 | 1)} options={[{ value: '1', label: 'Monday' }, { value: '0', label: 'Sunday' }]} /></Field>
-        <Field label="Inactivity alert after (days)" hint="A mandate with no meaningful activity this long becomes Inactive"><TextInput type="number" value={f.inactivityDays} onChange={num('inactivityDays', 1, 30)} /></Field>
+        <Field label="Idle alert after (days)" hint="An active mandate with no meaningful activity this long shows as Idle"><TextInput type="number" value={f.inactivityDays} onChange={num('inactivityDays', 1, 30)} /></Field>
         <Field label="“Nearing close” window (days)"><TextInput type="number" value={f.nearCloseDays} onChange={num('nearCloseDays', 1, 30)} /></Field>
         <Field label="Joining alerts (days before)" hint="Comma-separated, e.g. 7, 1, 0"><TextInput value={joinText} onChange={(e) => setJoinText(e.target.value)} /></Field>
         <Field label="Default follow-up reminder (minutes)"><TextInput type="number" value={f.defaultFollowupMinutes} onChange={num('defaultFollowupMinutes', 5, 1440)} /></Field>
@@ -98,7 +98,7 @@ function Notify() {
         </div>
       </Section>
       <Section title="What triggers a notification"><ul className="small dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}>
-        <li>A task's <b>reminder time</b>, and its <b>follow-up</b> if still not done</li><li>A mandate going <b>inactive</b> (no meaningful activity for your threshold)</li><li>A candidate's <b>joining date</b> approaching (7 days, 1 day, today by default)</li><li>Hiring follow-ups carried over from the earlier Hiring Copilot</li></ul></Section>
+        <li>A task's <b>reminder time</b>, and its <b>follow-up</b> if still not done</li><li>A mandate going <b>idle</b> (no meaningful activity for your threshold)</li><li>A candidate's <b>joining date</b> approaching (7 days, 1 day, today by default)</li><li>Hiring follow-ups carried over from the earlier Hiring Copilot</li></ul></Section>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { MC } from './analytics';
 
-export type MandateView = 'open' | 'all' | 'active' | 'inactive' | 'on_hold' | 'overdue' | 'closed' | 'critical' | 'near_close' | 'idle' | 'waiting';
+export type MandateView = 'open' | 'all' | 'active' | 'on_track' | 'inactive' | 'on_hold' | 'overdue' | 'closed' | 'critical' | 'near_close' | 'idle' | 'waiting';
 export type MandateSort = 'idle' | 'priority' | 'newest' | 'target' | 'days_open' | 'candidates';
 export interface MandateFilters { q: string; view: MandateView; urgency: string; company: string; location: string; level: string; consultant: string; status: string; sort: MandateSort }
 export const DEFAULT_FILTERS: MandateFilters = { q: '', view: 'open', urgency: '', company: '', location: '', level: '', consultant: '', status: '', sort: 'priority' };
@@ -9,20 +9,21 @@ const URG = { Critical: 4, High: 3, Medium: 2, Low: 1 } as const;
 /** Same value regardless of capitalisation and stray spaces ("mumbai " = "Mumbai"). */
 const same = (a: string | null | undefined, b: string): boolean => (a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
 /** Pure filter + sort over the mandate rows loaded from the database. */
-export function applyMandateFilters(rows: MC[], f: MandateFilters, inactivityDays: number): MC[] {
+export function applyMandateFilters(rows: MC[], f: MandateFilters): MC[] {
   const q = f.q.trim().toLowerCase();
   const out = rows.filter(({ m, clock }) => {
     const open = clock.state !== 'closed';
     switch (f.view) {
       case 'open': if (!open) return false; break;
-      case 'active': if (clock.state !== 'active') return false; break;
-      case 'inactive': if (clock.state !== 'inactive') return false; break;
+      // Active = lifecycle status "active" (On track + Idle + Overdue). Health views below are exclusive slices of it.
+      case 'active': if (m.status !== 'active') return false; break;
+      case 'on_track': if (clock.state !== 'active') return false; break;
+      case 'inactive': case 'idle': if (clock.state !== 'inactive') return false; break;
       case 'on_hold': if (clock.state !== 'on_hold') return false; break;
       case 'overdue': if (clock.state !== 'overdue') return false; break;
       case 'closed': if (clock.state !== 'closed') return false; break;
       case 'critical': if (!open || m.urgency !== 'Critical') return false; break;
       case 'near_close': if (!clock.nearClose) return false; break;
-      case 'idle': if (!(m.status === 'active' && clock.idleDays >= inactivityDays)) return false; break;
       case 'waiting': if (!open || m.waiting_count === 0) return false; break;
       case 'all': break;
     }

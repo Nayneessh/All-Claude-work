@@ -6,14 +6,21 @@ export interface MC { m: MandateRow; clock: ClockInfo }
 export const withClocks = (rows: MandateRow[], o: ClockOptions): MC[] => rows.map((m) => ({ m, clock: computeClock(m, o) }));
 
 // ------------------------------------------------------------------------------------------------
-export interface MandateKpis { total: number; active: number; inactive: number; onHold: number; overdue: number; closed: number; critical: number; nearClose: number }
-/** active+inactive+onHold+overdue+closed always equals total (each mandate is in exactly one clock state). critical/nearClose overlap and count OPEN mandates only. */
+/**
+ * Two different things, kept apart so a number never means two things:
+ *  - STATUS is what you set: Active, On hold, Closed (filled) or Cancelled.            total = active + onHold + closed
+ *  - HEALTH is read from the work: an ACTIVE mandate is on track, idle (no meaningful activity for the idle threshold) or overdue (past its target close, most serious first).
+ *                                                                                      active = onTrack + idle + overdue
+ * `open` = active + onHold. `critical` and `nearClose` overlap the others and count OPEN mandates only.
+ */
+export interface MandateKpis { total: number; open: number; active: number; onTrack: number; idle: number; overdue: number; onHold: number; closed: number; critical: number; nearClose: number }
 export function mandateKpis(rows: MC[]): MandateKpis {
-  const k: MandateKpis = { total: rows.length, active: 0, inactive: 0, onHold: 0, overdue: 0, closed: 0, critical: 0, nearClose: 0 };
+  const k: MandateKpis = { total: rows.length, open: 0, active: 0, onTrack: 0, idle: 0, overdue: 0, onHold: 0, closed: 0, critical: 0, nearClose: 0 };
   for (const { m, clock } of rows) {
-    if (clock.state === 'active') k.active++; else if (clock.state === 'inactive') k.inactive++; else if (clock.state === 'on_hold') k.onHold++;
-    else if (clock.state === 'overdue') k.overdue++; else k.closed++;
-    if (clock.state !== 'closed' && m.urgency === 'Critical') k.critical++;
+    if (clock.state === 'closed') k.closed++;
+    else if (clock.state === 'on_hold') k.onHold++;
+    else { k.active++; if (clock.state === 'overdue') k.overdue++; else if (clock.state === 'inactive') k.idle++; else k.onTrack++; }
+    if (clock.state !== 'closed') { k.open++; if (m.urgency === 'Critical') k.critical++; }
     if (clock.nearClose) k.nearClose++;
   }
   return k;
@@ -37,7 +44,7 @@ export function criticalAttention(rows: MC[], opts: { inactivityDays: number; li
     out.push({ mc, reasons, score });
   }
   out.sort((a, b) => b.score - a.score);
-  return out.slice(0, opts.limit ?? 50);
+  return opts.limit ? out.slice(0, opts.limit) : out; // no limit = every mandate that needs attention, so a count taken from this is exact
 }
 
 // ------------------------------------------------------------------------------------------------

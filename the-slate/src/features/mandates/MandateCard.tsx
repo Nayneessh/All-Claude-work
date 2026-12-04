@@ -4,8 +4,9 @@ import { fmtDateShort, relativeDays } from '../../lib/time';
 import { Chip, Icon, Progress } from '../../ui/kit';
 import { plural } from '../../lib/format';
 
+/** Status first, then health: a mandate that is "Active" is on track, idle or overdue — never a different thing. */
 const STATE: Record<string, { label: string; tone: 'green' | 'amber' | 'grey' | 'red' | 'info' }> = {
-  active: { label: 'Active', tone: 'green' }, inactive: { label: 'Inactive', tone: 'amber' }, on_hold: { label: 'On hold', tone: 'info' }, overdue: { label: 'Overdue', tone: 'red' }, closed: { label: 'Closed', tone: 'grey' },
+  active: { label: 'Active · on track', tone: 'green' }, inactive: { label: 'Active · idle', tone: 'amber' }, on_hold: { label: 'On hold', tone: 'info' }, overdue: { label: 'Active · overdue', tone: 'red' }, closed: { label: 'Closed', tone: 'grey' },
 };
 export const stateChip = (c: ClockInfo, m: MandateRow) => { const s = STATE[c.state]; return <Chip tone={s.tone}>{c.state === 'closed' && m.status === 'cancelled' ? 'Cancelled' : s.label}</Chip>; };
 export const urgencyChip = (u: MandateRow['urgency']) => <Chip tone={u === 'Critical' ? 'red' : u === 'High' ? 'amber' : u === 'Medium' ? 'info' : 'grey'}>{u}</Chip>;

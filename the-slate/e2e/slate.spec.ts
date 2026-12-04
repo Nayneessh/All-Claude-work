@@ -496,11 +496,14 @@ test('dashboard: live numbers and real charts on both tabs, funnel, joining trac
   await page.goto('/');
   const db = await dbClient();
   await expect(page.getByText('What stands out')).toBeVisible();
-  // Total mandates = every mandate in the database; Active mandates = the donut's "Active" slice (never more than the total)
+  // Total mandates = every mandate in the database. Active = every mandate whose STATUS is active = the donut's On track + Idle + Overdue rows (never more than the total).
   const { count: allMandates } = await db.from('mandates').select('*', { count: 'exact', head: true });
+  const { count: activeStatus } = await db.from('mandates').select('*', { count: 'exact', head: true }).eq('status', 'active');
   await expect(page.locator('.stat-tile', { hasText: 'Total mandates' }).locator('.st-value')).toHaveText(String(allMandates));
   const activeValue = await page.locator('.stat-tile', { hasText: 'Active mandates' }).locator('.st-value').innerText(); expect(Number(activeValue)).toBeLessThanOrEqual(allMandates!);
-  await expect(page.locator('.donut').first().locator('.dn-row', { hasText: 'Active' }).first().locator('b')).toHaveText(activeValue);
+  expect(Number(activeValue)).toBe(activeStatus);
+  const slice = async (n: string) => Number(await page.locator('.donut').first().locator('.dn-row', { hasText: n }).first().locator('b').innerText());
+  expect((await slice('On track')) + (await slice('Idle')) + (await slice('Overdue'))).toBe(Number(activeValue));
   // real charts, drawn from the records created above
   await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.trend-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
   await expect(page.getByText('Critical attention')).toBeVisible(); await expect(page.getByText('Conversion funnel')).toBeVisible(); await expect(page.locator('.fn-row').first()).toBeVisible();
@@ -510,7 +513,7 @@ test('dashboard: live numbers and real charts on both tabs, funnel, joining trac
   // the donut's centre total equals the number of mandates, and its legend names every state
   const { count: total } = await db.from('mandates').select('*', { count: 'exact', head: true });
   await expect(page.locator('.donut').first().locator('.dn-big')).toHaveText(String(total));
-  for (const n of ['Active', 'Inactive', 'On hold', 'Overdue', 'Closed']) await expect(page.locator('.donut').first().getByRole('button', { name: new RegExp(`^${n}`) })).toBeVisible();
+  for (const n of ['On track', 'Idle', 'On hold', 'Overdue', 'Closed']) await expect(page.locator('.donut').first().getByRole('button', { name: new RegExp(`^${n}`) })).toBeVisible();
   // every chart has a table view with the same numbers
   await page.locator('.viz-card', { hasText: 'Mandate health' }).getByRole('button', { name: 'Table' }).click();
   await expect(page.locator('.viz-card', { hasText: 'Mandate health' }).getByRole('table')).toBeVisible();
@@ -606,7 +609,7 @@ test('dashboard: tooltips carry the real numbers (tile, finding, stacked segment
   /** scroll first and let the scroll event pass (scrolling hides a tooltip, by design), then hover */
   const hover = async (sel: import('@playwright/test').Locator) => { await page.mouse.move(0, 0); await sel.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await sel.hover(); };
   await hover(page.locator('.stat-tile', { hasText: 'Total mandates' })); await expect(tip).toContainText('Every mandate you have'); await expect(tip).toContainText('Active'); await expect(tip).toContainText('Closed');
-  await hover(page.locator('.stat-tile', { hasText: 'Active mandates' })); await expect(tip).toContainText('Never more than the total'); await expect(tip).toContainText('Inactive');
+  await hover(page.locator('.stat-tile', { hasText: 'Active mandates' })); await expect(tip).toContainText('Active = On track + Idle + Overdue'); await expect(tip).toContainText('Idle');
   await hover(page.locator('.stat-tile', { hasText: 'Candidates added' }).first()); await expect(tip).toContainText('this period'); await expect(tip).toContainText('previous period'); await expect(tip).toContainText('change');
   await hover(page.locator('.insight').first()); await expect(tip).toContainText('The numbers behind this finding');
   // a stacked-bar segment: the hovered part is highlighted and the row total is listed
@@ -625,7 +628,7 @@ test('dashboard: hovering a bar, slice or tile lists the role titles behind it �
   await expect(tip.locator('.tip-list-h')).toContainText(/^Roles/); await expect(tip.locator('.tip-list li em'), 'the company bar lists titles only (the company is the bar itself)').toHaveCount(0);
   await page.mouse.move(0, 0);
   // Mandate health: the slice's roles, with their company as a muted note
-  const row = page.locator('.dn-row').filter({ hasText: /^Active|Overdue|Inactive/ }).filter({ hasText: /[1-9]/ }).first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await row.hover();
+  const row = page.locator('.dn-row').filter({ hasText: /^(On track|Overdue|Idle)/ }).filter({ hasText: /[1-9]/ }).first(); await row.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await row.hover();
   await expect(tip.locator('.tip-list li').first()).toBeVisible(); await page.mouse.move(0, 0);
   // Location league and Where the work is name the open mandates in that place
   const loc = page.locator('.hb-row').filter({ hasText: 'Mumbai' }).first(); await loc.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await loc.hover(); await expect(tip.locator('.tip-list li').filter({ hasText: title })).toHaveCount(1); await page.mouse.move(0, 0);
@@ -866,6 +869,8 @@ test('editor: "Move to" changes the date of a one-off, moves a single day of a r
 });
 
 test('The Slate dashboard: hovering Effort mix (and the day-by-day charts) names the tasks, not just a ratio', async ({ page }) => {
+  // forget earlier tests' completions (test account only; the tasks stay): they would share — and crowd — the same slice
+  { const c = await dbClient(); await c.from('slate_done').delete().not('id', 'is', null); }
   await openMenu(page, 'The Slate');
   for (const n of ['Effort A', 'Effort B']) await quickAddTask(page, `${T} ${n}`, `${T} ${n}`);
   for (const n of ['Effort A', 'Effort B']) await page.locator('.task').filter({ hasText: `${T} ${n}` }).first().getByRole('checkbox').first().check();
@@ -873,6 +878,8 @@ test('The Slate dashboard: hovering Effort mix (and the day-by-day charts) names
   await page.getByRole('button', { name: /^Dashboard/ }).click(); const dlg = page.getByRole('dialog', { name: 'Slate dashboard' }); await expect(dlg.getByText('Effort mix')).toBeVisible();
   const card = dlg.locator('section', { hasText: 'Effort mix' }).first(); await card.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
   // hover the pie itself, on the slice that holds the moderate tasks
+  // the panel refetches once the server has confirmed the ticks — wait until it shows both tasks before hovering
+  await expect(card.locator('.dn-big')).toHaveText('2', { timeout: 20000 });
   const n = await card.locator('.dn-arc').count(); expect(n).toBeGreaterThan(0); let named = false;
   for (let i = 0; i < n && !named; i++) { const pt = await pointInArc(page, i); if (!pt) continue; await page.mouse.move(0, 0); await page.mouse.move(pt.x, pt.y); const tip = page.locator('.viz-tip'); await expect(tip).toBeVisible();
     if ((await tip.innerText()).includes(`${T} Effort A`)) { named = true; await expect(tip.locator('.tip-list li').filter({ hasText: `${T} Effort B` })).toHaveCount(1); await expect(tip.locator('.tip-list-h')).toContainText('Completed tasks ('); } }
@@ -1023,10 +1030,10 @@ test('SOP: autosaves and survives a reload', async ({ page }) => {
 
 test('settings: preferences persist, a new source is usable, push state shown, export downloads', async ({ page }) => {
   await openMenu(page, 'Settings');
-  await page.getByLabel('Inactivity alert after (days)').fill('4'); await page.getByRole('button', { name: 'Save preferences' }).click();
+  await page.getByLabel('Idle alert after (days)').fill('4'); await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved')).toBeVisible();
-  await page.reload(); await expect(page.getByLabel('Inactivity alert after (days)')).toHaveValue('4');
-  await page.getByLabel('Inactivity alert after (days)').fill('5'); await page.getByRole('button', { name: 'Save preferences' }).click(); await expect(page.getByText('Preferences saved')).toBeVisible();
+  await page.reload(); await expect(page.getByLabel('Idle alert after (days)')).toHaveValue('4');
+  await page.getByLabel('Idle alert after (days)').fill('5'); await page.getByRole('button', { name: 'Save preferences' }).click(); await expect(page.getByText('Preferences saved')).toBeVisible();
   await page.getByRole('tab', { name: 'Lists & stages' }).click(); await page.getByPlaceholder(/Add a source/).fill(`${T} Headhunt`); await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('input[aria-label="Source name"]').last()).toHaveValue(`${T} Headhunt`);
   await page.getByRole('button', { name: 'Recruitment stages' }).click(); await expect(page.locator('input[aria-label="Stage name"]').first()).toHaveValue('Sourced');
@@ -1037,6 +1044,27 @@ test('settings: preferences persist, a new source is usable, push state shown, e
   await page.screenshot({ path: 'test-results/shots/settings.png', fullPage: true });
 });
 
+test('mandates page: "Active" counts every mandate whose status is Active (On track + Idle + Overdue) — and each tile opens exactly the list it counts', async ({ page }) => {
+  const db = await dbClient();
+  const n = async (q: PromiseLike<{ count: number | null }>) => (await q).count!;
+  const total = await n(db.from('mandates').select('*', { count: 'exact', head: true }));
+  const active = await n(db.from('mandates').select('*', { count: 'exact', head: true }).eq('status', 'active'));
+  const hold = await n(db.from('mandates').select('*', { count: 'exact', head: true }).eq('status', 'on_hold'));
+  const closed = await n(db.from('mandates').select('*', { count: 'exact', head: true }).in('status', ['closed', 'cancelled']));
+  expect(active + hold + closed).toBe(total);
+  await page.goto('/mandates');
+  const tile = (label: string) => page.locator('.kpis .kpi').filter({ has: page.locator('.l', { hasText: new RegExp(`^${label}$`) }) });
+  const val = async (label: string) => Number(await tile(label).locator('.n').innerText());
+  await expect(tile('Total').locator('.n')).toHaveText(String(total));
+  expect(await val('Active')).toBe(active); expect(await val('On hold')).toBe(hold); expect(await val('Closed')).toBe(closed);
+  expect((await val('On track')) + (await val('Idle')) + (await val('Overdue'))).toBe(active);
+  expect((await val('Active')) + (await val('On hold')) + (await val('Closed'))).toBe(await val('Total'));
+  // a tile and the list it opens always agree
+  for (const label of ['Total', 'Active', 'On track', 'Idle', 'Overdue', 'On hold', 'Closed']) {
+    const want = await val(label); await tile(label).click();
+    await expect(page.locator('.mcard')).toHaveCount(want);
+  }
+});
 test('no horizontal overflow and the menu works on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const path of ['/', '/mandates', '/talent', '/slate', '/sop', '/settings']) {
@@ -1046,7 +1074,7 @@ test('no horizontal overflow and the menu works on a narrow screen', async ({ pa
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });
 });
 
-test('readability: no text is below WCAG AA contrast on the blue-green page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
+test('readability: no text is below WCAG AA contrast on the green page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
   const bad: string[] = [];
   const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');

@@ -16,7 +16,7 @@ import { DashButton } from '../shell/DashDock';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
-const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'idle', label: 'Idle' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'overdue', label: 'Overdue' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
+const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'active', label: 'Active' }, { v: 'on_track', label: 'On track' }, { v: 'inactive', label: 'Idle' }, { v: 'overdue', label: 'Overdue' }, { v: 'on_hold', label: 'On hold' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }];
 
 export default function MandatesPage() {
@@ -24,7 +24,7 @@ export default function MandatesPage() {
   const { settings } = useSettings(); const today = useToday(); const q = useMandates();
   const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
   const sel = useSelection(); const qc = useQueryClient(); const [del, setDel] = useState<DeleteSpec | null>(null);
-  const f: MandateFilters = { ...DEFAULT_FILTERS, q: sp.get('q') ?? '', view: (sp.get('view') as MandateView) ?? 'open', urgency: sp.get('urgency') ?? '', company: sp.get('company') ?? '', location: sp.get('location') ?? '',
+  const f: MandateFilters = { ...DEFAULT_FILTERS, q: sp.get('q') ?? '', view: ((sp.get('view') === 'idle' ? 'inactive' : sp.get('view')) as MandateView) ?? 'open', urgency: sp.get('urgency') ?? '', company: sp.get('company') ?? '', location: sp.get('location') ?? '',
     level: sp.get('level') ?? '', consultant: sp.get('consultant') ?? '', status: sp.get('status') ?? '', sort: (sp.get('sort') as MandateSort) ?? 'priority' };
   const set = (patch: Partial<MandateFilters>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v && v !== (DEFAULT_FILTERS as never as Record<string, string>)[k]) n.set(k, String(v)); else n.delete(k); } setSp(n, { replace: true }); };
   const [text, setText] = useState(f.q); const dq = useDebounced(text, 200);
@@ -34,7 +34,9 @@ export default function MandatesPage() {
 
   const rows = useMemo(() => withClocks(q.data ?? [], { today, tz: settings.timezone, inactivityDays: settings.inactivityDays, nearCloseDays: settings.nearCloseDays }), [q.data, today, settings]);
   const k = useMemo(() => mandateKpis(rows), [rows]);
-  const list = useMemo(() => applyMandateFilters(rows, f, settings.inactivityDays), [rows, f.q, f.view, f.urgency, f.company, f.location, f.level, f.consultant, f.status, f.sort, settings.inactivityDays]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Same tooltip shape on every tile: what it counts, the number, and its share of all mandates. */
+  const tip = (title: string, def: string, n: number) => <TipBody title={title} def={def}><TipRow value={n} label="mandates" sub={k.total ? `${Math.round((n / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>;
+  const list = useMemo(() => applyMandateFilters(rows, f), [rows, f.q, f.view, f.urgency, f.company, f.location, f.level, f.consultant, f.status, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
   const facets = useMemo(() => ({ company: distinct(rows.map((r) => r.m.company_name)), location: distinct(rows.map((r) => r.m.location)), level: distinct(rows.map((r) => r.m.level)), consultant: distinct(rows.flatMap((r) => r.m.consultants)) }), [rows]);
   function bulkDelete() {
     const ids = [...sel.ids]; const n = ids.length; const what = `${n} mandate${n === 1 ? '' : 's'}`;
@@ -59,14 +61,15 @@ export default function MandatesPage() {
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
       {q.data && <>
         <div className="kpis" aria-label="Mandate summary">
-          <Kpi n={k.total} label="Total" tip={<TipBody title="Total mandates" def="Every mandate you have created — open and closed."><TipRow value={k.total} label="mandates" sub={k.total ? `${Math.round((k.total / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} onClick={() => set({ view: 'all' })} />
-          <Kpi n={k.active} label="Active" tip={<TipBody title="Active" def="Open, being worked on, with recent activity and not past its target close."><TipRow value={k.active} label="mandates" sub={k.total ? `${Math.round((k.active / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="green" onClick={() => set({ view: 'active' })} />
-          <Kpi n={k.critical} label="Critical" tip={<TipBody title="Critical" def="Open mandates with Critical priority."><TipRow value={k.critical} label="mandates" sub={k.total ? `${Math.round((k.critical / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="red" onClick={() => set({ view: 'critical' })} />
-          <Kpi n={k.inactive} label="Inactive" tip={<TipBody title="Inactive" def="Open and active, but with no activity for the inactivity threshold (see Settings)."><TipRow value={k.inactive} label="mandates" sub={k.total ? `${Math.round((k.inactive / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="amber" onClick={() => set({ view: 'inactive' })} sub={`no activity ${settings.inactivityDays}+ days`} />
-          <Kpi n={k.onHold} label="On hold" tip={<TipBody title="On hold" def="Mandates you have paused."><TipRow value={k.onHold} label="mandates" sub={k.total ? `${Math.round((k.onHold / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="info" onClick={() => set({ view: 'on_hold' })} />
-          <Kpi n={k.overdue} label="Overdue" tip={<TipBody title="Overdue" def="Open mandates past their target close date."><TipRow value={k.overdue} label="mandates" sub={k.total ? `${Math.round((k.overdue / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="red" onClick={() => set({ view: 'overdue' })} />
-          <Kpi n={k.closed} label="Closed" tip={<TipBody title="Closed" def="Filled or cancelled mandates."><TipRow value={k.closed} label="mandates" sub={k.total ? `${Math.round((k.closed / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="grey" onClick={() => set({ view: 'closed' })} />
-          <Kpi n={k.nearClose} label="Nearing close" tip={<TipBody title="Nearing close" def="Open mandates whose target close date is within the warning window (see Settings)."><TipRow value={k.nearClose} label="mandates" sub={k.total ? `${Math.round((k.nearClose / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>} tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
+          <Kpi n={k.total} label="Total" sub={`${k.active} active · ${k.onHold} on hold · ${k.closed} closed`} tip={tip('Total mandates', 'Every mandate you have created: Active + On hold + Closed.', k.total)} onClick={() => set({ view: 'all' })} />
+          <Kpi n={k.active} label="Active" sub="on track + idle + overdue" tip={tip('Active', 'Mandates whose status is Active, whatever their health: On track + Idle + Overdue. On hold and Closed are not counted.', k.active)} tone="green" onClick={() => set({ view: 'active' })} />
+          <Kpi n={k.onTrack} label="On track" tip={tip('On track', `Active, with activity in the last ${settings.inactivityDays} days and not past the target close date.`, k.onTrack)} tone="green" onClick={() => set({ view: 'on_track' })} />
+          <Kpi n={k.idle} label="Idle" tip={tip('Idle', `Active, not yet overdue, but no activity for ${settings.inactivityDays}+ days (change in Settings).`, k.idle)} tone="amber" onClick={() => set({ view: 'inactive' })} sub={`no activity ${settings.inactivityDays}+ days`} />
+          <Kpi n={k.overdue} label="Overdue" tip={tip('Overdue', 'Active, and past the target close date.', k.overdue)} tone="red" onClick={() => set({ view: 'overdue' })} />
+          <Kpi n={k.onHold} label="On hold" tip={tip('On hold', 'Mandates you have paused.', k.onHold)} tone="info" onClick={() => set({ view: 'on_hold' })} />
+          <Kpi n={k.closed} label="Closed" tip={tip('Closed', 'Filled or cancelled mandates.', k.closed)} tone="grey" onClick={() => set({ view: 'closed' })} />
+          <Kpi n={k.critical} label="Critical" tip={tip('Critical', 'Open mandates (active or on hold) with Critical priority.', k.critical)} tone="red" onClick={() => set({ view: 'critical' })} />
+          <Kpi n={k.nearClose} label="Nearing close" tip={tip('Nearing close', 'Open mandates whose target close date is within the warning window (see Settings).', k.nearClose)} tone="amber" onClick={() => set({ view: 'near_close' })} sub={`within ${settings.nearCloseDays} days`} />
         </div>
         <div className="card pad stack">
           <div className="row wrap">

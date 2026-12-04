@@ -149,10 +149,17 @@ export function timeToFill(mcs: MC[], today: DateStr, windowDays: number, tz?: s
 // ------------------------------------------------------------------------------------------------ mixes
 export interface StateMeta { key: ClockState; label: string; color: string }
 /** Semantic colours: green = healthy, amber = needs a nudge, blue = paused, red = late, slate = finished. Always shown with a label and count. */
+/**
+ * Each mandate sits in exactly one of these. "Active" is NOT one of them: a mandate is Active when its status is active, and then it is On track, Idle or Overdue
+ * (most serious first). So Active = On track + Idle + Overdue, and every mandate you have not put on hold or closed is counted as Active.
+ */
 export const STATE_META: StateMeta[] = [
-  { key: 'active', label: 'Active', color: 'var(--green)' }, { key: 'inactive', label: 'Inactive', color: 'var(--amber)' }, { key: 'on_hold', label: 'On hold', color: 'var(--info)' },
+  { key: 'active', label: 'On track', color: 'var(--green)' }, { key: 'inactive', label: 'Idle', color: 'var(--amber)' }, { key: 'on_hold', label: 'On hold', color: 'var(--info)' },
   { key: 'overdue', label: 'Overdue', color: 'var(--red)' }, { key: 'closed', label: 'Closed', color: 'var(--viz-other)' },
 ];
+/** The states that make up "Active" (status active). */
+export const ACTIVE_STATES: ClockState[] = ['active', 'inactive', 'overdue'];
+export const isActiveMandate = (x: MC): boolean => ACTIVE_STATES.includes(x.clock.state);
 export const stateMix = (mcs: MC[]): { key: ClockState; label: string; color: string; value: number }[] => STATE_META.map((s) => ({ ...s, value: mcs.filter((x) => x.clock.state === s.key).length }));
 export type UrgencyRow = { urgency: Urgency; total: number } & Record<ClockState, number>;
 export function urgencyByState(mcs: MC[]): UrgencyRow[] {

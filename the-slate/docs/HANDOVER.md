@@ -24,7 +24,7 @@ Existing Hiring Copilot data was preserved (backfilled, never dropped); a pre-mi
 |---|---|
 | "Open 30+ days with no meaningful activity" (Dark Grey) | open ≥ 30 days **and** idle ≥ the inactivity threshold (default 5 days) |
 | Colour precedence when several apply | Dark Grey › Maroon (Critical) › Golden (Joined) › Green shade (Offered) › Green (Selected) › Purple (with consultant); the others appear as stripes |
-| Mandate state precedence | Closed › On hold › Overdue › Inactive › Active |
+| Mandate state precedence (health) | Closed › On hold › Overdue › Idle › On track. **Active (status) = On track + Idle + Overdue**; Total = Active + On hold + Closed. "Idle" was called "Inactive" until 4 Dec 2026 |
 | "Confidential" and "Open for advertisement" | one tick-box, `confidential` |
 | Alert severity | follows urgency; one level higher when idle ≥ 2× the threshold |
 | Users | single owner: only e-mails in `allowed_emails` can sign up |

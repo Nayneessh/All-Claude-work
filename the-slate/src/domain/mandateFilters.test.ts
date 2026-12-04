@@ -10,13 +10,18 @@ const rows = withClocks([
   mandate({ id: 'd', title: 'CMO', company_name: 'ISHARYA', target_close: '2026-11-20' }),
   mandate({ id: 'e', title: 'CTO', company_name: 'INFINX', status: 'closed' }),
 ], { today: TODAY });
-const ids = (o: Partial<typeof DEFAULT_FILTERS>) => applyMandateFilters(rows, { ...DEFAULT_FILTERS, ...o }, 5).map((r) => r.m.id);
+const ids = (o: Partial<typeof DEFAULT_FILTERS>) => applyMandateFilters(rows, { ...DEFAULT_FILTERS, ...o }).map((r) => r.m.id);
 
 describe('mandate filters (on loaded database rows)', () => {
   it('default shows open mandates only, highest priority first', () => { expect(ids({})).toEqual(['a', 'd', 'b', 'c'].sort((x, y) => ids({}).indexOf(x) - ids({}).indexOf(y))); expect(ids({})).not.toContain('e'); expect(ids({})[0]).toBe('a'); });
   it('each view isolates its state', () => {
     expect(ids({ view: 'closed' })).toEqual(['e']); expect(ids({ view: 'on_hold' })).toEqual(['c']); expect(ids({ view: 'overdue' })).toEqual(['d']);
     expect(ids({ view: 'inactive' })).toEqual(['a']); expect(ids({ view: 'critical' })).toEqual(['a']); expect(ids({ view: 'all' })).toHaveLength(5);
+  });
+  it('Active = every mandate with status Active (On track + Idle + Overdue); On track is only the healthy slice', () => {
+    expect(ids({ view: 'active' }).sort()).toEqual(['a', 'b', 'd']);
+    expect(ids({ view: 'on_track' })).toEqual(['b']);
+    expect([...ids({ view: 'on_track' }), ...ids({ view: 'inactive' }), ...ids({ view: 'overdue' })].sort()).toEqual(ids({ view: 'active' }).sort());
   });
   it('idle and waiting-on-someone', () => { expect(ids({ view: 'idle' })).toEqual(['a']); expect(ids({ view: 'waiting' })).toEqual(['b']); });
   it('company, location, consultant, urgency and lifecycle status filters combine', () => {

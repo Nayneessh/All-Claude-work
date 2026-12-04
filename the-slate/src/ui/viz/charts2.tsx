@@ -37,7 +37,7 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
 }
 
 // ================================================================================================ Calendar heatmap
-const LEVELS = ['#14274A', '#1B5A45', '#1F8A5F', '#2FB57D', '#6EE0A8'];
+const LEVELS = ['#0E2C1B', '#1B5A45', '#1F8A5F', '#2FB57D', '#6EE0A8'];
 /** Activity by day, weeks as columns (Monday first). Level 0 is the surface tone; five steps of one green ramp. */
 export function Heat({ weeks, ariaLabel, unit = 'actions', itemsAt, itemsLabel = 'Names' }: { weeks: HeatWeek[]; ariaLabel: string; unit?: string; /** names behind a day (e.g. the tasks completed that day) */ itemsAt?: (day: string) => TipItem[] | undefined; itemsLabel?: string }) {
   const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
