@@ -7,10 +7,11 @@ import { cvStore, jdStore } from '../../lib/storage';
 interface CandFacts { designation?: string | null; current_company?: string | null; current_location?: string | null; expected_ctc?: string | null; notice_period?: string | null; open_to_relocate?: boolean | null }
 interface MandFacts { title: string; location?: string | null; level?: string | null; work_mode?: string | null; budget?: string | null }
 /** The recruiter's own input to a score: the mandate's extra criteria and what was found out about this candidate on a call. */
-export interface Extras { criteria?: { text: string; importance: string }[]; findings?: { key: string; verdict: string; magnitude: number; answer: string }[] }
+export interface Extras { criteria?: { text: string; importance: string }[]; findings?: { key: string; answer: string }[] }
 export function inputsKey(c: CandFacts, m: MandFacts, x: Extras = {}): string {
   const crit = (x.criteria ?? []).map((k) => `${k.text.trim().toLowerCase()}~${k.importance}`).sort().join('␞');
-  const found = (x.findings ?? []).map((f) => `${f.key}~${f.verdict}~${f.magnitude}~${f.answer.trim()}`).sort().join('␞');
+  // only the words count (older findings also carried a verdict and points; those are ignored, so they no longer change a score)
+  const found = (x.findings ?? []).filter((f) => f.answer.trim()).map((f) => `${f.key}~${f.answer.trim()}`).sort().join('␞');
   const s = [c.designation, c.current_company, c.current_location, c.expected_ctc, c.notice_period, c.open_to_relocate, m.title, m.location, m.level, m.work_mode, m.budget, crit, found].map((v) => String(v ?? '').trim().toLowerCase()).join('␟');
   let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
@@ -49,7 +50,7 @@ export async function scoreCandidate(candidateId: string, mandateId: string, cv?
     if (!cvText || cvText.trim().length < 40) return { ok: false, reason: 'cv_unreadable', message: 'The CV has no readable text (it may be a scan or a photo), so it cannot be scored.' };
     const [m, c, criteria, findings] = await Promise.all([api.mandate(mandateId), api.candidate(candidateId), api.criteria(mandateId), api.findings(candidateId, mandateId)]);
     if (!m || !c) return { ok: false, reason: 'error', message: 'The candidate or the mandate could not be found.' };
-    const result = scoreFit({ jdText, cvText, criteria: criteria.map((k) => ({ text: k.text, importance: k.importance })), findings: findings.map((f) => ({ key: f.key, topic: f.topic, kind: f.kind, verdict: f.verdict, magnitude: f.magnitude, answer: f.answer })), mandate: { title: m.title, location: m.location, level: m.level, workMode: m.work_mode, budget: m.budget },
+    const result = scoreFit({ jdText, cvText, criteria: criteria.map((k) => ({ text: k.text, importance: k.importance })), findings: findings.map((f) => ({ key: f.key, topic: f.topic, answer: f.answer })), mandate: { title: m.title, location: m.location, level: m.level, workMode: m.work_mode, budget: m.budget },
       candidate: { name: c.name, designation: c.designation, current_company: c.current_company, current_location: c.current_location, current_ctc: c.current_ctc, expected_ctc: c.expected_ctc, notice_period: c.notice_period, open_to_relocate: c.open_to_relocate } });
     await api.saveFit({ candidate_id: candidateId, mandate_id: mandateId, score: result.score, band: result.band, result, engine: result.engine, cv_file_id: cvId, jd_doc_id: jd.id, inputs_key: inputsKey(c, m, { criteria, findings }) });
     return { ok: true, score: result.score, result };

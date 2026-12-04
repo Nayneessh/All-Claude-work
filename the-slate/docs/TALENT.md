@@ -37,7 +37,7 @@ Select mode (**Select** → tick cards → **Delete N**) and the per-profile **D
 
 ## Fit & screening (profile tab)
 For every mandate with a job description: the fit percentage, the top 5 reasons, the suggested approach, the screening questions and what to probe — `docs/SCORING.md`.
-**Record what you found:** under each question and probe, a box for the candidate's answer and what it means (has it / partly / does not · improves / lowers the picture). The score moves immediately and the report says by how much. **Add something else you found out** covers points no question asked. The same findings show on the profile and on the mandate's report. Rules, limits and what is stored: `docs/SCORING.md` → *Your findings*.
+**Record what you found:** under each question and probe, a box where you write what the candidate said — in your own words, no score. When you save, the CV and your words are compared with the job description (and the mandate's extra criteria) again and the score is recalculated; the report shows what was understood from your words and by how much the score moved. **Add something else you found out** covers points no question asked. The same findings show on the profile and on the mandate's report. Rules, limits and what is stored: `docs/SCORING.md` → *Your findings*.
 
 ## Call and message from the profile
 Next to each number: **Call · WhatsApp · SMS · Copy**; next to each email: **Email · Copy**. The number itself is a link too — set in *Settings → Preferences → Clicking a phone number opens* (your calling app, or WhatsApp).
