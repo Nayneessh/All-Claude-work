@@ -2,6 +2,20 @@
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
+# Release of 4 December 2026 — accuracy of the mandate numbers, one look on every page
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **397 / 397 passed** (395 before: +2 — the status/health identities and a 13-mandates-all-active case; the filter test gained the Active / On track / Idle partition) |
+| End-to-end, local build | **45 / 45** (new: *mandates page: "Active" counts every mandate whose status is Active … each tile opens exactly the list it counts* — compares the page's tiles with the database and each tile with the cards it opens; the dashboard test now also checks Active = database count of status-active mandates = On track + Idle + Overdue) |
+| End-to-end, deployed preview | **45 / 45** on the real host, bundle `index-fn_6LHF8.js` identical to the local build |
+| End-to-end, **production** (`dpl_5rcyqsKszXPN4QQA2FMwBxH3wxtR`, code commit `0fd147a`) | **45 / 45** on the live address; routes 200, CSP / HSTS / frame / nosniff headers present; the main address had to be pointed at the new deployment by hand (as before) |
+| Production security smoke | **57 / 57** (needs the test credentials loaded; 28 run without them) |
+| Readability (WCAG AA) | passes on every page in the new green look (menu, dialogs, side panels, calendar, login) |
+| Real-data check (read-only) | live account: 13 mandates, all status Active; by calendar days since last activity 11 are 5 days quiet (Idle at the 5-day setting) and 2 are 1 day, none overdue → **Active 13 = On track 2 + Idle 11 + Overdue 0** (before the fix the tile showed only the 2) |
+| Found while testing | (1) the *Effort mix* test raced the dashboard's refetch and shared its pie slice with completions left by earlier tests — fixed in the test (waits for the data, forgets earlier completions; the app was right). (2) A test-only subset run fails the readability test because it needs a task on the calendar — run the whole suite |
+| Your data | nothing was changed or removed by this release (code only, no migration; tests use the separate test account, emptied afterwards). Counts at the end (4 Dec 2026): 13 mandates, 9 candidates with 9 mandate links and 9 CVs, 4 JDs, 7 comments, 79 tasks, 4 companies, 3 agencies, 1 SOP, 9 fit scores. The rise in candidates, JDs and comments versus the 3 Dec baseline (7 / 2 / 6) is your own additions |
+
 ## Verdict
 | Layer | Result |
 |---|---|

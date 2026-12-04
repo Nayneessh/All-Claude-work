@@ -3,7 +3,7 @@
 ## 1. What exists
 | Piece | Where | Status |
 |---|---|---|
-| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_Dn96gPfQrBGwfjXVZfwei43AkJjW`, commit `ab6b82b` (CV upload and status change from the mandate page, findings after a call, extra criteria, scrolling period bar, green dashboards; on top of delete everywhere, dashboard panel, paste many tasks, many CVs, fit scores) |
+| Web app | Vercel project `hiring-copilot` → https://hiring-copilot-nayneessnh6.vercel.app (also `hiring-copilot-seven.vercel.app`) | **live**: deployment `dpl_5rcyqsKszXPN4QQA2FMwBxH3wxtR`, code commit `0fd147a` (4 Dec 2026: one definition of *Active* on every page — Active = On track + Idle + Overdue, so 13 of 13 — and one forest-green look on every page; on top of CV upload and status change from the mandate page, findings after a call, extra criteria, scrolling period bar, delete everywhere, dashboard panel, paste many tasks, many CVs, fit scores) |
 | Database, auth, storage, functions | Supabase project "Hiring Copilot" (`ebwfqgcxxwwselvfxcdc`) | migrations applied (latest: screening findings and mandate criteria; before that delete functions, JD delete policy, fit-score tables); 5 edge functions deployed (`backup` is version 2, with the two new tables) |
 | Source code | GitHub `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` | not merged to `main` |
 | Monster Gains | Supabase project `monster-gains`, Vercel project `all-claude-work`, Android code and workflows | **not touched** |
