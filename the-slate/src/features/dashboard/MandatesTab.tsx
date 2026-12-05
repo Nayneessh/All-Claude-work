@@ -16,8 +16,8 @@ const AGE = [{ key: 'b0', label: '0–15 days', color: '#8F7A2A' }, { key: 'b16'
 const SERIES = [{ key: 'opened', label: 'Mandates opened' }, { key: 'candidates', label: 'Candidates added' }, { key: 'offered', label: 'Offers' }, { key: 'joined', label: 'Joinings' }, { key: 'rejected', label: 'Rejections' }, { key: 'selected', label: 'Selections' }] as const;
 
 export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: DashFilter; setFilter: (f: DashFilter | ((p: DashFilter) => DashFilter)) => void }) {
-  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx; const sample = data.sample; const vs = `${days <= 31 ? `${days} days` : range === '90d' ? '3 months' : range === '6m' ? '6 months' : 'year'}`;
-  const drill = (to: string) => { if (!sample) nav(to); };
+  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx; const vs = `${days <= 31 ? `${days} days` : range === '90d' ? '3 months' : range === '6m' ? '6 months' : 'year'}`;
+  const drill = (to: string) => nav(to);
   const [hidden, setHidden] = useState<Set<string>>(new Set(['selected', 'rejected'])); const [metricKind, setMetricKind] = useState<'open' | 'candidates'>('open'); const [aging, setAging] = useState<AgingBy>('company');
   const pick = (k: keyof DashFilter, v: string) => setFilter((f) => toggleDim(f, k, v));
 
@@ -164,10 +164,10 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
       <div className="viz-grid">
         <div className="c6"><ChartCard title="Conversion funnel" sub={leak ? `Biggest leak: ${leak.from.label} → ${leak.to.label} (${leak.kept}% move on)` : 'ever reached each stage · % = moved on from the previous stage'} empty={funnelRows.length === 0 || funnelRows[0].reached === 0} emptyText="No candidates in a pipeline yet."
           table={{ head: ['Stage', 'Ever reached', 'There now', '% of previous'], rows: funnelRows.map((s) => [s.label, s.reached, s.current_count, s.pctOfPrev === null ? null : `${s.pctOfPrev}%`]) }}>
-          <Funnel steps={funnelRows} leak={leak} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} ariaLabel="Candidates who reached each stage" /></ChartCard></div>
+          <Funnel steps={funnelRows} leak={leak} onPick={(k) => nav(`/talent?stage=${k}`)} ariaLabel="Candidates who reached each stage" /></ChartCard></div>
         <div className="c6"><ChartCard title="Agency-wise delivery" sub="candidates by agency: submitted → selected → offered → joined" empty={ag.stats.length === 0} emptyText="No mandate is shared with an agency or consultant yet."
           table={{ head: ['Agency', 'Mandates', 'Submitted', 'Selected', 'Offered', 'Joined', 'Avg age (d)'], rows: ag.stats.map((s) => [s.agency, s.assigned, s.submitted, s.selected, s.offered, s.joined, s.avgAging]) }}>
-          <Columns ariaLabel="Candidates by agency and outcome" onPick={sample ? undefined : (k) => { const s = ag.stats.find((x) => x.agencyId === k); if (s) nav(`/mandates?view=all&consultant=${encodeURIComponent(s.agency)}`); }}
+          <Columns ariaLabel="Candidates by agency and outcome" onPick={(k) => { const s = ag.stats.find((x) => x.agencyId === k); if (s) nav(`/mandates?view=all&consultant=${encodeURIComponent(s.agency)}`); }}
             series={[{ key: 'submitted', label: 'Submitted', color: ENTITY.candidates }, { key: 'selected', label: 'Selected', color: ENTITY.selected }, { key: 'offered', label: 'Offered', color: ENTITY.offered }, { key: 'joined', label: 'Joined', color: ENTITY.joined }]}
             itemsLabel="Mandates" cats={ag.stats.map((s) => ({ key: s.agencyId, label: s.agency, sub: `${s.assigned} mandate${s.assigned === 1 ? '' : 's'}`, items: mandateNames(full.mcs.filter((c) => data.links.some((l) => l.agency_id === s.agencyId && l.mandate_id === c.m.id))), values: { submitted: s.submitted, selected: s.selected, offered: s.offered, joined: s.joined } }))} /></ChartCard></div>
       </div>
@@ -185,10 +185,10 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
         {attention.length === 0 ? <div className="banner good">Nothing is stalled, overdue or empty. Every open mandate has recent activity.</div> :
           <div className="scroll-x"><table className="t"><thead><tr><th>Mandate</th><th>Priority</th><th>Why it needs attention</th><th className="num">Days open</th><th className="num">Idle</th><th className="num">Candidates</th></tr></thead>
             <tbody>{attention.map(({ mc, reasons }) => (
-              <tr key={mc.m.id} className={sample ? '' : 'click'} tabIndex={0} onClick={() => drill(`/mandates/${mc.m.id}`)} {...tipProps(() => mandateTip(mc, reasons))}><td><b>{mc.m.title}</b><div className="tiny gold">{mc.m.company_name}</div></td><td>{urgencyChip(mc.m.urgency)}</td>
+              <tr key={mc.m.id} className="click" tabIndex={0} onClick={() => drill(`/mandates/${mc.m.id}`)} {...tipProps(() => mandateTip(mc, reasons))}><td><b>{mc.m.title}</b><div className="tiny gold">{mc.m.company_name}</div></td><td>{urgencyChip(mc.m.urgency)}</td>
                 <td className="small">{reasons.map((r) => <div key={r}>• {r}</div>)}</td><td className="num">{mc.clock.daysOpen}</td><td className="num">{mc.clock.idleDays}d</td><td className="num">{mc.m.candidate_total}</td></tr>))}</tbody></table></div>}
       </Section>
-      <Section title="Upcoming joining tracker" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joinings" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} readOnly={sample} /></Section>
+      <Section title="Upcoming joining tracker" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joinings" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} /></Section>
     </div>
   );
 }

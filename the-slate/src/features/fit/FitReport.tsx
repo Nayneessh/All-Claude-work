@@ -74,7 +74,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
 
       <div className="row wrap"><button className="btn" onClick={() => copy(sheet(), 'Screening sheet')}><Icon n="copy" size={14} /> Copy the whole screening sheet</button>
         {onRescore && !stale && <button className="btn" onClick={onRescore} disabled={busy}>{busy ? <span className="spinner" /> : <><Icon n="refresh" size={14} /> Re-score</>}</button>}</div>
-      <p className="tiny muted fit-note">How this works: fixed, readable rules compare the words in the CV with the words in the job description (skills, years, title and level, industry, qualifications, location). It runs on your device — the CV and the JD are not sent to any AI service. It can only see what the CV says, so a missing skill may simply be unwritten: use it to rank and to prepare the call, not to decide.</p>
+      <p className="tiny muted fit-note">How this works: fixed, readable rules compare the words in the CV with the words in the job description (skills, years — the range on the mandate or, if none, the JD —, the level in the job title, industry, qualifications, location). It runs on your device — the CV and the JD are not sent to any AI service. It can only see what the CV says, so a missing skill may simply be unwritten: use it to rank and to prepare the call, not to decide.</p>
     </div>
   );
 }

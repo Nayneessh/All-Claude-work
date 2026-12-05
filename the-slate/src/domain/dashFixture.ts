@@ -4,10 +4,10 @@ import type { DashData, FlowEvent } from './dash';
 import type { Agency, CandidateStatus, ConfigOption, MandateAgency, MandateRow, PipelineRow, Urgency } from './types';
 
 /**
- * A deterministic, clearly-labelled SAMPLE dataset so the dashboards can be previewed on an empty database.
- * It lives only in the browser's memory, is never written anywhere, and the UI marks it as sample at all times.
+ * A deterministic, rich TEST FIXTURE for the dashboard maths (funnel, trends, findings, state mix). It is imported only by unit tests —
+ * it is not part of the app, nothing in the product draws from it, and it is never written anywhere.
  */
-export interface SampleOptions { today: DateStr; stages: ConfigOption[]; sources: string[]; levels: string[]; rejection: string[]; drop: string[] }
+export interface FixtureOptions { today: DateStr; stages: ConfigOption[]; sources: string[]; levels: string[]; rejection: string[]; drop: string[] }
 
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const LOCATIONS: [string, number][] = [['Mumbai', 28], ['Bengaluru', 20], ['Delhi NCR', 14], ['Pune', 10], ['Hyderabad', 9], ['Chennai', 7], ['Ahmedabad', 6], ['Kolkata', 4]];
@@ -19,7 +19,7 @@ const FALLBACK_STAGES = ['sourced', 'contacted', 'interested', 'discovery', 'sha
 const CLOSED_AGO = [3, 11, 19, 27, 36, 49, 63, 80, 104, 133, 171, 214, 260];
 const TOP_KEYS = ['selected', 'offered', 'joined'];
 
-export function sampleData(o: SampleOptions): DashData {
+export function richDashData(o: FixtureOptions): DashData {
   const rand = rng(20261128); const pick = <T,>(xs: T[]): T => xs[Math.floor(rand() * xs.length)];
   const weighted = <T,>(xs: [T, number][]): T => { let r = rand() * xs.reduce((s, x) => s + x[1], 0); for (const [v, w] of xs) { r -= w; if (r <= 0) return v; } return xs[0][0]; };
   const between = (a: number, b: number) => a + Math.floor(rand() * (b - a + 1));
@@ -48,7 +48,7 @@ export function sampleData(o: SampleOptions): DashData {
     const idleRoll = rand(); const idle = closedDay ? 0 : idleRoll < 0.55 ? between(0, 3) : idleRoll < 0.8 ? between(4, 9) : between(10, 24); const lastAct = closedDay ?? addDays(o.today, -Math.min(idle, Math.max(0, diffDays(o.today, started))));
     const mStatus = kind === 'filled' ? 'closed' : kind === 'cancelled' ? 'cancelled' : kind === 'hold' ? 'on_hold' : 'active'; const id = `sample-m-${i}`;
     const m: MandateRow = {
-      id, user_id: 'sample', title: ROLES[i % ROLES.length], company_id: `sample-c-${i % COMPANIES.length}`, company_name: company, stakeholder: null, level: weighted([[levels[0], 25], [levels[1 % levels.length], 30], [levels[2 % levels.length], 30], [levels[3 % levels.length], 15]]),
+      id, user_id: 'fixture', title: ROLES[i % ROLES.length], company_id: `sample-c-${i % COMPANIES.length}`, company_name: company, stakeholder: null, exp_min: null, exp_max: null, level: weighted([[levels[0], 25], [levels[1 % levels.length], 30], [levels[2 % levels.length], 30], [levels[3 % levels.length], 15]]),
       positions, location, work_mode: pick(['WFO', 'Hybrid', 'Remote'] as const), reporting_to: null, span: null, budget: null, urgency, confidential: rand() < 0.15, status: mStatus,
       received_on: received, started_on: started, target_close: addDays(started, between(30, 75)), notes: null, status_note: null, waiting_on: null, waiting_since: null,
       created_at: iso(received), updated_at: iso(lastAct), closed_at: closedDay ? iso(closedDay) : null, close_outcome: kind === 'filled' ? 'filled' : kind === 'cancelled' ? 'cancelled' : null, close_note: null,
@@ -90,7 +90,7 @@ export function sampleData(o: SampleOptions): DashData {
       const joinDate = st === 'joined' ? endDay : st === 'offered' || st === 'selected' ? addDays(o.today, between(3, 40)) : null;
       const src = agency && rand() < 0.6 ? agency.name : weighted(sources.map((s, k): [string, number] => [s, [34, 24, 16, 14, 8, 4][k] ?? 3]));
       pipeline.push({
-        association_id: `sample-x-${cn}`, user_id: 'sample', candidate_id: pid, mandate_id: id, stage, status: st, offered_ctc: null, joining_date: joinDate, joining_status: st === 'joined' ? 'joined' : joinDate ? (rand() < 0.15 ? 'at_risk' : 'expected') : null,
+        association_id: `sample-x-${cn}`, user_id: 'fixture', candidate_id: pid, mandate_id: id, stage, status: st, offered_ctc: null, joining_date: joinDate, joining_status: st === 'joined' ? 'joined' : joinDate ? (rand() < 0.15 ? 'at_risk' : 'expected') : null,
         selected_at: st === 'selected' || st === 'offered' || st === 'joined' ? iso(endDay) : null, closed_reason: reason, closed_at: st === 'rejected' || st === 'dropped' ? iso(endDay) : null, rounds: [],
         added_at: iso(added), stage_updated_at: iso(endDay), name: `Sample candidate ${cn}`, current_company: null, designation: null, phone: null, email: null, source: src,
         current_ctc: null, expected_ctc: null, notice_period: null, current_location: weighted(LOCATIONS), open_to_relocate: null,
@@ -101,5 +101,5 @@ export function sampleData(o: SampleOptions): DashData {
     mandates.push(m);
   }
   const activity: ActivityRow[] = [...act.entries()].map(([k, n]) => { const [day, kind] = k.split('|'); return { day, kind, n }; });
-  return { mandates, pipeline, flow, links, agencies, activity, sample: true };
+  return { mandates, pipeline, flow, links, agencies, activity };
 }

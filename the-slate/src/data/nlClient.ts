@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { supabase } from '../lib/supabase';
-import { parseMandateText, type MandateInput, type MandateParseContext } from '../domain/nl/mandateParser';
+import { parseExperience, parseMandateText, type MandateInput, type MandateParseContext } from '../domain/nl/mandateParser';
 import { parseCandidateText, type CandidateInput, type CandidateParseContext } from '../domain/nl/candidateParser';
 import type { ParseResult } from '../domain/nl/common';
 
@@ -28,7 +28,12 @@ async function callAI<F>(kind: 'mandate' | 'candidate', text: string, context: u
 
 export async function parseMandate(text: string, ctx: MandateParseContext): Promise<ParseResult<MandateInput>> {
   const ai = await callAI<MandateInput>('mandate', text, ctx);
-  return ai ?? parseMandateText(text, ctx);
+  if (!ai) return parseMandateText(text, ctx);
+  // The form no longer asks for a hiring level (the level is in the title): ignore it if the reader still returns one. It also has an experience range the reader may not know about.
+  const { level: _level, ...fields } = ai.fields as Partial<MandateInput> & { level?: string }; void _level;
+  const out: ParseResult<MandateInput> = { ...ai, fields, inferred: ai.inferred.filter((k) => k !== 'level'), missing: ai.missing.filter((k) => k !== 'level'), ambiguous: Object.fromEntries(Object.entries(ai.ambiguous).filter(([k]) => k !== 'level')) };
+  if (out.fields.exp_min === undefined && out.fields.exp_max === undefined) { const e = parseExperience(text); if (e) { out.fields.exp_min = e.exp_min; out.fields.exp_max = e.exp_max; } }
+  return out;
 }
 export async function parseCandidate(text: string, ctx: CandidateParseContext): Promise<ParseResult<CandidateInput>> {
   const ai = await callAI<CandidateInput>('candidate', text, ctx);

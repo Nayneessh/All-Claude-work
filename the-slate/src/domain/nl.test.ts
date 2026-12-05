@@ -14,7 +14,13 @@ describe('natural-language mandate (the example from the brief)', () => {
   it('flags "immediate" as an inferred urgency instead of silently deciding', () => {
     expect(r.fields.urgency).toBe('High'); expect(r.inferred).toContain('urgency'); expect(r.ambiguous.urgency).toMatch(/immediate/i);
   });
-  it('infers the level from the title but marks it inferred', () => { expect(r.fields.level).toBe('SVP / VP'); expect(r.inferred).toContain('level'); });
+  it('does not ask for or infer a hiring level any more (the level is in the title)', () => { expect(Object.keys(r.fields)).not.toContain('level'); expect(r.missing).not.toContain('level'); expect(r.inferred).not.toContain('level'); });
+  it('reads the experience wanted in plain words', () => {
+    const e = (t: string) => { const x = parseMandateText(`CFO for Infinx, Mumbai, ${t}`, { today: TODAY }).fields; return [x.exp_min ?? null, x.exp_max ?? null]; };
+    expect(e('experience between 5 and 10 years')).toEqual([5, 10]); expect(e('2 positions and 10 years')).toEqual([null, null]); // a bare number of years is not guessed at
+    expect(e('5-10 years')).toEqual([5, 10]); expect(e('5 to 10 yrs of experience')).toEqual([5, 10]); expect(e('12+ years')).toEqual([12, null]); expect(e('minimum 8 years')).toEqual([8, null]);
+    expect(e('at least 15 years')).toEqual([15, null]); expect(e('up to 10 years')).toEqual([null, 10]); expect(e('10 years of experience')).toEqual([10, null]); expect(e('8 years and above')).toEqual([8, null]); expect(e('no years stated')).toEqual([null, null]);
+  });
   it('lists what was NOT provided and never invents it', () => {
     expect(r.missing).toEqual(expect.arrayContaining(['work_mode', 'started_on', 'target_close']));
     expect(r.fields.work_mode).toBeUndefined(); expect(r.fields.started_on).toBeUndefined(); expect(r.fields.span).toBeUndefined();

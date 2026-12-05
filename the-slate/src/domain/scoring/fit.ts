@@ -1,5 +1,5 @@
 import { analyseCv, type CvProfile } from './cv';
-import { analyseJd, levelOf, levelOfLabel, type JdProfile, type JdTerm } from './jd';
+import { analyseJd, levelOf, type JdProfile, type JdTerm } from './jd';
 import { countEntry } from './match';
 import { criterionTerm, IMPORTANCE_WEIGHT, type Criterion } from './criteria';
 import { describeNote, prepareNotes, readingText, relocationStance, stanceForTerm, STANCE_FACTOR, type TermLike } from './notes';
@@ -7,7 +7,7 @@ import { prepare } from './text';
 import { FUNCTIONS, LEVEL_LABEL, REGIONS } from './vocab';
 
 /** Bump when the scoring rules change: a stored score from an older engine is shown as out of date and can be recomputed. */
-export const ENGINE = 'fit-2';
+export const ENGINE = 'fit-3';
 
 /**
  * What the recruiter found out after speaking to the candidate, in their own words. The words are what counts: the engine reads them like a second CV
@@ -26,7 +26,8 @@ export interface FitInput {
   criteria?: Criterion[];
   /** the recruiter's own findings from the screening call */
   findings?: Finding[];
-  mandate: { title: string; location?: string | null; level?: string | null; workMode?: string | null; budget?: string | null };
+  /** `expMin` / `expMax`: the years of experience asked for on the mandate form (either may be empty). The old "hiring level" field is gone: the level is read from the title. */
+  mandate: { title: string; location?: string | null; expMin?: number | null; expMax?: number | null; workMode?: string | null; budget?: string | null };
   candidate: { name?: string; designation?: string | null; current_company?: string | null; current_location?: string | null; current_ctc?: string | null; expected_ctc?: string | null; notice_period?: string | null; open_to_relocate?: boolean | null };
   now?: Date;
 }
@@ -147,16 +148,19 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   const relevance = roleRatio === null && skillRatio === null ? 0.6 : clamp(Math.max(roleRatio ?? 0, skillRatio ?? 0) * 1.1);
 
   // 3 ── years of experience
-  const y = cv.years; const rmin = jd.years.min; const rmax = jd.years.max; let expRatio: number | null = null; let expDetail: string;
-  if (rmin === null) { expRatio = null; expDetail = 'The job description does not state the years of experience wanted.'; }
-  else if (y === null) { expRatio = 0.5; expDetail = `The JD wants ${rmin}${rmax ? `–${rmax}` : '+'} years; the CV has no dates or statement to count them from.`; }
-  else if (y >= rmin) { const over = rmax !== null ? y - rmax : y - rmin * 1.6; expRatio = rmax !== null && y > rmax + 8 ? 0.55 : over > 3 && rmax !== null ? 0.8 : 1; expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted.`; }
-  else { expRatio = clamp(1 - ((rmin - y) / rmin) * 1.25); expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted (${round1(rmin - y)} short).`; }
+  // the experience range typed on the mandate wins over what the JD happens to say; with none typed, the JD is read as before
+  const mandateExp = input.mandate.expMin != null || input.mandate.expMax != null; const y = cv.years;
+  const rmin = mandateExp ? (input.mandate.expMin ?? 0) : jd.years.min; const rmax = mandateExp ? (input.mandate.expMax ?? null) : jd.years.max; const askedBy = mandateExp ? 'The mandate asks for' : 'The JD wants'; let expRatio: number | null = null; let expDetail: string;
+  if (rmin === null) { expRatio = null; expDetail = 'Neither the mandate nor the job description states the years of experience wanted.'; }
+  else if (y === null) { expRatio = 0.5; expDetail = `${askedBy} ${rmin}${rmax ? `–${rmax}` : '+'} years; the CV has no dates or statement to count them from.`; }
+  else if (y >= rmin) { const over = rmax !== null ? y - rmax : y - rmin * 1.6; expRatio = rmax !== null && y > rmax + 8 ? 0.55 : over > 3 && rmax !== null ? 0.8 : 1; expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''}.`; }
+  else { expRatio = clamp(1 - ((rmin - y) / rmin) * 1.25); expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''} (${round1(rmin - y)} short).`; }
   if (expRatio !== null && relevance < 1) { expRatio *= relevance; if (relevance < 0.6) expDetail += ' Counted for little because the work is of a different kind.'; }
   comps.push({ key: 'experience', ratio: expRatio, detail: expDetail });
 
   // 4 ── seniority
-  const reqLvl = Math.max(levelOfLabel(input.mandate.level) ?? 0, jd.level ?? 0) || null; const candLvl = cvTitle ? levelOf(cvTitle) : (cv.titles[0] ? levelOf(cv.titles[0]) : null);
+  // the level being hired for is the one in the mandate's title (then the JD's); there is no separate "hiring manager level" any more
+  const reqLvl = levelOf(input.mandate.title) ?? jd.level ?? null; const candLvl = cvTitle ? levelOf(cvTitle) : (cv.titles[0] ? levelOf(cv.titles[0]) : null);
   let senRatio: number | null = null; let senDetail = 'The seniority of the role or of the candidate could not be read.';
   if (reqLvl && candLvl) {
     const d = candLvl - reqLvl; senRatio = d === 0 ? 1 : d === -1 ? 0.7 : d === 1 ? 0.8 : d === -2 ? 0.35 : d === 2 ? 0.6 : d <= -3 ? 0 : 0.3;

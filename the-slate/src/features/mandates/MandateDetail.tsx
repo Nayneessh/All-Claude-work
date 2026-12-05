@@ -27,6 +27,9 @@ import { bandStyle, stateChip, urgencyChip } from './MandateCard';
 
 type Tab = 'candidates' | 'workflow' | 'activity' | 'comments';
 
+/** "5–10 years", "8+ years", "up to 10 years" — or a dash when none was set. */
+const expText = (lo: number | null | undefined, hi: number | null | undefined): string => (lo != null && hi != null ? (lo === hi ? `${lo} years` : `${lo}–${hi} years`) : lo != null ? `${lo}+ years` : hi != null ? `up to ${hi} years` : '—');
+
 export default function MandateDetail() {
   const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient();
   const { settings } = useSettings(); const today = useToday(); const { user } = useAuth(); const confirm = useConfirm();
@@ -153,7 +156,7 @@ export default function MandateDetail() {
               {!clock.clockStarted && <div className="banner warn small" style={{ marginTop: 10 }}>Add a Work start date to start the 30-day clock. <button className="btn xs" onClick={() => setEdit(true)}>Set date</button></div>}
             </Section>
             <Section title="Mandate details">
-              <dl className="kv"><dt>Location</dt><dd>{m.location ?? '—'}</dd><dt>Work mode</dt><dd>{m.work_mode ?? '—'}</dd><dt>Positions</dt><dd>{m.positions} · {m.joined_count} joined</dd><dt>Level</dt><dd>{m.level ?? '—'}</dd>
+              <dl className="kv"><dt>Location</dt><dd>{m.location ?? '—'}</dd><dt>Work mode</dt><dd>{m.work_mode ?? '—'}</dd><dt>Positions</dt><dd>{m.positions} · {m.joined_count} joined</dd><dt>Experience</dt><dd>{expText(m.exp_min, m.exp_max)}</dd>{m.level && <><dt>Level</dt><dd>{m.level}</dd></>}
                 <dt>Reporting to</dt><dd>{m.reporting_to ?? '—'}</dd><dt>Span</dt><dd>{m.span ?? '—'}</dd><dt>Budget</dt><dd>{m.budget ?? '—'}</dd><dt>Hiring manager</dt><dd>{m.stakeholder ?? '—'}</dd>
                 <dt>Received</dt><dd>{fmtDate(m.received_on)}</dd><dt>Target close</dt><dd>{fmtDate(m.target_close)}{clock.daysToClose !== null && clock.state !== 'closed' && <span className={clock.daysToClose < 0 ? 'red' : 'muted'}> ({clock.daysToClose < 0 ? `${-clock.daysToClose}d late` : `${clock.daysToClose}d left`})</span>}</dd>
                 <dt>Advertising</dt><dd>{m.confidential ? 'Confidential' : 'Open for advertisement'}</dd>{m.notes && <><dt>Notes</dt><dd>{m.notes}</dd></>}</dl>

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { dbClient, MINI_PDF, openMenu } from './helpers';
+import { seedDashboard } from './seed';
 import { contrastViolations, summarize } from '../scripts/audit/contrast.mjs';
 
 test.describe.configure({ mode: 'serial' });
@@ -59,7 +60,10 @@ test('mandate: create with every field, consultant, JD; appears as a card with c
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByLabel('Mandate title').fill(`${T} Chief Financial Officer`);
   await page.getByLabel('Company / entity').fill(`${T} Corp`);
-  await page.getByLabel('Hiring manager level').selectOption('CXO / C-suite');
+  // the form no longer asks for a hiring manager level (the level is in the title); it asks for the experience wanted instead
+  await expect(page.getByLabel('Hiring manager level')).toHaveCount(0);
+  await page.getByLabel('Experience from (years)').fill('10'); await page.getByLabel('Experience to (years)').fill('5'); await page.getByRole('button', { name: 'Confirm & create mandate' }).click(); await expect(page.getByText('The upper end cannot be below the lower end.')).toBeVisible();
+  await page.getByLabel('Experience from (years)').fill('5'); await page.getByLabel('Experience to (years)').fill('10');
   await page.getByLabel('Number of positions').fill('2');
   await page.getByLabel('Work location').fill('Mumbai');
   await page.getByLabel('Work mode').selectOption('Hybrid');
@@ -82,7 +86,12 @@ test('mandate: create with every field, consultant, JD; appears as a card with c
   await expect(page.getByText(`${T} Search Partners`).first()).toBeVisible();
   const db = await dbClient();
   const { data } = await db.from('v_mandate_overview').select('*').like('title', `${T}%`).single();
-  expect(data).toMatchObject({ positions: 2, urgency: 'Critical', location: 'Mumbai', work_mode: 'Hybrid', reporting_to: 'CEO', span: '12', budget: '2 crore', confidential: true, started_on: today });
+  expect(data).toMatchObject({ positions: 2, urgency: 'Critical', location: 'Mumbai', work_mode: 'Hybrid', reporting_to: 'CEO', span: '12', budget: '2 crore', confidential: true, started_on: today, exp_min: 5, exp_max: 10, level: null });
+  await expect(page.getByText('5–10 years').first()).toBeVisible(); // shown on the mandate page
+  // editing it again keeps the range (and sends no hiring level)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(page.getByLabel('Experience from (years)')).toHaveValue('5'); await expect(page.getByLabel('Experience to (years)')).toHaveValue('10'); await expect(page.getByLabel('Hiring manager level')).toHaveCount(0);
+  await page.getByLabel('Experience to (years)').fill('12'); await page.getByRole('button', { name: 'Save changes' }).click(); await expect(page.getByText('Mandate updated')).toBeVisible();
+  await expect.poll(async () => (await db.from('v_mandate_overview').select('exp_min,exp_max').like('title', `${T}%`).single()).data).toEqual({ exp_min: 5, exp_max: 12 });
   expect(data!.consultants).toEqual([`${T} Search Partners`]); expect(data!.jd_file_name).toBe('jd-v1.pdf'); expect(data!.last_activity_at).toBeTruthy();
 });
 
@@ -390,7 +399,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   // 5 — on the profile: the "Fit & screening" tab
   await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible();
   // 6 — what was stored
-  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-2'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
+  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-3'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so
@@ -469,7 +478,7 @@ test('mandate page: upload CVs right there (the mandate carries through), update
 });
 
 test('dashboard: the period bar is part of the page — it scrolls away with the charts instead of floating over them', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 700 }); await page.goto('/?sample=1'); const bar = page.locator('.dash-bar'); await expect(bar).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
+  await seedDashboard(await dbClient()); await page.setViewportSize({ width: 1280, height: 700 }); await page.goto('/'); const bar = page.locator('.dash-bar'); await expect(bar).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
   expect(['static', 'relative'], 'not sticky and not fixed').toContain(await bar.evaluate((e) => getComputedStyle(e).position)); const y0 = (await bar.boundingBox())!.y;
   await page.mouse.move(640, 400); await page.mouse.wheel(0, 700); await page.waitForTimeout(500); const y1 = (await bar.boundingBox())!.y; expect(y1, 'it moved up with the page').toBeLessThan(y0 - 300);
   await openMenu(page, 'The Slate'); await page.getByRole('heading', { name: 'The Slate', level: 1 }).waitFor(); await page.getByRole('button', { name: /^Dashboard/ }).click(); const panel = page.getByRole('dialog', { name: 'Slate dashboard' }); await expect(panel.locator('.dash-skin')).toBeVisible();
@@ -560,12 +569,12 @@ test('dashboard: hovering shows exact values, the period changes the numbers, an
   await page.getByRole('tab', { name: '7 days' }).click(); await expect(page).toHaveURL(/range=7d/);
 });
 
-test('dashboard: sample preview fills every chart, is clearly labelled, and never touches your data', async ({ page }) => {
-  const db = await dbClient();
-  const before = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
-  await page.goto('/'); await page.getByRole('checkbox', { name: /Preview with sample data/ }).check();
-  await expect(page).toHaveURL(/sample=1/); await expect(page.getByRole('note').getByText('SAMPLE', { exact: true })).toBeVisible(); await expect(page.locator('.pill.sample')).toBeVisible(); await expect(page.getByText(/not your data and nothing is saved/)).toBeVisible();
-  await expect(page.getByText('Showing made-up sample records')).toBeVisible();
+test('dashboard: with real records every chart is drawn — and there is no sample-data switch any more', async ({ page }) => {
+  await seedDashboard(await dbClient());
+  await page.goto('/');
+  // nothing about sample data anywhere: no switch, no banner, no pill
+  await expect(page.locator('.stat-tile').first()).toBeVisible(); await expect(page.getByRole('checkbox', { name: /sample/i })).toHaveCount(0); await expect(page.getByText(/sample data|made-up/i)).toHaveCount(0); await expect(page.getByText('SAMPLE', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.pill.live')).toBeVisible();
   // mandates tab
   await expect(page.locator('.stat-tile')).toHaveCount(8); await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.treemap .tm-tile')).not.toHaveCount(0); await expect(page.locator('.fn-row')).not.toHaveCount(0);
   await expect(page.locator('.heat-cell').first()).toBeVisible(); await expect(page.locator('.insight')).not.toHaveCount(0); await expect(page.locator('.delta').first()).toBeVisible();
@@ -575,19 +584,13 @@ test('dashboard: sample preview fills every chart, is clearly labelled, and neve
   await page.getByRole('button', { name: /Remove Status focus/ }).click();
   // candidates tab
   await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source quality')).toBeVisible(); await expect(page.locator('.fn-row')).not.toHaveCount(0);
-  await expect(page.locator('.stat-tile .delta').first()).toBeVisible();
-  await page.screenshot({ path: 'test-results/shots/dashboard-sample.png', fullPage: true });
-  // sample rows must not navigate to real records
-  const url = page.url(); await page.locator('.hb-row').first().click({ force: true }); expect(page.url()).toBe(url);
-  // leave the preview
-  await page.getByRole('button', { name: 'Back to my data' }).click(); await expect(page).not.toHaveURL(/sample=1/); await expect(page.getByText('SAMPLE', { exact: true })).toHaveCount(0);
-  const after = { m: (await db.from('mandates').select('*', { count: 'exact', head: true })).count, c: (await db.from('candidates').select('*', { count: 'exact', head: true })).count };
-  expect(after).toEqual(before);
+  await expect(page.locator('.stat-tile')).not.toHaveCount(0); // (a ▲/▼ pill needs an earlier period to compare with: the seeded candidates were all added today)
+  await page.screenshot({ path: 'test-results/shots/dashboard-data.png', fullPage: true });
 });
 
 
 test('dashboard: hovering anything that carries data shows that data — no click needed (both tabs, every kind of mark)', async ({ page }) => {
-  await page.goto('/?sample=1'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
+  await seedDashboard(await dbClient()); await page.goto('/'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
   // headline tiles, the findings, sparklines, the colour scale and the count chips
   for (const [sel, label] of [['.stat-tile', 'stat tiles'], ['.stat-tile .spark-svg', 'sparklines'], ['.insight', 'findings'], ['.tm-ramp', 'treemap colour scale'], ['.chip.gold', 'count chips']] as const) await hoverShowsData(page, sel, label);
   // charts: donuts (slices, legend, centre), bars and their segments, columns and their bars, treemap, funnel, heatmap, trend line + legend, table rows
@@ -602,11 +605,11 @@ test('dashboard: hovering anything that carries data shows that data — no clic
   for (const [sel, label] of [['.stat-tile', 'stat tiles (candidates)'], ['.stat-tile .spark-svg', 'sparklines (candidates)'], ['.insight', 'findings (candidates)'], ['.hb-row', 'bar rows (candidates)'], ['.col-g', 'columns (candidates)'], ['.col-g [data-s]', 'single columns (candidates)'], ['.fn-row', 'funnel (candidates)'], ['.heat-cell', 'heatmap (candidates)'], ['.dn-row', 'donut legends (candidates)'], ['.dn-hole', 'donut centres (candidates)'], ['.trend-wrap .lg', 'trend legend (candidates)']] as const) await hoverShowsData(page, sel, label);
   await hoverArcs(page);
   // hovering must never act: nothing was clicked, so no focus chip appeared and the page did not move
-  await expect(page.locator('.fchip')).toHaveCount(0); expect(page.url()).toMatch(/sample=1/);
+  await expect(page.locator('.fchip')).toHaveCount(0);
 });
 
 test('dashboard: tooltips carry the real numbers (tile, finding, stacked segment, spark point)', async ({ page }) => {
-  await page.goto('/?sample=1'); await expect(page.locator('.stat-tile').first()).toBeVisible();
+  await seedDashboard(await dbClient()); await page.goto('/'); await expect(page.locator('.stat-tile').first()).toBeVisible();
   const tip = page.locator('.viz-tip');
   /** scroll first and let the scroll event pass (scrolling hides a tooltip, by design), then hover */
   const hover = async (sel: import('@playwright/test').Locator) => { await page.mouse.move(0, 0); await sel.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); await sel.hover(); };
@@ -651,12 +654,12 @@ test('dashboard panel: only on the Dashboard page is it shown; on the other page
   // Mandates: no charts in the page itself; a Dashboard button on the right opens the panel
   await openMenu(page, 'Mandates'); await expect(page.getByRole('button', { name: /^Dashboard/ })).toBeVisible(); await expect(page.locator('.donut-svg')).toHaveCount(0); await expect(page.getByText('At a glance')).toHaveCount(0);
   const url = page.url(); await page.getByRole('button', { name: /^Dashboard/ }).click();
-  const dlg = page.getByRole('dialog', { name: 'Mandates dashboard' }); await expect(dlg).toBeVisible(); await expect(dlg.getByText(/calculated live from your records|made-up sample records/)).toBeVisible({ timeout: 30_000 });
+  const dlg = page.getByRole('dialog', { name: 'Mandates dashboard' }); await expect(dlg).toBeVisible(); await expect(dlg.getByText(/calculated live from your records/)).toBeVisible({ timeout: 30_000 });
   // opens from the right edge to about the middle of the screen
   let box = (await dlg.boundingBox())!; expect(box.x + box.width, 'anchored to the right edge').toBeGreaterThan(vw - 2); expect(box.width, 'about half the screen').toBeGreaterThan(vw * 0.45); expect(box.width).toBeLessThan(vw * 0.56);
   // stretch to the whole screen, and back
   await dlg.getByRole('button', { name: /Stretch the dashboard to full width/ }).click(); box = (await dlg.boundingBox())!; expect(box.x).toBeLessThan(2); expect(box.width, 'one end of the screen to the other').toBeGreaterThan(vw - 4);
-  await expect(dlg.getByText(/calculated live from your records|made-up sample records/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/dock-full.png', fullPage: false });
+  await expect(dlg.getByText(/calculated live from your records/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/dock-full.png', fullPage: false });
   await page.keyboard.press('Escape'); await expect(dlg).toHaveCount(0);
   await edge.click(); await expect(dlg).toBeVisible(); expect((await dlg.boundingBox())!.width, 'the width you chose is remembered').toBeGreaterThan(vw - 4); // the edge tab opens it too
   await dlg.getByRole('button', { name: /Shrink the dashboard to half width/ }).click(); expect((await dlg.boundingBox())!.width).toBeLessThan(vw * 0.56);
@@ -1067,6 +1070,43 @@ test('mandates page: "Active" counts every mandate whose status is Active (On tr
     await expect(page.locator('.mcard')).toHaveCount(want);
   }
 });
+test('the page name beside the logo is bold and ALL CAPS on every page', async ({ page }) => {
+  await page.goto('/');
+  for (const [menu, shown] of [['Dashboard', 'DASHBOARD'], ['Mandates', 'MANDATES'], ['Talent Pool', 'TALENT POOL'], ['The Slate', 'THE SLATE'], ['SOP', 'SOP'], ['Settings', 'SETTINGS']] as const) {
+    if (menu !== 'Dashboard') await openMenu(page, menu); const t = page.locator('.page-title'); await expect(t).toBeVisible();
+    await expect(t, menu).toHaveText(shown, { useInnerText: true }); const cs = await t.evaluate((e) => { const c = getComputedStyle(e); return { w: Number(c.fontWeight), tt: c.textTransform }; });
+    expect(cs.tt, `${menu}: upper-case`).toBe('uppercase'); expect(cs.w, `${menu}: bold`).toBeGreaterThanOrEqual(700);
+  }
+});
+
+test('one scroller: no page, tab bar, table or calendar has a scroll bar of its own — only the page scrolls', async ({ page }) => {
+  await seedDashboard(await dbClient());
+  /** elements that scroll (or could) in the up-down direction, outside dialogs and pop-ups, which are meant to */
+  const inner = () => page.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => {
+    if (el.closest('.modal, .drawer, .drawer-wrap, .scrim, [role=dialog], [role=listbox], .toasts, .viz-tip')) return false; const cs = getComputedStyle(el); if (cs.position === 'absolute' && /(auto|scroll)/.test(cs.overflowY)) return false;
+    return /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight; }).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ').slice(0, 3).join('.')} (${el.clientHeight} of ${el.scrollHeight}px)`));
+  const visit = async (label: string, go: () => Promise<void>) => { await go(); await page.waitForTimeout(900); expect(await inner(), `${label}: an up-down scroll bar of its own`).toEqual([]); };
+  await visit('dashboard — mandates', async () => { await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); });
+  await visit('dashboard — candidates', async () => { await page.goto('/?tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); });
+  await visit('mandates', async () => { await page.goto('/mandates'); await expect(page.locator('.mcard').first()).toBeVisible(); });
+  await visit('a mandate', async () => { await page.locator('.mcard').first().click(); await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible(); });
+  await visit('talent pool', async () => { await page.goto('/talent'); await expect(page.locator('.ccard').first()).toBeVisible(); });
+  await visit('a candidate', async () => { await page.locator('.ccard').first().click(); await expect(page).toHaveURL(/\/talent\//); });
+  await visit('the slate — list', async () => { await page.goto('/slate'); await expect(page.getByRole('heading', { name: 'The Slate', level: 1 })).toBeVisible(); });
+  await visit('the slate — calendar', async () => { await page.getByRole('tab', { name: 'Calendar view' }).click(); await expect(page.locator('.cal-head')).toBeVisible(); });
+  await visit('sop', async () => { await page.goto('/sop'); await page.waitForTimeout(600); });
+  for (const t of ['Preferences', 'Notifications', 'Lists & stages', 'Agencies & companies', 'Data & security']) await visit(`settings — ${t}`, async () => { await page.goto('/settings'); await page.getByRole('tab', { name: t }).click(); });
+});
+
+test('the Slate calendar grid is one aligned grid: header day columns sit exactly over the body columns, and the body has no scroll bar of its own', async ({ page }) => {
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1100, height: 800 }]) {
+    await page.setViewportSize(vp); await page.goto('/slate'); await page.getByRole('tab', { name: 'Calendar view' }).click(); await expect(page.locator('.cal-head')).toBeVisible(); await page.waitForTimeout(500);
+    const g = await page.evaluate(() => { const box = (e: Element) => { const b = e.getBoundingClientRect(); return [b.left, b.width]; }; const body = document.querySelector('.cal-body')!; return { heads: [...document.querySelectorAll('.cal-head > div')].map(box), cols: [...body.children].map(box), overflowY: getComputedStyle(body).overflowY, clientW: body.clientWidth, offsetW: (body as HTMLElement).offsetWidth }; });
+    expect(g.heads.length).toBe(g.cols.length); g.heads.forEach((h, i) => { expect(Math.abs(h[0] - g.cols[i][0]), `column ${i}: left edge (${vp.width}px)`).toBeLessThan(0.6); expect(Math.abs(h[1] - g.cols[i][1]), `column ${i}: width (${vp.width}px)`).toBeLessThan(0.6); });
+    expect(['visible', 'clip'], 'the body does not scroll by itself').toContain(g.overflowY); expect(g.offsetW - g.clientW, 'no scroll-bar gutter').toBeLessThan(1);
+  }
+});
+
 test('no horizontal overflow and the menu works on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   for (const path of ['/', '/mandates', '/talent', '/slate', '/sop', '/settings']) {
@@ -1081,14 +1121,14 @@ test('readability: no text is below WCAG AA contrast on the green page — dashb
   const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
   await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source mix')).toBeVisible(); await check('dashboard candidates');
-  await page.goto('/?sample=1'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible(); await check('dashboard sample'); await page.goto('/?sample=1&tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); await check('candidates sample');
+  await seedDashboard(await dbClient()); await page.goto('/'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible(); await check('dashboard with data'); await page.goto('/?tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); await check('candidates with data');
   for (const [label, name] of [['mandates', 'Mandates'], ['talent', 'Talent Pool'], ['slate', 'The Slate'], ['sop', 'SOP'], ['settings', 'Settings']] as const) { await openMenu(page, name); await page.waitForTimeout(700); await check(label); }
   await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible(); await page.waitForTimeout(600); await check('slate dashboard drawer'); await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Calendar view' }).click(); await page.waitForTimeout(600); await check('slate calendar'); await page.locator('.ev').first().click(); await expect(page.getByRole('region', { name: 'This occurrence' })).toBeVisible(); await check('task editor with the occurrence panel'); await page.keyboard.press('Escape'); await page.getByRole('tab', { name: 'List view' }).click();
   await openMenu(page, 'Mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await expect(page.getByRole('dialog')).toBeVisible(); await page.waitForTimeout(600); await check('new mandate dialog'); /* after the dialog's fade-in has finished */ await page.keyboard.press('Escape');
   // the dashboard in its forest-green skin, as a page and as a side panel
-  await page.goto('/?sample=1'); await expect(page.locator('.dash-skin .donut-svg').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin');
-  await page.goto('/?sample=1&tab=candidates'); await expect(page.locator('.dash-skin .fn-row').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin: candidates');
+  await page.goto('/'); await expect(page.locator('.dash-skin .donut-svg').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin');
+  await page.goto('/?tab=candidates'); await expect(page.locator('.dash-skin .fn-row').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin: candidates');
   // select mode, bulk delete, bulk CV queue, fit scores and delete dialogs
   await openMenu(page, 'Talent Pool'); await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.waitForTimeout(300); await check('talent select mode');
   await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await page.waitForTimeout(600); await check('bulk delete dialog'); /* after the dialog's fade-in has finished */ await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Selecting' }).click();

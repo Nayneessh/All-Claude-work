@@ -2,7 +2,7 @@ import type { MandateRow, PipelineRow, Task } from './types';
 
 export const TODAY = '2026-11-28';
 export const mandate = (o: Partial<MandateRow> = {}): MandateRow => ({
-  id: 'm1', user_id: 'u', title: 'CFO', company_id: 'c1', company_name: 'INFINX', stakeholder: null, level: 'CXO / C-suite', positions: 1, location: 'Mumbai', work_mode: 'Hybrid',
+  id: 'm1', user_id: 'u', title: 'CFO', company_id: 'c1', company_name: 'INFINX', stakeholder: null, level: 'CXO / C-suite', exp_min: null, exp_max: null, positions: 1, location: 'Mumbai', work_mode: 'Hybrid',
   reporting_to: 'CEO', span: null, budget: '2 cr', urgency: 'Medium', confidential: false, status: 'active', received_on: '2026-11-01', started_on: '2026-11-10', target_close: '2026-12-31',
   notes: null, status_note: null, waiting_on: null, waiting_since: null, created_at: '2026-11-01T05:00:00Z', updated_at: '2026-11-20T05:00:00Z', closed_at: null, close_outcome: null, close_note: null,
   last_activity_at: '2026-11-27T05:00:00Z', candidate_total: 3, candidate_live: 3, selected_count: 0, offered_count: 0, joined_count: 0, rejected_count: 0, dropped_count: 0,

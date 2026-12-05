@@ -3,13 +3,13 @@ import { funnelSteps, withClocks, type FunnelRow } from './analytics';
 import { foldStacks, stateStacks, without, activityGrid, bucketsFor, computeFunnel, candidateInsights, candidateLocationStats, candidateStatusMix, compareWindows, countBy, countByBucket, eventDays, filterMandates, foldTop, funnelLeak, hasFilter,
   locKey, locationStats, mandateInsights, rangeDays, scoped, sourceStats, stateMix, timeToFill, urgencyByState, type DashData, type FlowEvent } from './dash';
 import { mandate, pipeline, TODAY } from './fixtures';
-import { sampleData } from './sampleData';
+import { richDashData } from './dashFixture';
 import type { ConfigOption } from './types';
 
 const stg = (key: string, sort_order: number, kind = 'progress'): ConfigOption => ({ id: key, kind: 'pipeline_stage', key, label: key.toUpperCase(), sort_order, active: true, meta: { kind: kind as never, funnel: true } });
 const STAGES = [stg('sourced', 10), stg('contacted', 20), stg('interested', 30), stg('discovery', 40), stg('shared', 50), stg('shortlisted', 60), stg('r1', 70), stg('r2', 80), stg('final', 90), stg('selected', 100, 'selected'), stg('offered', 110, 'offered'), stg('joined', 120, 'joined')];
 const clocks = (ms: ReturnType<typeof mandate>[]) => withClocks(ms, { today: TODAY, tz: 'Asia/Kolkata', inactivityDays: 5, nearCloseDays: 7 });
-const empty = (o: Partial<DashData> = {}): DashData => ({ mandates: [], pipeline: [], flow: [], links: [], agencies: [], activity: [], sample: false, ...o });
+const empty = (o: Partial<DashData> = {}): DashData => ({ mandates: [], pipeline: [], flow: [], links: [], agencies: [], activity: [], ...o });
 
 describe('periods', () => {
   it('buckets are contiguous, complete and end today', () => {
@@ -147,10 +147,10 @@ describe('insights', () => {
   it('never returns more than six', () => { const mcs = clocks(Array.from({ length: 12 }, (_, i) => mandate({ id: `m${i}`, urgency: 'Critical', target_close: '2026-11-01', last_activity_at: '2026-11-01T05:00:00Z', candidate_total: 0 }))); expect(mandateInsights(base(mcs)).length).toBeLessThanOrEqual(6); });
 });
 
-describe('sample data', () => {
+describe('rich fixture dataset (a deterministic test fixture for the dashboard maths)', () => {
   const opt = { today: TODAY, stages: STAGES, sources: [], levels: [], rejection: [], drop: [] };
-  const d = sampleData(opt); const mcs = clocks(d.mandates);
-  it('is deterministic and flagged as sample', () => { expect(JSON.stringify(sampleData(opt))).toBe(JSON.stringify(d)); expect(d.sample).toBe(true); expect(d.mandates.every((m) => m.user_id === 'sample')).toBe(true); });
+  const d = richDashData(opt); const mcs = clocks(d.mandates);
+  it('is deterministic', () => { expect(JSON.stringify(richDashData(opt))).toBe(JSON.stringify(d)); expect(d.mandates.every((m) => m.user_id === 'fixture')).toBe(true); });
   it('is rich enough to show every chart', () => {
     expect(d.mandates.length).toBeGreaterThanOrEqual(20); expect(d.pipeline.length).toBeGreaterThan(80); expect(locationStats(mcs, d.pipeline, 5).length).toBeGreaterThanOrEqual(6);
     for (const s of stateMix(mcs)) expect(s.value, s.key).toBeGreaterThan(0);
@@ -207,8 +207,8 @@ describe('finding evidence (shown on hover)', () => {
     const ev = mandateInsights(ctxFor(clocks([...recent, ...before]))).find((i) => i.id === 'intake')!.evidence!;
     expect(ev.map((e) => e.value)).toEqual(['6', '2', '+4 (+200%)']);
   });
-  it('every finding the sample dataset produces carries evidence', () => {
-    const d = sampleData({ today: TODAY, stages: STAGES, sources: [], levels: [], rejection: [], drop: [] }); const mcs = clocks(d.mandates); const s = { mcs, pipeline: d.pipeline, flow: d.flow };
+  it('every finding the fixture dataset produces carries evidence', () => {
+    const d = richDashData({ today: TODAY, stages: STAGES, sources: [], levels: [], rejection: [], drop: [] }); const mcs = clocks(d.mandates); const s = { mcs, pipeline: d.pipeline, flow: d.flow };
     const base = { s, days: eventDays(s, 'Asia/Kolkata'), today: TODAY, windowDays: 30, inactivityDays: 5, locations: locationStats(mcs, d.pipeline, 5), funnel: funnelSteps(computeFunnel(STAGES, d.pipeline, d.flow)), sources: sourceStats(d.pipeline), tz: 'Asia/Kolkata' };
     const all = [...mandateInsights(base), ...candidateInsights({ ...base, joiners7: 0, atRisk: 0 })]; expect(all.length).toBeGreaterThan(3);
     for (const i of all) expect(i.evidence?.length, i.id).toBeGreaterThan(0);

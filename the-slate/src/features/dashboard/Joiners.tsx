@@ -6,13 +6,13 @@ import { TipBody, TipRow, tipProps } from '../../ui/viz';
 
 const LVL = { overdue: { tone: 'red', label: 'Date passed' }, today: { tone: 'red', label: 'Joins today' }, soon: { tone: 'amber', label: 'This week' }, upcoming: { tone: 'green', label: 'Upcoming' } } as const;
 /** Candidates expected to join in the next 30 days, with an alert chip that escalates as the date approaches. */
-export function JoinersTable({ rows, stageLabel, readOnly }: { rows: Joiner[]; stageLabel: (k: string) => string; readOnly?: boolean }) {
+export function JoinersTable({ rows, stageLabel }: { rows: Joiner[]; stageLabel: (k: string) => string }) {
   const nav = useNavigate();
   if (!rows.length) return <Empty title="No joinings expected in the next 30 days">Set a joining date on an offered or selected candidate and it appears here.</Empty>;
   return (
     <div className="scroll-x"><table className="t"><thead><tr><th>Candidate</th><th>Company</th><th>Designation</th><th>Mandate</th><th>Joining</th><th>Status</th><th>Alert</th></tr></thead>
       <tbody>{rows.map(({ row: r, daysUntil, level }) => (
-        <tr key={r.association_id} className={readOnly ? '' : 'click'} tabIndex={0} onClick={() => { if (!readOnly) nav(`/talent/${r.candidate_id}`); }}
+        <tr key={r.association_id} className="click" tabIndex={0} onClick={() => nav(`/talent/${r.candidate_id}`)}
           {...tipProps(() => (
             <TipBody title={r.name} def={[r.designation, r.current_company].filter(Boolean).join(' at ') || undefined}>
               <TipRow value={r.mandate_title} label="mandate" />{r.mandate_company && <TipRow value={r.mandate_company} label="company" />}

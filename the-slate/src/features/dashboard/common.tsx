@@ -28,9 +28,9 @@ export function PeriodTip({ title, def, cmp, today, days, unit = '', rows, foot 
 }
 
 export const FILTER_NAMES: Record<keyof DashFilter, string> = { state: 'Status', urgency: 'Priority', location: 'Location', company: 'Company', level: 'Level', status: 'Candidate status', source: 'Source' };
-/** The single row above the charts: period, sample preview, and the chips for whatever the charts are currently focused on. */
-export function DashBar({ range, onRange, sample, onSample, filter, labelFor, onClear, onRemove, extra }: {
-  range: RangeKey; onRange: (r: RangeKey) => void; sample: boolean; onSample: (on: boolean) => void; filter: DashFilter; labelFor: (k: keyof DashFilter, v: string) => string; onClear: () => void; onRemove: (k: keyof DashFilter) => void; extra?: ReactNode;
+/** The single row above the charts: period, and the chips for whatever the charts are currently focused on. */
+export function DashBar({ range, onRange, filter, labelFor, onClear, onRemove, extra }: {
+  range: RangeKey; onRange: (r: RangeKey) => void; filter: DashFilter; labelFor: (k: keyof DashFilter, v: string) => string; onClear: () => void; onRemove: (k: keyof DashFilter) => void; extra?: ReactNode;
 }) {
   const active = (Object.keys(filter) as (keyof DashFilter)[]).filter((k) => filter[k]);
   return (
@@ -43,7 +43,6 @@ export function DashBar({ range, onRange, sample, onSample, filter, labelFor, on
       </div>}
       <div className="right row">
         {extra}
-        <label className="switch" title="Draws the charts from made-up example records so you can see how they look. Nothing is saved."><input type="checkbox" checked={sample} onChange={(e) => onSample(e.target.checked)} /> Preview with sample data</label>
       </div>
     </div>
   );
@@ -52,10 +51,7 @@ export const toggleDim = (f: DashFilter, k: keyof DashFilter, v: string): DashFi
 export const clean = (f: DashFilter): DashFilter => Object.fromEntries(Object.entries(f).filter(([, v]) => v)) as DashFilter;
 export { hasFilter };
 
-export function SampleBanner({ onExit }: { onExit: () => void }) {
-  return <div className="sample-banner" role="note"><b>SAMPLE</b><span>These charts show made-up example records so you can see how the dashboard will look. They are not your data and nothing is saved.</span><button type="button" className="btn sm" onClick={onExit}>Back to my data</button></div>;
-}
-export function EmptyHint({ onSample }: { onSample: () => void }) {
-  return <div className="sample-banner" role="note" style={{ borderStyle: 'solid' }}><span><b style={{ background: 'var(--green-2)' }}>EMPTY</b> &nbsp;You haven't added any mandates or candidates yet, so there is nothing to draw. Charts fill in as you add records.</span><button type="button" className="btn sm primary" onClick={onSample}>Preview with sample data</button></div>;
+export function EmptyHint() {
+  return <div className="empty-banner" role="note" style={{ borderStyle: 'solid' }}><span><b style={{ background: 'var(--green-2)' }}>EMPTY</b> &nbsp;You haven't added any mandates or candidates yet, so there is nothing to draw. Charts fill in as you add records.</span></div>;
 }
 export const GroupTitle = ({ title, sub }: { title: string; sub?: string }) => <div className="dash-group"><h2>{title}</h2>{sub && <span>{sub}</span>}</div>;

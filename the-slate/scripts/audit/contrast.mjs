@@ -50,7 +50,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const audit = async (label) => { const v = summarize(await contrastViolations(page, { min })); bad += v.length; console.log(`\n## ${label}: ${v.length} finding(s)`); for (const x of v.slice(0, 14)) console.log(`  ${x.ratio}:1 (need ${x.need})  ${x.where}  "${x.text}" ×${x.count}  ${x.fg} on ${x.bg}`); };
   await page.goto(base + '/'); await page.waitForTimeout(800); await audit('login');
   await page.getByLabel('Email').fill(process.env.E2E_EMAIL); await page.getByLabel('Password').fill(process.env.E2E_PASSWORD); await page.getByRole('button', { name: 'Sign in' }).click(); await page.getByRole('button', { name: 'Open menu' }).waitFor();
-  for (const [label, path, wait] of [['dashboard (sample)', '/?sample=1', '.donut-svg'], ['candidates (sample)', '/?sample=1&tab=candidates', '.donut-svg'], ['dashboard (your data)', '/', null], ['mandates', '/mandates', null], ['talent', '/talent', null], ['the slate', '/slate', null], ['sop', '/sop', null], ['settings', '/settings', null]]) {
+  for (const [label, path, wait] of [['dashboard', '/', null], ['dashboard candidates', '/?tab=candidates', null], ['mandates', '/mandates', null], ['talent', '/talent', null], ['the slate', '/slate', null], ['sop', '/sop', null], ['settings', '/settings', null]]) {
     await page.goto(base + path); if (wait) await page.locator(wait).first().waitFor(); await page.waitForTimeout(1200); await audit(label);
   }
   await page.goto(base + '/mandates'); await page.getByRole('button', { name: 'New mandate' }).click(); await page.waitForTimeout(500); await audit('new-mandate dialog');

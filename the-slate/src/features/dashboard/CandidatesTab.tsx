@@ -16,9 +16,9 @@ const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'va
 const SERIES = [{ key: 'candidates', label: 'Candidates added' }, { key: 'selected', label: 'Selections' }, { key: 'offered', label: 'Offers' }, { key: 'joined', label: 'Joinings' }, { key: 'rejected', label: 'Rejections' }] as const;
 
 export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: DashFilter; setFilter: (f: DashFilter | ((p: DashFilter) => DashFilter)) => void }) {
-  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx; const sample = data.sample;
+  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx;
   const vs = days <= 31 ? `${days} days` : range === '90d' ? '3 months' : range === '6m' ? '6 months' : 'year';
-  const drill = (to: string) => { if (!sample) nav(to); };
+  const drill = (to: string) => nav(to);
   const [hidden, setHidden] = useState<Set<string>>(new Set()); const pick = (k: keyof DashFilter, v: string) => setFilter((f) => toggleDim(f, k, v));
   const full = useMemo(() => scoped(data, mcs, filter), [data, mcs, filter]); const ev = useMemo(() => eventDays(full, tz), [full, tz]);
   const view = (dim: keyof DashFilter) => scoped(data, mcs, without(filter, dim));
@@ -104,10 +104,10 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
           <Donut data={srcSlices} itemsLabel="Candidates" centerLabel="candidates" active={filter.source ?? null} onPick={(k) => k !== '__other' && pick('source', k)} ariaLabel="Candidates by source" /></ChartCard></div>
 
         <div className="c6"><ChartCard title="Pipeline by stage" sub="where they are right now" empty={stageRows.length === 0} emptyText="No candidates yet." table={{ head: ['Stage', 'Candidates'], rows: stageRows.map((s) => [s.label, s.n]) }}>
-          <HBars itemsLabel="Candidates" labelWidth={118} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} rows={stageRows.map((s) => ({ key: s.key, label: s.label, value: s.n, items: candidateNames(full.pipeline.filter((p) => p.stage === s.key)) }))} /></ChartCard></div>
+          <HBars itemsLabel="Candidates" labelWidth={118} onPick={(k) => nav(`/talent?stage=${k}`)} rows={stageRows.map((s) => ({ key: s.key, label: s.label, value: s.n, items: candidateNames(full.pipeline.filter((p) => p.stage === s.key)) }))} /></ChartCard></div>
         <div className="c6"><ChartCard title="Conversion funnel" sub={leak ? `Biggest leak: ${leak.from.label} → ${leak.to.label} (${leak.kept}% move on)` : 'ever reached each stage · % = moved on from the previous stage'} empty={funnelRows.length === 0 || funnelRows[0].reached === 0} emptyText="No candidates in a pipeline yet."
           table={{ head: ['Stage', 'Ever reached', 'There now', '% of previous'], rows: funnelRows.map((s) => [s.label, s.reached, s.current_count, s.pctOfPrev === null ? null : `${s.pctOfPrev}%`]) }}>
-          <Funnel steps={funnelRows} leak={leak} onPick={sample ? undefined : (k) => nav(`/talent?stage=${k}`)} ariaLabel="Candidates who reached each stage" /></ChartCard></div>
+          <Funnel steps={funnelRows} leak={leak} onPick={(k) => nav(`/talent?stage=${k}`)} ariaLabel="Candidates who reached each stage" /></ChartCard></div>
         <div className="c6"><ChartCard title="Source quality" sub="share of all candidates vs share of those who joined — which source delivers, not just fills" empty={quality.length === 0} emptyText="No candidates yet."
           table={{ head: ['Source', 'Candidates', 'Advanced', 'Joined', 'Join rate'], rows: quality.map((s) => [s.source, s.candidates, s.advanced, s.joined, `${s.joinRate}%`]) }}>
           <Columns ariaLabel="Share of candidates and share of joiners by source" series={[{ key: 'c', label: 'Share of candidates (%)', color: ENTITY.candidates }, { key: 'j', label: 'Share of joiners (%)', color: ENTITY.joined }]}
@@ -116,7 +116,7 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
           <HBars itemsLabel="People" labelWidth={118} rows={locs.map((l) => ({ key: l.key, label: l.label, value: l.value, items: l.items, sub: `${l.adv} advanced · ${l.joined} joined` }))} /></ChartCard></div>
 
         <div className="c6"><ChartCard title="Mandate-wise distribution" sub="top 10 mandates by candidates, by outcome" empty={byMandate.length === 0} emptyText="No candidates yet." table={{ head: ['Mandate', 'Total', 'In process', 'Selected / offered', 'Joined', 'Out'], rows: byMandate.map((m) => [m.label, m.total, m.active, m.adv, m.joined, m.out]) }}>
-          <HBars legend={statusLegend} itemsLabel="Candidates" labelWidth={200} onPick={sample ? undefined : (k) => nav(`/talent?mandate=${k}`)}
+          <HBars legend={statusLegend} itemsLabel="Candidates" labelWidth={200} onPick={(k) => nav(`/talent?mandate=${k}`)}
             rows={byMandate.map((m) => { const mine = full.pipeline.filter((p) => p.mandate_id === m.id); const at = (o: string) => candidateNames(mine.filter((p) => outcomeOf(p.status) === o), false); return ({ key: m.id, label: m.label, value: m.total, items: candidateNames(mine, false), stack: [{ key: 'a', label: 'In process', value: m.active, color: 'var(--info)', items: at('a') }, { key: 'b', label: 'Selected / offered', value: m.adv, color: 'var(--band-selected)', items: at('b') }, { key: 'c', label: 'Joined', value: m.joined, color: 'var(--band-joined)', items: at('c') }, { key: 'd', label: 'Rejected / dropped', value: m.out, color: 'var(--viz-other)', items: at('d') }] }); })} /></ChartCard></div>
         <div className="c6"><ChartCard title="Company-wise distribution" sub="candidates by the mandate's company" empty={companies.length === 0} emptyText="No candidates yet." table={{ head: ['Company', 'Candidates'], rows: companies.map((c) => [c.label, c.value]) }}>
           <HBars itemsLabel="Candidates" labelWidth={130} active={filter.company ?? null} onPick={(k) => k !== '__other' && pick('company', k)} rows={companies.map((c) => ({ key: c.key, label: c.label, value: c.value, items: candidateNames(cpvPipe.filter((p) => (c.key === '__other' ? !companyShown.has(normKey(p.mandate_company, '(no company)')) : normKey(p.mandate_company, '(no company)') === c.key))) }))} /></ChartCard></div>
@@ -138,7 +138,7 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
       </div>
 
       <GroupTitle title="Act on it" />
-      <Section title="Upcoming joiners" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joiners" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} readOnly={sample} /></Section>
+      <Section title="Upcoming joiners" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joiners" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} /></Section>
     </div>
   );
 }

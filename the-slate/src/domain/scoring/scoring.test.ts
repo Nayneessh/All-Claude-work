@@ -3,10 +3,11 @@ import { analyseCv, readRanges } from './cv';
 import { CV_CFO_GOOD, CV_CFO_PARTIAL, CV_CFO_STRONG, CV_DEV, CV_HR, JD_CFO, JD_DEV, JD_HR, JD_THIN } from './fixtures';
 import { functionsOf, lakhsOf, scoreFit, screeningSheet, ENGINE, type FitInput } from './fit';
 import { levelOf, levelOfLabel } from './jd';
+import { LEVEL_LABEL } from './vocab';
 import { writeFileSync } from 'node:fs';
 
 const NOW = new Date('2026-12-01T00:00:00Z');
-const cfo = (cvText: string, candidate: FitInput['candidate'] = {}, extra: Partial<FitInput['mandate']> = {}): FitInput => ({ jdText: JD_CFO, cvText, now: NOW, candidate, mandate: { title: 'Chief Financial Officer', location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore', ...extra } });
+const cfo = (cvText: string, candidate: FitInput['candidate'] = {}, extra: Partial<FitInput['mandate']> = {}): FitInput => ({ jdText: JD_CFO, cvText, now: NOW, candidate, mandate: { title: 'Chief Financial Officer', location: 'Mumbai', budget: '2.5 crore', ...extra } });
 
 describe('reading a job title', () => {
   it('ranks specific wordings before plain ones', () => {
@@ -149,6 +150,29 @@ describe('the fit score', () => {
       expect(r.criteria.map((c) => c.met)).toEqual(['no', 'yes', 'yes']); // "raised INR 650 crore of debt from 11 banks"; "post-merger integration"
     });
     it('ignores blanks and meaningless text', () => { expect(withCrit([{ text: ' ', importance: 'must' }, { text: 'the', importance: 'must' }]).criteria).toEqual([]); });
+  });
+
+  describe('the mandate form: an experience range, and no separate hiring level', () => {
+    const who = { designation: 'Chief Financial Officer', current_location: 'Mumbai' };
+    const exp = (r: ReturnType<typeof scoreFit>) => r.components.find((c) => c.key === 'experience')!;
+    it('the years typed on the mandate are what the CV is compared with — the JD is only the fallback', () => {
+      const jdOnly = scoreFit(cfo(CV_CFO_STRONG, who)); const typed = scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 45, expMax: 50 }));
+      expect(exp(typed).detail).toMatch(/against the 45–50 wanted on the mandate/); expect(exp(typed).detail).toMatch(/short/); expect(exp(typed).ratio!).toBeLessThan(exp(jdOnly).ratio!);
+      expect(exp(scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 5 }))).detail).toMatch(/against the 5\+ wanted on the mandate/);
+      expect(exp(jdOnly).detail).not.toMatch(/on the mandate/);
+    });
+    it('a range that fits the CV scores the experience part in full; far above the range is flagged as over-qualified', () => {
+      const y = scoreFit(cfo(CV_CFO_STRONG, who)).facts.cvYears!; expect(y).toBeGreaterThan(15);
+      expect(exp(scoreFit(cfo(CV_CFO_STRONG, who, { expMin: y - 3, expMax: y + 3 }))).ratio).toBe(1);
+      const over = scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 2, expMax: 4 })); expect(exp(over).ratio!).toBeLessThan(1); expect(over.reasons.map((r) => r.title).join('|')).toMatch(/over-qualified|more than the role/i);
+    });
+    it('the level being hired for is read from the mandate title (there is no hiring-level field to contradict it)', () => {
+      expect(scoreFit(cfo(CV_CFO_STRONG, who)).facts.jdLevel).toBe(LEVEL_LABEL[9]);
+      expect(scoreFit(cfo(CV_CFO_STRONG, who, { title: 'Manager - Accounts' })).facts.jdLevel).toBe(LEVEL_LABEL[4]);
+    });
+    it('with no range typed in, scores are exactly what they were before (the JD is read as ever)', () => {
+      const a = scoreFit(cfo(CV_CFO_GOOD, who)); const b = scoreFit(cfo(CV_CFO_GOOD, who, { expMin: null, expMax: null })); expect(b).toEqual(a);
+    });
   });
 
   describe('findings from the screening call — the words are read; nobody types a score', () => {

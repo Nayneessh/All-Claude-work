@@ -52,7 +52,7 @@ describe('names behind a point in time always match the count beside it', () => 
     { day: '2026-11-27', from_stage: 'r2', to_stage: 'offered', to_status: 'offered', mandate_id: 'b', candidate_id: 'p2', stage_move: true },
     { day: '2026-11-27', from_stage: 'offered', to_stage: 'joined', to_status: 'joined', mandate_id: 'b', candidate_id: 'p2', stage_move: true },
   ];
-  const data: DashData = { mandates: rows.map((x) => x.m), pipeline: [pipeline({ candidate_id: 'p1', mandate_id: 'a', name: 'Asha Rao', added_at: '2026-11-25T05:00:00Z' }), pipeline({ candidate_id: 'p2', association_id: 'a2', mandate_id: 'b', name: 'Bala', added_at: '2026-11-26T05:00:00Z' })], flow, links: [], agencies: [], activity: [], sample: false };
+  const data: DashData = { mandates: rows.map((x) => x.m), pipeline: [pipeline({ candidate_id: 'p1', mandate_id: 'a', name: 'Asha Rao', added_at: '2026-11-25T05:00:00Z' }), pipeline({ candidate_id: 'p2', association_id: 'a2', mandate_id: 'b', name: 'Bala', added_at: '2026-11-26T05:00:00Z' })], flow, links: [], agencies: [], activity: [] };
   const s = scoped(data, rows, {});
   it('opened mandates, added candidates, offers and joinings', () => {
     const ev = eventDays(s, 'Asia/Kolkata');

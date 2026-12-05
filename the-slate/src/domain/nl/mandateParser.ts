@@ -3,22 +3,28 @@ import type { Urgency, WorkMode } from '../types';
 import { AMOUNT, clean, consume, dateAfter, findCities, leftovers, norm, parseDatePhrase, tidyAmount, withinDuration, wordToNum, type ParseResult } from './common';
 
 export interface MandateInput {
-  title: string; company: string; stakeholder: string; level: string; positions: number; location: string; work_mode: WorkMode | '';
+  title: string; company: string; stakeholder: string; /** years of experience wanted: "5-10 years" → 5 and 10; "8+ years" → 8 and nothing */ exp_min: number | null; exp_max: number | null; positions: number; location: string; work_mode: WorkMode | '';
   reporting_to: string; span: string; budget: string; urgency: Urgency; confidential: boolean; received_on: string; started_on: string; target_close: string;
   consultants: string[]; notes: string;
 }
 export interface MandateParseContext { today: DateStr; levels?: string[]; companies?: string[]; agencies?: string[] }
 const REQUIRED = ['title', 'company'];
-const RECOMMENDED = ['location', 'level', 'positions', 'urgency', 'budget', 'reporting_to', 'work_mode', 'started_on', 'target_close'];
+const RECOMMENDED = ['location', 'positions', 'urgency', 'budget', 'reporting_to', 'work_mode', 'started_on', 'target_close'];
 
-const LEVEL_RULES: { re: RegExp; label: string }[] = [
-  { re: /\b(ceo|cfo|coo|cto|cmo|chro|cio|cpo|cxo|chief)\b/i, label: 'CXO / C-suite' },
-  { re: /\b(president|managing director|md|bu head|business head|country head|business unit head)\b/i, label: 'President / MD / BU Head' },
-  { re: /\b(svp|evp|senior vice president|vice president|vp)\b/i, label: 'SVP / VP' },
-  { re: /\b(avp|assistant vice president|senior manager|sr\.? manager|associate vice president)\b/i, label: 'AVP / Sr. Manager' },
-  { re: /\b(director|head of|head)\b/i, label: 'Director' },
-  { re: /\bmanager\b/i, label: 'Manager' },
-];
+/**
+ * Years of experience wanted, from plain words: "5-10 years", "between 5 and 10 years", "5 to 10 yrs", "8+ years", "minimum 8 years", "at least 8 years", "up to 10 years", "10 years of experience".
+ * Returns the matched text too, so the caller can take it out of what is left over.
+ */
+export function parseExperience(raw: string): { exp_min: number | null; exp_max: number | null; matched: string } | null {
+  const t = raw.toLowerCase().replace(/[–—]/g, '-');
+  let m = t.match(/\bbetween\s+(\d{1,2})\s*(?:and|-|to)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b/) ?? t.match(/\b(\d{1,2})\s*\+?\s*(?:-|to)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b/);
+  if (m) { const lo = Number(m[1]); const hi = Number(m[2]); if (hi >= lo && hi <= 60) return { exp_min: lo, exp_max: hi, matched: m[0] }; }
+  m = t.match(/\b(?:up\s*to|max(?:imum)?(?:\s+of)?|not\s+more\s+than|upto)\s*(\d{1,2})\s*(?:years?|yrs?)\b/);
+  if (m && Number(m[1]) <= 60) return { exp_min: null, exp_max: Number(m[1]), matched: m[0] };
+  m = t.match(/\b(?:minimum|min\.?|at\s+least|atleast)(?:\s+of)?\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b/) ?? t.match(/\b(\d{1,2})\s*(?:\+|plus)\s*(?:years?|yrs?)\b/) ?? t.match(/\b(\d{1,2})\s*(?:years?|yrs?)\s*(?:and\s+above|or\s+more|and\s+more)\b/) ?? t.match(/\b(\d{1,2})\s*(?:years?|yrs?)\s+(?:of\s+)?(?:relevant\s+|total\s+|work\s+)?experience\b/);
+  if (m && Number(m[1]) <= 60) return { exp_min: Number(m[1]), exp_max: null, matched: m[0] };
+  return null;
+}
 
 export function parseMandateText(raw: string, ctx: MandateParseContext): ParseResult<MandateInput> {
   const text = norm(raw);
@@ -109,17 +115,9 @@ export function parseMandateText(raw: string, ctx: MandateParseContext): ParseRe
   if (!f.started_on && /\b(?:start|begin)\s+(?:immediately|now|today)\b/i.test(text)) { f.started_on = ctx.today; inferred.push('started_on'); }
   if (f.received_on && !parseDatePhrase(f.received_on, ctx.today)) delete f.received_on;
 
-  // --- level, inferred from the title only when the user did not state it
-  const stated = text.match(/\b(?:level|band|grade)\s*(?:is|:)?\s*([A-Za-z/ .-]{2,30})/i);
-  if (stated) { f.level = clean(stated[1]); rest = consume(rest, stated[0]); }
-  else if (f.title) {
-    for (const r of LEVEL_RULES) {
-      if (r.re.test(f.title)) {
-        if (!ctx.levels || ctx.levels.includes(r.label)) { f.level = r.label; inferred.push('level'); ambiguous.level = `Inferred from the title "${f.title}"`; }
-        break;
-      }
-    }
-  }
+  // --- years of experience wanted (the hiring level is no longer asked for: the level is in the title)
+  const exp = parseExperience(text);
+  if (exp) { f.exp_min = exp.exp_min; f.exp_max = exp.exp_max; rest = consume(rest, exp.matched); }
 
   const missing = [...REQUIRED, ...RECOMMENDED].filter((k) => (f as Record<string, unknown>)[k] === undefined);
   return { fields: f, inferred, ambiguous, missing, unused: leftovers(rest.replace(/\s+/g, ' ')), source: 'rules' };

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { api } from '../../data/api';
 import { parseMandate } from '../../data/nlClient';
-import { ALL_RECRUITMENT_KEYS, K, useAction, useAgencies, useCompanies, useConfig, useDraft, useToday } from '../../data/hooks';
+import { ALL_RECRUITMENT_KEYS, K, useAction, useAgencies, useCompanies, useDraft, useToday } from '../../data/hooks';
 import { URGENCIES, WORK_MODES, type MandateRow, type Urgency } from '../../domain/types';
 import type { MandateInput } from '../../domain/nl/mandateParser';
 import type { ParseResult } from '../../domain/nl/common';
@@ -11,10 +11,10 @@ import { Modal } from '../../ui/Modal';
 import { useAuth } from '../auth/AuthProvider';
 import { ParseBanner } from './ParseBanner';
 
-type Form = Omit<MandateInput, 'positions'> & { positions: string; id?: string; waiting_on: string; hasConsultant: boolean };
-const blank = (): Form => ({ title: '', company: '', stakeholder: '', level: '', positions: '1', location: '', work_mode: '', reporting_to: '', span: '', budget: '', urgency: 'Medium', confidential: false,
+type Form = Omit<MandateInput, 'positions' | 'exp_min' | 'exp_max'> & { positions: string; exp_min: string; exp_max: string; id?: string; waiting_on: string; hasConsultant: boolean };
+const blank = (): Form => ({ title: '', company: '', stakeholder: '', exp_min: '', exp_max: '', positions: '1', location: '', work_mode: '', reporting_to: '', span: '', budget: '', urgency: 'Medium', confidential: false,
   received_on: '', started_on: '', target_close: '', consultants: [], notes: '', waiting_on: '', hasConsultant: false });
-const fromRow = (m: MandateRow): Form => ({ id: m.id, title: m.title, company: m.company_name ?? '', stakeholder: m.stakeholder ?? '', level: m.level ?? '', positions: String(m.positions), location: m.location ?? '',
+const fromRow = (m: MandateRow): Form => ({ id: m.id, title: m.title, company: m.company_name ?? '', stakeholder: m.stakeholder ?? '', exp_min: m.exp_min === null || m.exp_min === undefined ? '' : String(m.exp_min), exp_max: m.exp_max === null || m.exp_max === undefined ? '' : String(m.exp_max), positions: String(m.positions), location: m.location ?? '',
   work_mode: m.work_mode ?? '', reporting_to: m.reporting_to ?? '', span: m.span ?? '', budget: m.budget ?? '', urgency: m.urgency, confidential: m.confidential, received_on: m.received_on ?? '',
   started_on: m.started_on ?? '', target_close: m.target_close ?? '', consultants: m.consultants, notes: m.notes ?? '', waiting_on: m.waiting_on ?? '', hasConsultant: m.consultants.length > 0 });
 
@@ -23,6 +23,9 @@ export function validateMandate(f: Form): Record<string, string> {
   if (!f.title.trim()) e.title = 'Enter the mandate title.';
   if (!f.company.trim()) e.company = 'Enter the company / entity.';
   const n = Number(f.positions); if (!Number.isInteger(n) || n < 1 || n > 500) e.positions = 'Use a whole number from 1.';
+  const lo = f.exp_min.trim() === '' ? null : Number(f.exp_min); const hi = f.exp_max.trim() === '' ? null : Number(f.exp_max);
+  if ((lo !== null && (!Number.isInteger(lo) || lo < 0 || lo > 60)) || (hi !== null && (!Number.isInteger(hi) || hi < 0 || hi > 60))) e.exp = 'Use whole years from 0 to 60.';
+  else if (lo !== null && hi !== null && hi < lo) e.exp = 'The upper end cannot be below the lower end.';
   if (f.received_on && f.target_close && f.target_close < f.received_on) e.target_close = 'Target close cannot be before the received date.';
   if (f.started_on && f.target_close && f.target_close < f.started_on) e.target_close = 'Target close cannot be before the work start date.';
   if (f.hasConsultant && f.consultants.length === 0) e.consultants = 'Add the consultant\'s name, or untick the box.';
@@ -32,7 +35,7 @@ export function validateMandate(f: Form): Record<string, string> {
 export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { mandate?: MandateRow; startInQuick?: boolean; onClose: () => void; onSaved: (id: string) => void }) {
   const editing = !!mandate;
   const { user } = useAuth(); const today = useToday();
-  const cfg = useConfig(); const companies = useCompanies(); const agencies = useAgencies();
+  const companies = useCompanies(); const agencies = useAgencies();
   const [draft, setDraft, clearDraft] = useDraft<Form>(editing ? `mandate-${mandate!.id}` : 'mandate-new', editing ? fromRow(mandate!) : blank());
   const [f, setF] = useState<Form>(draft);
   const [tab, setTab] = useState<'quick' | 'form'>(startInQuick && !editing ? 'quick' : 'form');
@@ -41,17 +44,15 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
   const [file, setFile] = useState<File | null>(null); const [consultantInput, setConsultantInput] = useState('');
   const { run, busy } = useAction();
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { const n = { ...f, [k]: v }; setF(n); setDraft(n); setDirty(true); if (errors[k as string]) setErrors({ ...errors, [k as string]: '' }); };
-  const levels = cfg.labels('hiring_level');
-  const levelOptions = f.level && !levels.includes(f.level) ? [f.level, ...levels] : levels;
   const flag = (k: string) => (parse && parse.ambiguous[k]) || (parse && parse.inferred.includes(k) ? 'Inferred — please confirm' : undefined);
   const miss = (k: string) => !!parse && parse.missing.includes(k) && !(f as unknown as Record<string, unknown>)[k];
 
   async function understand() {
     if (!text.trim()) return; setParsing(true);
-    const r = await parseMandate(text, { today, levels, companies: (companies.data ?? []).map((c) => c.name), agencies: (agencies.data ?? []).map((a) => a.name) });
+    const r = await parseMandate(text, { today, companies: (companies.data ?? []).map((c) => c.name), agencies: (agencies.data ?? []).map((a) => a.name) });
     setParsing(false); setParse(r);
     const x = r.fields; const n: Form = { ...f };
-    for (const [k, v] of Object.entries(x)) { if (v === undefined || v === null) continue; if (k === 'positions') n.positions = String(v); else if (k === 'consultants') { n.consultants = v as string[]; n.hasConsultant = (v as string[]).length > 0; } else (n as unknown as Record<string, unknown>)[k] = v; }
+    for (const [k, v] of Object.entries(x)) { if (v === undefined || v === null || k === 'level') continue; if (k === 'positions') n.positions = String(v); else if (k === 'exp_min' || k === 'exp_max') n[k] = String(v); else if (k === 'consultants') { n.consultants = v as string[]; n.hasConsultant = (v as string[]).length > 0; } else (n as unknown as Record<string, unknown>)[k] = v; }
     setF(n); setDraft(n); setDirty(true); setTab('form'); setErrors({});
   }
   function addConsultant() { const v = consultantInput.trim().replace(/,$/, ''); if (!v) return; if (!f.consultants.some((c) => c.toLowerCase() === v.toLowerCase())) set('consultants', [...f.consultants, v]); setConsultantInput(''); }
@@ -60,7 +61,7 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
     if (Object.keys(err).length) { setTab('form'); return; }
     if (file) { const m = validateDocument(file); if (m) { setErrors({ file: m }); return; } }
     const id = await run(async () => {
-      const mid = await api.saveMandate({ id: f.id, title: f.title.trim(), company: f.company.trim(), stakeholder: f.stakeholder, level: f.level, positions: Number(f.positions) as never, location: f.location, work_mode: f.work_mode,
+      const mid = await api.saveMandate({ id: f.id, title: f.title.trim(), company: f.company.trim(), stakeholder: f.stakeholder, exp_min: f.exp_min.trim() === '' ? null : Number(f.exp_min), exp_max: f.exp_max.trim() === '' ? null : Number(f.exp_max), positions: Number(f.positions) as never, location: f.location, work_mode: f.work_mode,
         reporting_to: f.reporting_to, span: f.span, budget: f.budget, urgency: f.urgency, confidential: f.confidential, received_on: f.received_on, started_on: f.started_on, target_close: f.target_close,
         notes: f.notes, waiting_on: f.waiting_on, consultants: f.hasConsultant ? f.consultants : [] } as never);
       if (file) { try { const { readText } = await import('../../lib/cvImport'); const t = await readText(file); await api.uploadJd(mid, user!.id, file, t.ok ? t.text : null); } catch (e) { throw new Error(`The mandate was saved, but the JD upload failed: ${(e as Error).message}. Re-upload it from the mandate page.`); } }
@@ -89,7 +90,7 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
           <div className="form-grid">
             <Field label="Mandate title" required error={errors.title} flag={flag('title')} missing={miss('title')} full><TextInput value={f.title} onChange={(e) => set('title', e.target.value)} maxLength={160} placeholder="e.g. Chief Financial Officer" /></Field>
             <Field label="Company / entity" required error={errors.company} flag={flag('company')} missing={miss('company')}><TextInput list="cos" value={f.company} onChange={(e) => set('company', e.target.value)} maxLength={120} /><datalist id="cos">{(companies.data ?? []).map((c) => <option key={c.id} value={c.name} />)}</datalist></Field>
-            <Field label="Hiring manager level" flag={flag('level')} missing={miss('level')} hint="Seniority band — used for filters and aging"><Select value={f.level} onChange={(e) => set('level', e.target.value)} options={levelOptions} placeholder="Select…" /></Field>
+            <Field label="Experience required (years)" error={errors.exp} flag={flag('exp_min')} hint="e.g. 5 to 10. Leave the second box empty for “5 or more”; CVs are compared with this range."><div className="row gap-s"><TextInput aria-label="Experience from (years)" inputMode="numeric" value={f.exp_min} onChange={(e) => set('exp_min', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="From" /><span className="muted">to</span><TextInput aria-label="Experience to (years)" inputMode="numeric" value={f.exp_max} onChange={(e) => set('exp_max', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="To" /></div></Field>
             <Field label="Number of positions" required error={errors.positions} flag={flag('positions')}><TextInput inputMode="numeric" value={f.positions} onChange={(e) => set('positions', e.target.value.replace(/\D/g, ''))} /></Field>
             <Field label="Work location" flag={flag('location')} missing={miss('location')}><TextInput value={f.location} onChange={(e) => set('location', e.target.value)} maxLength={120} placeholder="City / cities" /></Field>
             <Field label="Work mode" missing={miss('work_mode')}><Select value={f.work_mode} onChange={(e) => set('work_mode', e.target.value as never)} options={WORK_MODES} placeholder="Select…" /></Field>

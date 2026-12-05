@@ -11,6 +11,7 @@ export const WORK_MODES: { value: WorkMode; label: string }[] = [
 /** Row of v_mandate_overview */
 export interface MandateRow {
   id: string; user_id: string; title: string; company_id: string | null; company_name: string | null; stakeholder: string | null; level: string | null;
+  /** years of experience wanted, from the mandate form (either may be empty) */ exp_min: number | null; exp_max: number | null;
   positions: number; location: string | null; work_mode: WorkMode | null; reporting_to: string | null; span: string | null; budget: string | null;
   urgency: Urgency; confidential: boolean; status: MandateStatus; received_on: DateStr | null; started_on: DateStr | null; target_close: DateStr | null;
   notes: string | null; status_note: string | null; waiting_on: string | null; waiting_since: DateStr | null;

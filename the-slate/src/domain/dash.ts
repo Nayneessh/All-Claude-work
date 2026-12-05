@@ -6,9 +6,9 @@ import type { Agency, CandidateStatus, ConfigOption, MandateAgency, MandateRow, 
 // ------------------------------------------------------------------------------------------------ data bundle
 /** One row of candidate_status_history, reduced to what the charts need. */
 export interface FlowEvent { day: DateStr; from_stage: string | null; to_stage: string; to_status: CandidateStatus; mandate_id: string | null; candidate_id: string; stage_move: boolean }
-/** Everything the dashboards draw from. Real data and the labelled sample preview share this exact shape. */
+/** Everything the dashboards draw from. */
 export interface DashData {
-  mandates: MandateRow[]; pipeline: PipelineRow[]; flow: FlowEvent[]; links: MandateAgency[]; agencies: Agency[]; activity: ActivityRow[]; sample: boolean;
+  mandates: MandateRow[]; pipeline: PipelineRow[]; flow: FlowEvent[]; links: MandateAgency[]; agencies: Agency[]; activity: ActivityRow[];
 }
 export const NONE_LOCATION = '(no location)';
 

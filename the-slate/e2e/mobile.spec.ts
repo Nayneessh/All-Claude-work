@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { dbClient } from './helpers';
+import { seedDashboard } from './seed';
 
 test('mobile profile: shell, menu and key pages render without horizontal scroll', async ({ page }) => {
   // very long names are the usual cause of a sideways scroll: make sure there are some on the pages checked below
@@ -36,8 +37,9 @@ test('mobile profile: shell, menu and key pages render without horizontal scroll
   await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(dlg).toContainText('cannot be undone'); await fits('the delete dialog fits');
 });
 
-test('mobile profile: dashboards (sample preview) fit the screen with no horizontal scroll', async ({ page }) => {
-  for (const url of ['/?sample=1', '/?sample=1&tab=candidates']) {
+test('mobile profile: dashboards (with real records) fit the screen with no horizontal scroll', async ({ page }) => {
+  await seedDashboard(await dbClient());
+  for (const url of ['/', '/?tab=candidates']) {
     await page.goto(url); await expect(page.locator('.donut-svg').first()).toBeVisible(); await expect(page.locator('.stat-tile').first()).toBeVisible();
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(over, url).toBeLessThanOrEqual(1);
     await page.screenshot({ path: `test-results/shots/dashboard-mobile${url.includes('candidates') ? '-candidates' : ''}.png`, fullPage: true });
