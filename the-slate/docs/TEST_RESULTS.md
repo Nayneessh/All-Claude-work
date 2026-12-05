@@ -2,6 +2,20 @@
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
+# Release of 5 December 2026 — six changes from your list (page name, no sample data, one scroller, mandate form, calendar grid)
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **423 / 423 passed** (413 before; +10: the experience range in the engine and the parser, the level now read from the title, and 5 database tests for the new columns — saved, rejected when impossible, an edit without a `level` key leaves the old level alone, privacy) |
+| End-to-end, local build | **48 / 48** — 3 new (*page name bold and ALL CAPS on every page*, *one scroller*, *the calendar grid is one aligned grid*), the mandate-creation test now fills and edits the experience range, and the dashboard tests use real seeded records (`e2e/seed.ts`) instead of the removed sample mode |
+| End-to-end, deployed preview | **48 / 48**, bundle `index-BZhUnbcb.js` identical to the local build |
+| End-to-end, **production** (`dpl_8X8rXUM3VLi3yHrzPHbCxXL3wmTj`, code commit `43c21d0`) | **48 / 48**; routes 200, security headers present; main address pointed at the new deployment by hand |
+| Production security smoke | **57 / 57** |
+| The scroll-bar test catches the bug | run against the previous production it **fails** on `div.tabs (41 of 42px)` — the tab bar beside *Mandates / Candidates* had 1 px more content than room, which a scrolling box shows as an up-down scroll bar on Windows; on the new build it passes on every page |
+| Found while testing | the white label on the green *Selected* band of a mandate card was 3.9 : 1 (below AA 4.5) — hidden until the new seeded data produced a *Selected* mandate; fixed (full-strength text) |
+| Database | one additive migration, `20261205000001_mandate_experience_range` (two empty columns, the overview view with the two columns appended, the save function) — applied to production before the app; all 13 mandates keep their `level`; 0 have an experience range yet |
+| Your data | nothing changed: 13 mandates (12 Active, 1 On hold — set by you on 4 Dec 10:56 UTC), 9 candidates, 9 links, 9 CVs, 4 JDs, 7 comments, 99 tasks, 9 fit scores, 2 findings. The test account was emptied afterwards |
+
 # Release of 4 December 2026 (second) — findings after a call: no manual score
 
 | Layer | Result |
