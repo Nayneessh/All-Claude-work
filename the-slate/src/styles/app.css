@@ -316,3 +316,9 @@ button.kpi:hover, .mcard:hover, .ccard:hover { border-color: var(--sk-edge-2); b
 
 /* One scroller: the page. Wherever something must still scroll sideways (a wide table on a phone) its bar is thin, green and arrow-free. */
 html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transparent; }
+
+/* Scorecard (PDF / image of one candidate's score, findings and transcript) — new rules only. */
+.sc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; } .sc-preview { position: sticky; top: 0; }
+.sc-preview canvas { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--gold-line); background: #FBF8EE; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.sc-lead { margin: 0; } .sc-inc { gap: 6px; margin-left: auto; cursor: pointer; color: var(--text-2); }
+@media (max-width: 880px) { .sc-grid { grid-template-columns: 1fr; } .sc-preview { position: static; } }

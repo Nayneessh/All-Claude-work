@@ -4,7 +4,7 @@ For every CV attached to a candidate on a mandate that has a **job description**
 
 ## Where you see it
 - **Mandate page → Candidates**: a *Fit* column with the percentage (green ≥ 80 strong · gold ≥ 65 good · amber ≥ 50 possible · red below), candidates ranked #1, #2 … (*Show in the order added* switches it off). Click a percentage for the full report in a side panel.
-- **Candidate profile → Fit & screening**: one report per mandate they are on.
+- **Candidate profile → Fit & screening**: one report per mandate they are on. Under it, **Scorecard (PDF / image)** makes a one-page summary to send to stakeholders (`docs/SCORECARD.md`).
 - **Bulk CV upload**: pick a mandate for the batch and each saved card shows its percentage.
 - It happens **automatically**: when a CV is saved against a mandate that has a JD; when a candidate is added to such a mandate; when a JD is uploaded or replaced (everyone with a CV is re-scored). If anything is not scored yet, the mandate page offers **Score now**.
 

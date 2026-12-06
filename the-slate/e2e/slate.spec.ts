@@ -477,6 +477,55 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   await rajiv.click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-moved')).toContainText('Notice period'); await expect(page.getByText('Can join in 30 days').first()).toBeVisible();
 });
 
+test('scorecard: one button on the report makes a one-page PDF and an image — the score, the bars, what was probed and found, your note and the pasted transcript — made on this device, nothing stored or sent', async ({ page }) => {
+  test.setTimeout(300_000);
+  const db = await dbClient(); const lo = T.toLowerCase(); const TS = TA + 'S'; const mark = `Zq${T.slice(4)}Marker`; const hosts = new Set<string>(); page.on('request', (r) => { try { hosts.add(new URL(r.url()).host); } catch { /* data: urls */ } });
+  const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} CardCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
+  const dlg = page.getByRole('dialog'); await page.goto(`/mandates/${mid}`); await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  await page.locator('input[type=file][aria-label="Upload a CV"]').setInputFiles(FIT('cv-cfo-strong.pdf')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
+  await dlg.getByLabel('Candidate name').fill(`${TS} Rajiv`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.sc@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
+  const rows = page.locator('table.t tbody tr'); await expect(rows).toHaveCount(1, { timeout: 60_000 }); await expect(rows.first().locator('.fit')).toContainText('%', { timeout: 60_000 });
+  const cid = (await db.from('candidates').select('id').like('name', `${TS} Rajiv`).single()).data!.id;
+  // the report: record what you found on the call (the score follows), then open the scorecard from the buttons under the report
+  await rows.first().locator('button.fit').click(); const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('heading', { name: /Fit — / })).toBeVisible();
+  await drawer.getByRole('button', { name: /^Record what you found on/ }).first().click(); await drawer.getByLabel('What the candidate said').fill(`Led the treasury team for four years and raised debt from nine banks. ${mark}`); await drawer.getByRole('button', { name: 'Save and re-score' }).click();
+  await expect(page.getByText(/Saved — the score (is now|stays)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.locator('.ans.saved').first()).toBeVisible();
+  const countBefore = (await db.from('screening_findings').select('id').eq('candidate_id', cid)).data!.length; const scoreRows = (await db.from('candidate_scores').select('computed_at,score').eq('candidate_id', cid)).data!;
+  await expect(drawer.getByRole('button', { name: /^Copy the whole screening sheet/ })).toBeVisible(); await drawer.getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click();
+  const sc = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last(); await expect(sc.getByRole('heading', { name: /^Scorecard — .*Rajiv/ })).toBeVisible();
+  // the preview is drawn (not blank), and a stale score would be refused — this one is fresh
+  const canvas = sc.locator('canvas[aria-label^="Preview of the scorecard"]'); await expect.poll(async () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL().length), { message: 'the preview was drawn' }).toBeGreaterThan(20_000);
+  await expect(sc.getByRole('button', { name: /Save as PDF/ })).toBeEnabled(); await expect(sc.getByText(/nothing is uploaded/)).toBeVisible();
+  // your note and the whole transcript: a long paste, spoken as a conversation
+  const words = (n: number, w: string) => Array.from({ length: n }, (_, i) => `${w}${i + 1}`).join(' ');
+  await sc.getByLabel(/Your note for the stakeholders/).fill('Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round.');
+  const transcript = `Recruiter: Thanks for making the time, tell me about your last three years.\nRajiv: ${words(900, 'alpha')} ${mark}\n\nRecruiter: ${words(700, 'beta')}\nRajiv: ${words(900, 'gamma')} ENDOFTRANSCRIPT`;
+  await sc.getByLabel(/^Call transcript/).fill(transcript); await expect(sc.getByText(/\d[\d,]* words/)).toBeVisible(); await expect(sc.getByRole('button', { name: /Save as PDF \(\d+ pages\)/ })).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(600); await page.screenshot({ path: 'test-results/shots/scorecard-dialog.png', fullPage: false });
+  // the PDF: a real PDF, page 1 is the scorecard, the transcript follows and every word of it is there
+  const [pdfDl] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), sc.getByRole('button', { name: /Save as PDF/ }).click()]); expect(pdfDl.suggestedFilename()).toMatch(/^e2e.*scorecard\.pdf$|-scorecard\.pdf$/);
+  const pdfPath = 'test-results/shots/scorecard.pdf'; await pdfDl.saveAs(pdfPath); const bytes = new Uint8Array(readFileSync(pdfPath)); expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-'); expect(bytes.length, 'a few pages of images, small enough to e-mail').toBeGreaterThan(100_000); expect(bytes.length).toBeLessThan(4_500_000);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise; expect(doc.numPages, 'scorecard + transcript pages').toBeGreaterThanOrEqual(3);
+  const textOf = async (n: number) => (await (await doc.getPage(n)).getTextContent()).items.map((i) => ('str' in i ? i.str : '')).join(' ');
+  const p1 = await textOf(1); expect(p1).toContain(`${TS} Rajiv`); expect(p1).toContain('HOW THE SCORE WAS MADE'); expect(p1).toContain('WHAT WE SET OUT TO PROBE'); expect(p1).toContain('Led the treasury team'); expect(p1).toContain('Strong on treasury'); expect(p1).toContain('Page 1 of'); expect(p1).not.toContain('alpha1 ');
+  const last = await textOf(doc.numPages); expect(last).toContain('ENDOFTRANSCRIPT'); expect(await textOf(2)).toContain('CALL TRANSCRIPT'); const all = (await Promise.all(Array.from({ length: doc.numPages }, (_, i) => textOf(i + 1)))).join(' '); for (const w of ['alpha1', 'alpha900', 'beta350', 'beta700', 'gamma1', 'gamma900']) expect(all, w).toContain(w);
+  // the image: page 1 as a PNG, A4 at 200 dpi
+  const [pngDl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), sc.getByRole('button', { name: /Save as image/ }).click()]); expect(pngDl.suggestedFilename()).toMatch(/scorecard\.png$/); await pngDl.saveAs('test-results/shots/scorecard.png');
+  const png = readFileSync('test-results/shots/scorecard.png'); expect(png.subarray(1, 4).toString()).toBe('PNG'); expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1654, 2339]);
+  // your note and transcript are a draft kept in this browser: they come back after a reload — and nothing about them is in the database
+  await page.reload(); await rows.first().locator('button.fit').click(); await page.getByRole('dialog').getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click(); const sc2 = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last();
+  await expect(sc2.getByLabel(/Your note for the stakeholders/)).toHaveValue(/Strong on treasury/); await expect(sc2.getByLabel(/^Call transcript/)).toHaveValue(/ENDOFTRANSCRIPT/);
+  await page.waitForTimeout(700); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the scorecard dialog is readable on the green page').toEqual([]);
+  await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(400); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll on a phone').toBe(true); await expect(sc2.getByRole('button', { name: /Save as PDF/ })).toBeVisible(); await expect(sc2.locator('canvas')).toBeVisible(); await page.screenshot({ path: 'test-results/shots/scorecard-phone.png', fullPage: false }); await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await db.from('screening_findings').select('id').eq('candidate_id', cid)).data!.length, 'making a scorecard changes no finding').toBe(countBefore); expect((await db.from('candidate_scores').select('computed_at,score').eq('candidate_id', cid)).data, 'nor the stored score').toEqual(scoreRows);
+  expect(((await db.from('audit_log').select('id').like('changes', '%ENDOFTRANSCRIPT%')).data ?? []).length, 'the transcript is not in the audit log').toBe(0); expect(((await db.from('comments').select('id').like('body', '%ENDOFTRANSCRIPT%')).data ?? []).length).toBe(0); expect(((await db.from('candidates').select('id').like('notes', '%ENDOFTRANSCRIPT%')).data ?? []).length).toBe(0);
+  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host, 'vercel.live']); expect([...hosts].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
+  // an out-of-date score is not turned into a scorecard: change a detail the score uses, and the buttons ask for a re-score first
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await db.from('candidates').update({ current_location: 'Chennai', designation: 'Group Finance Head' }).eq('id', cid); await page.reload();
+  await expect(rows.first().locator('.fit')).toContainText('*'); await rows.first().locator('button.fit').click(); await expect(page.getByRole('dialog').getByText('Out of date.')).toBeVisible(); await page.getByRole('dialog').getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click(); const sc3 = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last();
+  await expect(sc3.getByText(/This score is out of date/)).toBeVisible(); await expect(sc3.getByRole('button', { name: /Save as PDF/ })).toBeDisabled(); await expect(sc3.getByRole('button', { name: /Save as image/ })).toBeDisabled();
+});
+
 test('dashboard: the period bar is part of the page — it scrolls away with the charts instead of floating over them', async ({ page }) => {
   await seedDashboard(await dbClient()); await page.setViewportSize({ width: 1280, height: 700 }); await page.goto('/'); const bar = page.locator('.dash-bar'); await expect(bar).toBeVisible(); await expect(page.locator('.donut-svg').first()).toBeVisible();
   expect(['static', 'relative'], 'not sticky and not fixed').toContain(await bar.evaluate((e) => getComputedStyle(e).position)); const y0 = (await bar.boundingBox())!.y;

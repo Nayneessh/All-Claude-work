@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { useAction, useSettings } from '../../data/hooks';
@@ -9,6 +10,7 @@ import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import { AnswerBox, OwnFindings, type FindingDraft } from './Findings';
+import { ScorecardButton } from './Scorecard';
 import { scoreCandidate, type FitState } from './scoring';
 
 /** The percentage as a small coloured pill: green strong, gold good, amber possible, red weak. */
@@ -25,7 +27,7 @@ export function FitBadge({ score, band, state, onClick, label }: { score?: numbe
 const TONE_ICON = { plus: '＋', minus: '−', note: '•' } as const;
 
 /** The whole explanation of one score: why, the breakdown, the approach, the questions, and what to probe. */
-export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings, onFinding, onRemoveFinding }: { fit: FitScoreFull; who: string; mandate: string; stale?: boolean; onRescore?: () => void; busy?: boolean;
+export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings, onFinding, onRemoveFinding, extra }: { fit: FitScoreFull; who: string; mandate: string; stale?: boolean; onRescore?: () => void; busy?: boolean; /** more buttons for the row under the report (the scorecard) */ extra?: ReactNode;
   /** what the recruiter has recorded after speaking to the candidate, and how to record or remove one — when given, every question and probe gets a "Record what you found" box */
   findings?: ScreeningFinding[]; onFinding?: (d: FindingDraft) => Promise<void>; onRemoveFinding?: (id: string) => Promise<void> }) {
   const { settings } = useSettings(); const toast = useToast(); const r = fit.result; const adjustments = r.adjustments ?? []; const criteria = r.criteria ?? [];
@@ -73,7 +75,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
       {onFinding && onRemoveFinding && <section className="fit-sec" aria-label="Your own findings"><h3>Anything else you found out</h3><OwnFindings findings={own} adjustments={adjustments} onSave={onFinding} onRemove={onRemoveFinding} /></section>}
 
       <div className="row wrap"><button className="btn" onClick={() => copy(sheet(), 'Screening sheet')}><Icon n="copy" size={14} /> Copy the whole screening sheet</button>
-        {onRescore && !stale && <button className="btn" onClick={onRescore} disabled={busy}>{busy ? <span className="spinner" /> : <><Icon n="refresh" size={14} /> Re-score</>}</button>}</div>
+        {onRescore && !stale && <button className="btn" onClick={onRescore} disabled={busy}>{busy ? <span className="spinner" /> : <><Icon n="refresh" size={14} /> Re-score</>}</button>}{extra}</div>
       <p className="tiny muted fit-note">How this works: fixed, readable rules compare the words in the CV with the words in the job description (skills, years — the range on the mandate or, if none, the JD —, the level in the job title, industry, qualifications, location). It runs on your device — the CV and the JD are not sent to any AI service. It can only see what the CV says, so a missing skill may simply be unwritten: use it to rank and to prepare the call, not to decide.</p>
     </div>
   );
@@ -96,7 +98,8 @@ export function FitLive({ fit, candidateId, mandateId, who, mandate, stale, onCh
   async function remove(id: string) {
     const o = await run(async () => { await api.deleteFinding(id); const x = await scoreCandidate(candidateId, mandateId); if (!x.ok) throw new Error(x.message); return x; }, { success: 'Finding removed — the score is back to what the CV and JD give' }); if (o) await refresh();
   }
-  return <FitReport fit={fit} who={who} mandate={mandate} stale={stale} onRescore={rescore} busy={busy} findings={findings.data ?? []} onFinding={save} onRemoveFinding={remove} />;
+  return <FitReport fit={fit} who={who} mandate={mandate} stale={stale} onRescore={rescore} busy={busy} findings={findings.data ?? []} onFinding={save} onRemoveFinding={remove}
+    extra={<ScorecardButton fit={fit} candidateId={candidateId} mandateId={mandateId} who={who} mandate={mandate} findings={findings.data ?? []} stale={stale} />} />;
 }
 
 /** One candidate's score for one mandate, fetched on open — as a side panel. Can re-score. */
