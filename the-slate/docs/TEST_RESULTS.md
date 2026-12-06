@@ -2,6 +2,20 @@
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
+# Release of 6 December 2026 — the candidate scorecard (one-page PDF / image for stakeholders)
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **439 / 439 passed** (423 before; +16 in `src/lib/scorecard/scorecard.test.ts`: what goes on the card and in what order, page 1 never runs past the footer or the margins with a dozen long findings and a long note, a very long word is broken, a 6,000-word transcript loses no word, speaker lines become a conversation, the transcript is cut at its limit and says so, the PDF is well formed — every cross-reference entry points at its object — and is read back by a real PDF reader (pdf.js) as two A4 pages with searchable text) |
+| End-to-end, local build | **49 / 49** — one new test, *scorecard: one button on the report makes a one-page PDF and an image…*: it records a finding, opens the scorecard, pastes a note and a 2,500-word transcript, downloads a **real PDF** and a **real PNG** (1654 × 2339), reads the PDF back (page 1 has the name, the score parts, the finding and the note; the last page ends with the last word of the transcript; every word is searchable), checks the note and transcript come back after a reload, that **no finding, score, audit-log row, comment or candidate note changed or contains the transcript**, that **no host other than the app and its own database was contacted**, that the dialog passes the AA contrast audit and fits a phone width, and that an out-of-date score is refused |
+| End-to-end, deployed preview | **49 / 49**, bundle `index-CoE8tD6E.js` identical to the local build |
+| End-to-end, **production** (`dpl_6UDCkHGmycAaYuM3sgFkYYiarb7D`, code commit `8f00579`) | **49 / 49** on the third full run; routes 200, security headers present; main address pointed at the new deployment by hand. The first full run stopped at the unrelated Slate test *editor: "Move to"…* (the task it adds was not in the *Today* list at that moment; it passes alone, on that run's rerun and in the next two full runs, and nothing in the Slate was touched); the second stopped on the new test's own contrast audit, which measured the *Save as PDF* button while it was still switched off waiting for its data (50 % opacity) — the test now waits for the finished dialog |
+| Production security smoke | **57 / 57** |
+| Look of the output | checked by rendering the PDF and PNG and reading them as images: header band, ring and bars, the findings cards, chips, note box and transcript pages in the green-and-gold scheme; a transcript page at 150 dpi is crisp |
+| File size | a 5-page PDF (page 1 + 4 pages of a 2,500-word transcript) is about 3 MB: page 1 at 200 dpi, transcript pages at 150 dpi |
+| Database | **no change** — no migration, nothing stored |
+| Your data | nothing of yours was touched by the release or the tests: 13 mandates (12 Active), 9 candidates, 9 links, 9 CVs, 7 JD files (three more than on 5 Dec — your own uploads on 6 Dec 10:23–10:28 UTC: Procurement, Talent Acquisition and the Data-platform PM role), 7 comments, 99 tasks, 9 scores, 2 findings. The test account was emptied afterwards |
+
 # Release of 5 December 2026 — six changes from your list (page name, no sample data, one scroller, mandate form, calendar grid)
 
 | Layer | Result |
