@@ -23,6 +23,10 @@ export function ScorecardButton(p: { fit: FitScoreFull; candidateId: string; man
 }
 
 const draftKey = (c: string, m: string) => `slate:scorecard:${c}:${m}`;
+/** Whose name is printed top right ("PREPARED BY - …"). Remembered on this device; one name for every scorecard. */
+const BY_KEY = 'slate:scorecard:prepared-by'; const DEFAULT_BY = 'Nayneessh Joshi';
+const loadBy = (): string => { try { return localStorage.getItem(BY_KEY) ?? DEFAULT_BY; } catch { return DEFAULT_BY; } };
+const saveBy = (v: string) => { try { localStorage.setItem(BY_KEY, v); } catch { /* a convenience */ } };
 interface Draft { note: string; transcript: string; include: boolean }
 function loadDraft(c: string, m: string): Draft { try { const d = JSON.parse(localStorage.getItem(draftKey(c, m)) ?? 'null') as Partial<Draft> | null; if (d) return { note: String(d.note ?? ''), transcript: String(d.transcript ?? ''), include: d.include !== false }; } catch { /* private window or blocked storage */ } return { note: '', transcript: '', include: true }; }
 function saveDraft(c: string, m: string, d: Draft) { try { if (!d.note && !d.transcript) localStorage.removeItem(draftKey(c, m)); else localStorage.setItem(draftKey(c, m), JSON.stringify({ ...d, transcript: d.transcript.slice(0, MAX_TRANSCRIPT) })); } catch { /* the draft is a convenience */ } }
@@ -46,18 +50,19 @@ function ScorecardDialog({ fit, candidateId, mandateId, who, mandate, findings, 
   const checking = cand.isLoading || mand.isLoading || cv.isLoading || jd.isLoading || crit.isLoading;
   const stale = !!staleFromHost || (!checking && !!cand.data && !!mand.data && (fit.engine !== ENGINE || fit.cv_file_id !== (cv.data?.id ?? null) || fit.jd_doc_id !== (jd.data?.id ?? null)
     || fit.inputs_key !== inputsKey(cand.data, mand.data, { criteria: crit.data ?? [], findings })));
-  const [draft, setDraft] = useState<Draft>(() => loadDraft(candidateId, mandateId)); const [busy, setBusy] = useState<'pdf' | 'png' | null>(null); const [info, setInfo] = useState<Scorecard | null>(null); const [err, setErr] = useState('');
+  const [by, setBy] = useState<string>(loadBy); const [draft, setDraft] = useState<Draft>(() => loadDraft(candidateId, mandateId)); const [busy, setBusy] = useState<'pdf' | 'png' | null>(null); const [info, setInfo] = useState<Scorecard | null>(null); const [err, setErr] = useState('');
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => { const t = setTimeout(() => saveDraft(candidateId, mandateId, draft), 300); return () => clearTimeout(t); }, [candidateId, mandateId, draft]);
+  useEffect(() => { const t = setTimeout(() => saveBy(by), 300); return () => clearTimeout(t); }, [by]);
   const input = useMemo<ScorecardInput | null>(() => {
     if (checking) return null;
     return {
       name: cand.data?.name ?? who, designation: cand.data?.designation, company: cand.data?.current_company, location: cand.data?.current_location,
       mandate: mand.data?.title ?? mandate, mandateCompany: mand.data?.company_name, fit: fit.result,
-      calculatedOn: fmtDateTime(fit.computed_at, settings.timezone), preparedOn: fmtDate(todayIn(settings.timezone)),
+      calculatedOn: fmtDateTime(fit.computed_at, settings.timezone), preparedOn: fmtDate(todayIn(settings.timezone)), preparedBy: by,
       findings: findings.map((f) => ({ key: f.key, topic: f.topic, answer: f.answer })), note: draft.note, transcript: draft.include ? draft.transcript : '',
     };
-  }, [checking, cand.data, mand.data, who, mandate, fit, findings, settings.timezone, draft]);
+  }, [checking, cand.data, mand.data, who, mandate, fit, findings, settings.timezone, draft, by]);
   const sample = useMemo(() => input ? [input.name, input.designation, input.company, input.location, input.mandate, input.mandateCompany, ...findings.map((f) => f.topic + f.answer), input.note, (input.transcript ?? '').slice(0, 4000), '₹ — ’ “ ”'].join(' ') : '', [input, findings]);
 
   // the on-screen preview of page 1 (redrawn a moment after you stop typing)
@@ -102,6 +107,8 @@ function ScorecardDialog({ fit, candidateId, mandateId, who, mandate, findings, 
         <div className="stack">
           {stale && <div className="banner warn small" role="status"><div><b>This score is out of date.</b> The CV, the job description or the candidate’s details changed since it was calculated. Close this, press <b>Re-score now</b> in the report, then make the scorecard.</div></div>}
           <p className="small dim sc-lead">A one-page scorecard to send to the people who decide: the score and how it was made, what was probed and what you found. A transcript or any pages that do not fit follow it. It is made on this device — nothing is uploaded.</p>
+          <div><label className="lbl" htmlFor="sc-by">Prepared by <span className="muted">(printed top right, in capitals)</span></label>
+            <input id="sc-by" className="input" value={by} maxLength={60} onChange={(e) => setBy(e.target.value)} /></div>
           <div><label className="lbl" htmlFor="sc-note">Your note for the stakeholders <span className="muted">(optional)</span></label>
             <textarea id="sc-note" className="textarea" rows={4} maxLength={MAX_NOTE} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="e.g. Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round." />
             <div className="tiny muted">{draft.note.length} / {MAX_NOTE}</div></div>

@@ -3,17 +3,16 @@
 Added 6 Dec 2026. It changes nothing that already existed: no data, no table, no calculation. It reads what the report already shows and puts it on a page.
 
 ## Where it is
-Open any candidate's score — on the profile (**Fit & screening**) or from the mandate page (click the percentage) — and press **Scorecard (PDF / image)** in the row of buttons under the report (next to *Copy the whole screening sheet*). A window opens with a live preview of page 1, a box for **your note** and a box for **the call transcript**, and two buttons: **Save as PDF** and **Save as image (page 1)**.
+Open any candidate's score — on the profile (**Fit & screening**) or from the mandate page (click the percentage) — and press **Scorecard (PDF / image)** in the row of buttons under the report (next to *Copy the whole screening sheet*). A window opens with a live preview of page 1, a **Prepared by** field, a box for **your note** and a box for **the call transcript**, and two buttons: **Save as PDF** and **Save as image (page 1)**.
 
 ## What is on it
 **Page 1 — the one-pager** (A4, green header, gold rules, cream paper):
-1. **Header**: the candidate, the role and company, the mandate, the **score in a ring** with its band (Strong / Good / Possible / Weak fit) and the date it was calculated; four **bar graphs**: *CV against the JD*, *After the call findings* (with how many points your findings moved it), *Questions covered* (x of y) and *Gaps probed* (x of y).
+1. **Header**: the candidate, the role and company, the mandate, **PREPARED BY - NAME** top right, in capitals (the name comes from the *Prepared by* field, which starts as *Nayneessh Joshi* and is remembered on this device); the **score in a ring** with its band (Strong / Good / Possible / Weak fit) and the date it was calculated; two **bar graphs**: *CV against the JD* and *After the call findings* (with how many points your findings moved it).
 2. **How the score was made**: one bar per part (skills, kind of role, years, seniority, industry, qualifications, location, your extra criteria), points over weight, and the sentence that explains it.
 3. **What we set out to probe — and what was found**: every question and probe the report suggested that you recorded something against, with *why it was probed*, **your words**, how many points it moved the score and what the tool understood from it. The findings that moved the score most come first. Your own extra findings ("Competing offer", "Reason for leaving") are included.
-4. **Still to probe**: what is not covered yet, as chips.
-5. **Your note** for the stakeholders (optional), at the foot.
+4. **Your note** for the stakeholders (optional), at the foot — up to nine lines on page 1.
 
-**Further pages** (the "annexure", only if needed): your note and any findings that did not fit page 1, in full; the **call transcript**, in full, set out as a conversation when lines start with a name (`Recruiter: …`, `Rajiv (00:12): …`). A full transcript cannot be a one-pager, so it follows the scorecard; page 1 always stands on its own.
+**Further pages** (the "annexure") **exist only when there is something to put on them**: a note longer than nine lines, findings that did not fit page 1 (in full), and the **call transcript**, in full, set out as a conversation when lines start with a name (`Recruiter: …`, `Rajiv (00:12): …`). Spacing never opens a page or fills one on its own, so there is no blank last page. A full transcript cannot be a one-pager, so it follows the scorecard; page 1 always stands alone. The "still to probe" list and the "questions covered / gaps probed" bars are not on the card — they are covered in the discussion.
 
 ## What it does not do
 - **Nothing is sent or stored.** The page is drawn in your browser. No server, no AI service, no database row. Your note and transcript are kept **only in this browser** (so you can come back to them) under the key `slate:scorecard:<candidate>:<mandate>` — press **Clear note and transcript** to remove them. On a shared computer, clear them.
@@ -28,4 +27,4 @@ Open any candidate's score — on the profile (**Fit & screening**) or from the 
 ## For developers
 - `src/lib/scorecard/card.ts` — what goes on each page and how it is drawn (plain 2D canvas, in points; pure and testable). `pdf.ts` — a small PDF writer (page images + invisible text, no library). `save.ts` — save a file on the device.
 - `src/features/fit/Scorecard.tsx` — the button and the window. `FitReport.tsx` has one new optional `extra` slot for the button; nothing else in it changed.
-- Tests: `src/lib/scorecard/scorecard.test.ts` (16: what goes on the card, no overflow with a dozen long findings, a 6,000-word transcript loses no word, the PDF is well formed and a real PDF reader reads it) and the end-to-end test *scorecard: one button on the report…* (downloads a real PDF and PNG, reads the PDF back, checks no host other than the app and its own database was contacted, nothing was written, readability and a phone width).
+- Tests: `src/lib/scorecard/scorecard.test.ts` (22: what goes on the card, no overflow with a dozen long findings, a 6,000-word transcript loses no word, the PDF is well formed and a real PDF reader reads it) and the end-to-end test *scorecard: one button on the report…* (downloads a real PDF and PNG, reads the PDF back, checks no host other than the app and its own database was contacted, nothing was written, readability and a phone width).

@@ -322,3 +322,12 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 .sc-preview canvas { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--gold-line); background: #FBF8EE; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
 .sc-lead { margin: 0; } .sc-inc { gap: 6px; margin-left: auto; cursor: pointer; color: var(--text-2); }
 @media (max-width: 880px) { .sc-grid { grid-template-columns: 1fr; } .sc-preview { position: static; } }
+
+/* Profile read (what kind of profile, how steady the career) — new rules only. */
+.prof-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.prof-chip { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--gold-line); background: var(--gold-bg); color: var(--gold-2); font-weight: 750; font-size: 12.5px; }
+.prof-chip.ok { border-color: rgba(127,227,176,.45); background: rgba(31,164,99,.14); color: #7fe3b0; } .prof-chip.warn { border-color: rgba(255,170,80,.55); background: rgba(255,170,80,.13); color: #ffc27a; }
+.prof-chip.bad { border-color: rgba(255,138,120,.6); background: rgba(229,96,79,.16); color: #ff9d8f; } .prof-chip.dim { border-color: var(--line-2); background: transparent; color: var(--text-2); font-weight: 600; }
+.prof-hop { margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,170,80,.55); border-left-width: 4px; background: rgba(255,170,80,.10); color: var(--text); display: grid; gap: 4px; }
+.prof-hop.high { border-color: rgba(255,138,120,.65); background: rgba(229,96,79,.12); } .prof-hop b { color: #ffc27a; } .prof-hop.high b { color: #ff9d8f; }
+.prof-ev summary { cursor: pointer; color: var(--text-2); margin: 8px 0 4px; } .prof { min-width: 0; } .prof li { overflow-wrap: anywhere; }

@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { useAction, useSettings } from '../../data/hooks';
 import { screeningSheet, storedReading } from '../../domain/scoring';
+import { readProfile, type ProfileRead } from '../../domain/scoring/profile';
 import type { FitScoreFull, ScreeningFinding } from '../../domain/types';
 import { downloadText } from '../../lib/download';
 import { fmtDateTime } from '../../lib/time';
@@ -10,6 +11,7 @@ import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
 import { useToast } from '../../ui/Toast';
 import { AnswerBox, OwnFindings, type FindingDraft } from './Findings';
+import { ProfileCard } from './ProfileRead';
 import { ScorecardButton } from './Scorecard';
 import { scoreCandidate, type FitState } from './scoring';
 
@@ -27,7 +29,7 @@ export function FitBadge({ score, band, state, onClick, label }: { score?: numbe
 const TONE_ICON = { plus: '＋', minus: '−', note: '•' } as const;
 
 /** The whole explanation of one score: why, the breakdown, the approach, the questions, and what to probe. */
-export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings, onFinding, onRemoveFinding, extra }: { fit: FitScoreFull; who: string; mandate: string; stale?: boolean; onRescore?: () => void; busy?: boolean; /** more buttons for the row under the report (the scorecard) */ extra?: ReactNode;
+export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings, onFinding, onRemoveFinding, extra, profile }: { fit: FitScoreFull; who: string; mandate: string; stale?: boolean; onRescore?: () => void; busy?: boolean; /** more buttons for the row under the report (the scorecard) */ extra?: ReactNode; /** what kind of profile this is and how steady the career is, read from the CV */ profile?: ProfileRead | null;
   /** what the recruiter has recorded after speaking to the candidate, and how to record or remove one — when given, every question and probe gets a "Record what you found" box */
   findings?: ScreeningFinding[]; onFinding?: (d: FindingDraft) => Promise<void>; onRemoveFinding?: (id: string) => Promise<void> }) {
   const { settings } = useSettings(); const toast = useToast(); const r = fit.result; const adjustments = r.adjustments ?? []; const criteria = r.criteria ?? [];
@@ -36,7 +38,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
   async function copy(text: string, what: string) {
     try { await navigator.clipboard.writeText(text); toast.ok(`${what} copied`); } catch { downloadText(`${who.replace(/\s+/g, '-').toLowerCase()}-screening.txt`, text); toast.ok('Saved as a text file'); }
   }
-  const sheet = () => screeningSheet(r, { name: who, mandate });
+  const sheet = () => screeningSheet(r, { name: who, mandate }, profile ? { label: profile.label, opinion: [...profile.opinion, profile.stability] } : null);
   return (
     <div className="stack fit-report">
       <div className="fit-hero">
@@ -49,6 +51,8 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
         <ul className="fit-list small">{adjustments.map((a) => <li key={a.key}><b>{a.topic}</b> — {a.delta === 0 ? 'no change to the score' : `${a.delta > 0 ? '+' : '−'}${Math.abs(a.delta)} points`}{a.answer.trim() ? <span className="dim">: “{a.answer.trim().slice(0, 140)}”</span> : null}{a.read ? <div className="tiny muted">{a.read}</div> : null}</li>)}</ul></div>}
       {stale && <div className="banner warn" role="status"><div><b>Out of date.</b> The CV, the job description or the candidate’s details have changed since this was calculated.</div>{onRescore && <button className="btn sm" onClick={onRescore} disabled={busy}>{busy ? <span className="spinner" /> : 'Re-score now'}</button>}</div>}
       {r.confidence.level !== 'high' && <div className="banner warn" role="status"><div><b>{r.confidence.level === 'low' ? 'Low confidence.' : 'Treat with some care.'}</b> {r.confidence.notes.join(' ')}</div></div>}
+
+      {profile && <ProfileCard p={profile} />}
 
       <section className="fit-sec" aria-label="Top reasons"><h3>Why this score — the top {r.reasons.length} reasons</h3>
         <ol className="fit-reasons">{r.reasons.map((x, i) => <li key={i} className={`${x.tone}${x.source === 'call' ? ' call' : ''}`}><span className="fit-ic" aria-hidden="true">{TONE_ICON[x.tone]}</span><div><b>{x.title}</b><div className="small dim">{x.detail}</div></div><span className="fit-imp tiny" title="Points of the 100 this accounts for">{x.tone === 'minus' ? '−' : x.tone === 'plus' ? '+' : ''}{x.impact}</span></li>)}</ol></section>
@@ -88,6 +92,9 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
 export function FitLive({ fit, candidateId, mandateId, who, mandate, stale, onChanged }: { fit: FitScoreFull; candidateId: string; mandateId: string; who: string; mandate: string; stale?: boolean; onChanged?: () => void }) {
   const qc = useQueryClient(); const toast = useToast(); const { run, busy } = useAction();
   const findings = useQuery({ queryKey: ['findings', candidateId, mandateId], queryFn: () => api.findings(candidateId, mandateId) });
+  // the profile read comes from the stored text of the CV the score was made from — so it is there for every candidate already scored, with nothing to recalculate
+  const cvText = useQuery({ queryKey: ['cv-text', fit.cv_file_id], queryFn: () => api.fileText('cv', fit.cv_file_id as string), enabled: !!fit.cv_file_id, staleTime: 300_000 });
+  const profile = useMemo(() => (cvText.data ? readProfile(cvText.data) : null), [cvText.data]);
   const refresh = async () => { await Promise.all([['fit'], ['scores'], ['findings'], ['mandate-findings'], ['cv-ids']].map((k) => qc.invalidateQueries({ queryKey: k }))); onChanged?.(); };
   async function rescore() { const o = await run(async () => { const x = await scoreCandidate(candidateId, mandateId); if (!x.ok) throw new Error(x.message); return x; }, { success: 'Score updated' }); if (o) await refresh(); }
   async function save(d: FindingDraft) {
@@ -98,7 +105,7 @@ export function FitLive({ fit, candidateId, mandateId, who, mandate, stale, onCh
   async function remove(id: string) {
     const o = await run(async () => { await api.deleteFinding(id); const x = await scoreCandidate(candidateId, mandateId); if (!x.ok) throw new Error(x.message); return x; }, { success: 'Finding removed — the score is back to what the CV and JD give' }); if (o) await refresh();
   }
-  return <FitReport fit={fit} who={who} mandate={mandate} stale={stale} onRescore={rescore} busy={busy} findings={findings.data ?? []} onFinding={save} onRemoveFinding={remove}
+  return <FitReport fit={fit} who={who} mandate={mandate} stale={stale} onRescore={rescore} busy={busy} findings={findings.data ?? []} onFinding={save} onRemoveFinding={remove} profile={profile}
     extra={<ScorecardButton fit={fit} candidateId={candidateId} mandateId={mandateId} who={who} mandate={mandate} findings={findings.data ?? []} stale={stale} />} />;
 }
 

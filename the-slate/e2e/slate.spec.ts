@@ -389,15 +389,24 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
   await rows.first().getByRole('button', { name: /Fit: \d+%/ }).click();
   const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('heading', { name: /Fit — .*Rajiv/ })).toBeVisible();
   await expect(drawer.locator('.fit-reasons li')).toHaveCount(5); await expect(drawer.getByRole('heading', { name: /Why this score/ })).toBeVisible();
+  const prof = drawer.getByRole('region', { name: 'Profile read' }); await expect(prof, 'what kind of profile, read from the CV').toContainText('Functional head'); await expect(prof).toContainText('Steady career'); await expect(prof).toContainText(/owns the function/); await expect(prof.getByText('What this is based on')).toBeVisible();
   await expect(drawer.getByRole('heading', { name: 'Suggested approach' })).toBeVisible(); expect(await drawer.locator('section[aria-label="Suggested approach"] li').count()).toBeGreaterThanOrEqual(2);
   const qn = await drawer.locator('section[aria-label="Screening questions"] li').count(); expect(qn).toBeGreaterThanOrEqual(5); expect(qn).toBeLessThanOrEqual(10);
   await expect(drawer.getByRole('heading', { name: /Probe — missing or unclear/ })).toBeVisible(); await expect(drawer.getByRole('button', { name: /Copy the whole screening sheet/ })).toBeVisible();
   await expect(drawer.getByText(/not sent to any AI service/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/fit-report.png', fullPage: false });
   await page.keyboard.press('Escape');
   // the weak one explains itself too, and its approach says not to proceed
-  await rows.last().getByRole('button', { name: /Fit: \d+%/ }).click(); await expect(page.getByRole('dialog').locator('section[aria-label="Suggested approach"]')).toContainText('Do not put this CV forward'); await page.keyboard.press('Escape');
+  await rows.last().getByRole('button', { name: /Fit: \d+%/ }).click(); await expect(page.getByRole('dialog').locator('section[aria-label="Suggested approach"]')).toContainText('Do not put this CV forward'); await expect(page.getByRole('dialog').getByRole('region', { name: 'Profile read' })).toContainText('Technical specialist'); await page.keyboard.press('Escape');
   // 5 — on the profile: the "Fit & screening" tab
-  await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible();
+  await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible(); await expect(page.getByRole('region', { name: 'Profile read' })).toContainText('Functional head');
+  // 5b — a CV with several short stints is highlighted (the read comes from the stored CV text, so changing that text for a moment shows it; the text is put back straight after)
+  { const rid = (await db.from('candidates').select('id').like('name', `${TA} Rajiv`).single()).data!.id; const fid = (await db.from('candidate_scores').select('cv_file_id').eq('candidate_id', rid).eq('mandate_id', mid).single()).data!.cv_file_id as string;
+    const orig = (await db.from('candidate_file_text').select('body').eq('file_id', fid).single()).data!.body as string;
+    const hop = `Priya Nair\nSenior Manager – Finance\n\nExperience\nSenior Manager – Finance, Alpha Ltd, Mumbai — Mar 2026 – Present\nManager – Finance, Beta Ltd — Aug 2025 – Feb 2026\nManager – Accounts, Gamma Ltd — Feb 2024 – Apr 2025\nAssistant Manager, Delta Ltd — Mar 2023 – Dec 2023\nExecutive – Accounts, Epsilon Ltd — Jun 2021 – Feb 2023\nExecutive, Zeta Ltd — Jan 2019 – May 2021\n\nSkills: budgeting, audit, treasury, financial reporting. ${'Led month-end close and reporting with measurable savings. '.repeat(12)}`;
+    try { await db.from('candidate_file_text').update({ body: hop }).eq('file_id', fid); await page.reload(); await page.getByRole('tab', { name: 'Fit & screening' }).click(); const pr = page.getByRole('region', { name: 'Profile read' });
+      await expect(pr.getByRole('note'), 'job changes are highlighted').toContainText('Frequent job changes', { timeout: 30_000 }); await expect(pr.getByRole('note')).toContainText(/under a year and a half/); await expect(pr.getByRole('note')).toContainText('Aug 2025 – Feb 2026 (7 months)'); await expect(pr.getByRole('note')).toContainText(/promotions inside one employer/); await expect(pr).toContainText('Functional leader');
+      await page.screenshot({ path: 'test-results/shots/profile-read-hopper.png', fullPage: false });
+    } finally { await db.from('candidate_file_text').update({ body: orig }).eq('file_id', fid); } }
   // 6 — what was stored
   const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-3'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
@@ -498,6 +507,7 @@ test('scorecard: one button on the report makes a one-page PDF and an image — 
   await expect(sc.getByRole('button', { name: /Save as PDF/ })).toBeEnabled(); await expect(sc.getByText(/nothing is uploaded/)).toBeVisible();
   // your note and the whole transcript: a long paste, spoken as a conversation
   const words = (n: number, w: string) => Array.from({ length: n }, (_, i) => `${w}${i + 1}`).join(' ');
+  await expect(sc.getByLabel(/^Prepared by/)).toHaveValue('Nayneessh Joshi');
   await sc.getByLabel(/Your note for the stakeholders/).fill('Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round.');
   const transcript = `Recruiter: Thanks for making the time, tell me about your last three years.\nRajiv: ${words(900, 'alpha')} ${mark}\n\nRecruiter: ${words(700, 'beta')}\nRajiv: ${words(900, 'gamma')} ENDOFTRANSCRIPT`;
   await sc.getByLabel(/^Call transcript/).fill(transcript); await expect(sc.getByText(/\d[\d,]* words/)).toBeVisible(); await expect(sc.getByRole('button', { name: /Save as PDF \(\d+ pages\)/ })).toBeVisible({ timeout: 30_000 });
@@ -507,7 +517,8 @@ test('scorecard: one button on the report makes a one-page PDF and an image — 
   const pdfPath = 'test-results/shots/scorecard.pdf'; await pdfDl.saveAs(pdfPath); const bytes = new Uint8Array(readFileSync(pdfPath)); expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-'); expect(bytes.length, 'a few pages of images, small enough to e-mail').toBeGreaterThan(100_000); expect(bytes.length).toBeLessThan(4_500_000);
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise; expect(doc.numPages, 'scorecard + transcript pages').toBeGreaterThanOrEqual(3);
   const textOf = async (n: number) => (await (await doc.getPage(n)).getTextContent()).items.map((i) => ('str' in i ? i.str : '')).join(' ');
-  const p1 = await textOf(1); expect(p1).toContain(`${TS} Rajiv`); expect(p1).toContain('HOW THE SCORE WAS MADE'); expect(p1).toContain('WHAT WE SET OUT TO PROBE'); expect(p1).toContain('Led the treasury team'); expect(p1).toContain('Strong on treasury'); expect(p1).toContain('Page 1 of'); expect(p1).not.toContain('alpha1 ');
+  const p1 = await textOf(1); expect(p1, 'who prepared it, top right, in capitals').toContain('PREPARED BY - NAYNEESSH JOSHI'); expect(p1).not.toMatch(/Questions covered|Gaps probed|STILL TO PROBE/i); expect(p1).toContain(`${TS} Rajiv`); expect(p1).toContain('HOW THE SCORE WAS MADE'); expect(p1).toContain('WHAT WE SET OUT TO PROBE'); expect(p1).toContain('Led the treasury team'); expect(p1).toContain('Strong on treasury'); expect(p1).toContain('Page 1 of'); expect(p1).not.toContain('alpha1 ');
+  for (let n = 1; n <= doc.numPages; n++) expect((await textOf(n)).replace(/\s+/g, ' ').length, `page ${n} is not blank`).toBeGreaterThan(400);
   const last = await textOf(doc.numPages); expect(last).toContain('ENDOFTRANSCRIPT'); expect(await textOf(2)).toContain('CALL TRANSCRIPT'); const all = (await Promise.all(Array.from({ length: doc.numPages }, (_, i) => textOf(i + 1)))).join(' '); for (const w of ['alpha1', 'alpha900', 'beta350', 'beta700', 'gamma1', 'gamma900']) expect(all, w).toContain(w);
   // the image: page 1 as a PNG, A4 at 200 dpi
   const [pngDl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), sc.getByRole('button', { name: /Save as image/ }).click()]); expect(pngDl.suggestedFilename()).toMatch(/scorecard\.png$/); await pngDl.saveAs('test-results/shots/scorecard.png');
@@ -1084,6 +1095,7 @@ test('SOP: autosaves and survives a reload', async ({ page }) => {
 });
 
 test('settings: preferences persist, a new source is usable, push state shown, export downloads', async ({ page }) => {
+  test.setTimeout(300_000);
   await openMenu(page, 'Settings');
   await page.getByLabel('Idle alert after (days)').fill('4'); await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved')).toBeVisible();
@@ -1095,7 +1107,7 @@ test('settings: preferences persist, a new source is usable, push state shown, e
   await page.getByRole('button', { name: 'Rejection reasons' }).click(); await expect(page.locator('input[aria-label="Reason name"]').first()).toHaveValue('Interview rejection');
   await page.getByRole('tab', { name: 'Notifications' }).click(); await expect(page.getByText(/devices? registered/)).toBeVisible(); await expect(page.getByText('Push reminders')).toBeVisible();
   await page.getByRole('tab', { name: 'Data & security' }).click();
-  const dl = page.waitForEvent('download', { timeout: 60_000 }); /* the export reads every table, so it grows with the audit log */ await page.getByRole('button', { name: /Download everything/ }).click(); const d = await dl; expect(d.suggestedFilename()).toMatch(/the-slate-export-.*\.json/);
+  const dl = page.waitForEvent('download', { timeout: 240_000 }); /* the export reads every table, so it grows with the audit log — which only ever grows (the test account's has passed 28,000 rows after many runs; yours has a few hundred) */ await page.getByRole('button', { name: /Download everything/ }).click(); const d = await dl; expect(d.suggestedFilename()).toMatch(/the-slate-export-.*\.json/);
   await page.screenshot({ path: 'test-results/shots/settings.png', fullPage: true });
 });
 

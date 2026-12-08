@@ -16,7 +16,8 @@ export interface ScorecardInput {
   name: string; designation?: string | null; company?: string | null; location?: string | null;
   mandate: string; mandateCompany?: string | null;
   fit: FitResult;
-  /** already formatted, in the user's own time zone */ calculatedOn: string; preparedOn: string;
+  /** already formatted, in the user's own time zone */ calculatedOn: string; preparedOn?: string;
+  /** shown top right as "PREPARED BY - NAME" (all capitals) */ preparedBy?: string;
   findings: { key: string; topic: string; answer: string }[];
   /** the recruiter's own words for the stakeholders (optional) */ note?: string;
   /** the pasted call transcript (optional) */ transcript?: string;
@@ -107,15 +108,15 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
   const note = tidy(input.note ?? '').slice(0, MAX_NOTE); const transcriptRaw = tidy(input.transcript ?? ''); const transcript = transcriptRaw.slice(0, MAX_TRANSCRIPT); const cutTranscript = transcriptRaw.length > transcript.length;
 
   // ---------------------------------------------------------------- page 1 plan
-  const noteO = { size: 8.6 }; const noteLines = note ? g0.clamp(g0.wrap(note, CW - 22, noteO), 5, CW - 22, noteO) : { lines: [], cut: false };
+  const noteO = { size: 8.6 }; const noteLines = note ? g0.clamp(g0.wrap(note, CW - 22, noteO), 9, CW - 22, noteO) : { lines: [], cut: false };
   const noteH = note ? 24 + noteLines.lines.length * 11.2 + 10 : 0;
   // the bar-graph rows: how many lines each explanation needs decides the row height
   const colW = (CW - 22) / 2; const dO = { size: 7.1 }; const detail = r.components.map((cp) => g0.clamp(g0.wrap(cp.detail, colW, dO), 2, colW, dO).lines);
   const compRows = Math.ceil(r.components.length / 2); const rowH: number[] = []; for (let k = 0; k < compRows; k++) rowH.push(Math.max(detail[k * 2]?.length ?? 1, detail[k * 2 + 1]?.length ?? 1) > 1 ? 43 : 34);
   const compY = BAND + 20; const evalY = compY + 24 + rowH.reduce((x, y) => x + y, 0) + 14;
-  const noteBox = note ? 6 : 0; const chipMin = ev.open.length ? 46 : 0; const evalBottom = LIMIT - noteH - noteBox - chipMin;
+  const noteBox = note ? 6 : 0; const evalBottom = LIMIT - noteH - noteBox;
   const IW = CW - 24; const tO = { size: 9.6, weight: 700 }; const aO = { size: 7.6 }; const fO = { size: 8.7 }; const rdO = { size: 7.6, italic: true };
-  interface Placed { it: Item; topic: string; ask?: string; found: string[]; read?: string; h: number }
+  interface Placed { it: Item; topic: string; ask?: string; found: string[]; read?: string; h: number; cut: boolean }
   /** Rich cards when they all fit; otherwise lighter ones (first without "Read as", then without "To probe", then two lines of the finding) so as many as possible stay on page 1. */
   const MODES = [{ ask: true, read: true, n: 3 }, { ask: true, read: false, n: 3 }, { ask: false, read: false, n: 3 }, { ask: false, read: false, n: 2 }];
   const placeWith = (m: (typeof MODES)[number]): Placed[] => {
@@ -124,17 +125,11 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
       const foundC = g0.clamp(g0.wrap(`“${it.found}”`, IW, fO), m.n, IW, fO); const ask = m.ask && it.ask ? g0.fit(`Why probed: ${it.ask}`, IW, aO) : undefined; const read = m.read && it.read ? g0.fit(it.read, IW, rdO) : undefined;
       const h = 9 + 12 + (ask ? 10 : 0) + foundC.lines.length * 11 + (read ? 10 : 0) + 7;
       if (evalY + 22 + used + h > evalBottom) break;
-      out.push({ it, topic: g0.fit(it.topic, IW - 80, tO), ask, found: foundC.lines, read, h }); used += h + 6;
+      out.push({ it, topic: g0.fit(it.topic, IW - 80, tO), ask, found: foundC.lines, read, h, cut: foundC.cut }); used += h + 6;
     }
     return out;
   };
   let placed: Placed[] = []; for (const m of MODES) { const t = placeWith(m); if (t.length > placed.length) placed = t; if (t.length === ev.answered.length) break; }
-  // what is still to probe: as many chips as the page has room for (never more than four rows)
-  const itemsEnd = evalY + 22 + placed.reduce((x, q) => x + q.h + 6, 0) + (placed.length < ev.answered.length ? 14 : 0) + (placed.length === 0 ? 22 : 0);
-  const chipRowsMax = ev.open.length ? Math.max(1, Math.min(4, Math.floor((LIMIT - noteH - noteBox - itemsEnd - 26) / 19))) : 0;
-  const chipO = { size: 7.6, weight: 600 }; const chips: { s: string; w: number; row: number; x: number }[] = []; let moreChips = 0;
-  { let x = 0, row = 0; for (const it of ev.open) { const s2 = g0.fit(it.topic, 190, chipO); const w = g0.width(s2, chipO) + 14; if (x + w > CW && x > 0) { row++; x = 0; } if (row >= chipRowsMax) { moreChips++; continue; } chips.push({ s: s2, w, row, x }); x += w + 5; }
-    while (moreChips && chips.length > 1 && chips[chips.length - 1].x + chips[chips.length - 1].w + 8 + 46 > CW) { chips.pop(); moreChips++; } }
 
   // ---------------------------------------------------------------- annexure plan
   const ops: Op[] = []; const W = CW;
@@ -142,7 +137,7 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
   const gap = (h: number): Op => ({ h, draw: () => undefined });
   const para = (s: string, o: { size: number; weight?: number; italic?: boolean }, color: string, lh: number, indent = 0): Op[] => g0.wrap(s, W - indent, o).map((ln) => ({ h: ln ? lh : lh * 0.5, draw: (g, y) => g.text(ln, M + indent, y + lh * 0.78, { ...o, color }) }));
   if (note && noteLines.cut) { ops.push(heading('Recruiter’s note — in full')); ops.push(...para(note, { size: TH }, K.ink, 12.4)); ops.push(gap(10)); }
-  const toShow = ev.answered.filter((it) => !placed.some((p) => p.it === it) || placed.find((p) => p.it === it)!.found.some((l) => l.endsWith('…')));
+  const toShow = ev.answered.filter((it) => { const q = placed.find((p) => p.it === it); return !q || q.cut; });
   if (toShow.length) {
     ops.push(heading('Findings in full', 'what was found out on the call'));
     for (const it of toShow) {
@@ -152,7 +147,6 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
     }
     ops.push(gap(6));
   }
-  if (moreChips && ops.length) { ops.push(heading('Still to probe')); ops.push(...para(ev.open.map((i) => `• ${i.topic}`).join('\n'), { size: TH }, K.ink, 12.4)); ops.push(gap(10)); }
   if (transcript) {
     ops.push(heading('Call transcript', `${transcript.split(/\s+/).filter(Boolean).length.toLocaleString('en-IN')} words`));
     for (const p of transcript.split('\n')) {
@@ -163,11 +157,20 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
     }
     if (cutTranscript) { ops.push(gap(8)); ops.push(...para(`The transcript was cut here: only the first ${MAX_TRANSCRIPT.toLocaleString('en-IN')} characters are included.`, { size: 8, italic: true }, K.faint, 11)); }
   }
-  // cut into pages
+  // cut into pages. Spacing (a "gap") is only ever put where there is already content on the page: it never opens a page and
+  // never fills one on its own, so no page is blank and the last page is there only if something is on it.
+  const isGap = (op: Op) => op.draw.length === 0;
   const annex: Op[][] = [];
-  if (ops.length) { let page: Op[] = []; let y = ANNEX_TOP; const top = () => { annex.push(page); page = []; y = ANNEX_TOP; };
-    for (let i = 0; i < ops.length; i++) { const op = ops[i]; if (!page.length && op.h <= 6 && op.draw.length === 0) continue; const need = op.keep ?? op.h; if (y + need > FOOT - 14 && page.length) top(); page.push(op); y += op.h; }
-    if (page.length) annex.push(page); }
+  if (ops.some((op) => !isGap(op) && op.h > 0)) {
+    let page: Op[] = []; let y = ANNEX_TOP; let content = false;
+    const flush = () => { while (page.length && isGap(page[page.length - 1])) page.pop(); if (page.length) annex.push(page); page = []; y = ANNEX_TOP; content = false; };
+    for (const op of ops) {
+      if (isGap(op)) { if (content && y + op.h <= FOOT - 14) { page.push(op); y += op.h; } continue; }
+      const need = op.keep ?? op.h; if (y + need > FOOT - 14 && content) flush();
+      page.push(op); y += op.h; content = true;
+    }
+    flush();
+  }
   const pages = 1 + annex.length;
 
   // ---------------------------------------------------------------- painting
@@ -180,7 +183,7 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
     const c = g.c;
     // header band
     const grd = c.createLinearGradient(0, 0, PAGE_W, BAND); grd.addColorStop(0, '#0B2214'); grd.addColorStop(1, '#06130B'); c.fillStyle = grd; c.fillRect(0, 0, PAGE_W, BAND); c.fillStyle = K.gold; c.fillRect(0, BAND, PAGE_W, 3);
-    g.text('THE SLATE', M, 28, { size: 8.6, weight: 800, color: K.gold2, spacing: 2.6 }); g.text('CANDIDATE SCORECARD', M + g.width('THE SLATE', { size: 8.6, weight: 800 }) + 9 * 2.6 + 14, 28, { size: 7.4, weight: 600, color: K.soft, spacing: 1.8 }); g.text(`Prepared ${input.preparedOn}`, M + CW, 28, { size: 7.4, color: K.soft, align: 'right' });
+    g.text('THE SLATE', M, 28, { size: 8.6, weight: 800, color: K.gold2, spacing: 2.6 }); g.text('CANDIDATE SCORECARD', M + g.width('THE SLATE', { size: 8.6, weight: 800 }) + 9 * 2.6 + 14, 28, { size: 7.4, weight: 600, color: K.soft, spacing: 1.8 }); { const by = (input.preparedBy ?? '').trim(); if (by) g.text(`PREPARED BY - ${by.toUpperCase()}`, M + CW, 28, { size: 7.4, weight: 700, color: K.soft, align: 'right', spacing: 1.2 }); else if (input.preparedOn) g.text(`Prepared ${input.preparedOn}`, M + CW, 28, { size: 7.4, color: K.soft, align: 'right' }); }
     let ns = 25; while (ns > 15 && g.width(input.name, { size: ns, weight: 800 }) > 372) ns--;
     g.text(g.fit(input.name, 372, { size: ns, weight: 800 }), M, 62, { size: ns, weight: 800, color: '#FFF9E3' });
     const sub = [input.designation, input.company, input.location].filter(Boolean).join('  ·  '); if (sub) g.text(g.fit(sub, 372, { size: 9.2 }), M, 79, { size: 9.2, color: K.soft });
@@ -194,10 +197,8 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
     const rows: { label: string; ratio: number; value: string; color: string }[] = [
       { label: 'CV against the JD', ratio: r.baseScore / 100, value: `${r.baseScore}%`, color: K.soft },
       { label: 'After the call findings', ratio: r.adjustments.length ? r.score / 100 : 0, value: r.adjustments.length ? `${r.score}%  (${signed(r.score - r.baseScore)})` : 'none recorded yet', color: band.on },
-      { label: 'Questions covered', ratio: ev.qTotal ? ev.qDone / ev.qTotal : 0, value: `${ev.qDone} of ${ev.qTotal}`, color: K.gold2 },
-      { label: 'Gaps probed', ratio: ev.pTotal ? ev.pDone / ev.pTotal : 0, value: `${ev.pDone} of ${ev.pTotal}`, color: K.gold2 },
     ];
-    rows.forEach((row, i) => { const y = 118 + i * 14.5; g.text(row.label, M, y, { size: 7.6, color: K.soft }); g.bar(M + 112, y - 6, 150, 6, row.ratio, row.color, 'rgba(255,255,255,0.14)'); g.text(row.value, M + 272, y, { size: 7.8, weight: 700, color: '#FFF9E3' }); });
+    rows.forEach((row, i) => { const y = 124 + i * 17; g.text(row.label, M, y, { size: 7.6, color: K.soft }); g.bar(M + 112, y - 6, 150, 6, row.ratio, row.color, 'rgba(255,255,255,0.14)'); g.text(row.value, M + 272, y, { size: 7.8, weight: 700, color: '#FFF9E3' }); });
     // how the score was made
     const sect = (title: string, y: number, right?: string) => { g.text(title.toUpperCase(), M, y, { size: 8.6, weight: 800, color: K.goldInk, spacing: 1.4 }); g.line(M, y + 6, M + CW, y + 6, 'rgba(158,127,28,0.55)', 0.7); if (right) g.text(right, M + CW, y, { size: 7.4, color: K.faint, align: 'right' }); };
     sect('How the score was made', compY, `${r.score} out of 100`);
@@ -220,11 +221,6 @@ export function buildScorecard(input: ScorecardInput, measure: Ctx): Scorecard {
       y += p.h + 6;
     }
     if (placed.length < ev.answered.length) { g.text(`+ ${ev.answered.length - placed.length} more finding${ev.answered.length - placed.length === 1 ? '' : 's'} in full on the next page`, M, y + 8, { size: 7.8, weight: 600, color: K.goldInk }); y += 14; }
-    if (chips.length) {
-      y += 4; g.text(`STILL TO PROBE${ev.open.length ? `  (${ev.open.length})` : ''}`, M, y + 8, { size: 7.4, weight: 800, color: K.goldInk, spacing: 1.2 });
-      for (const ch of chips) { const cx2 = M + ch.x, cy2 = y + 16 + ch.row * 19; g.box(cx2, cy2, ch.w, 14.5, 7.2, 'rgba(212,175,55,0.14)', 'rgba(158,127,28,0.5)'); g.text(ch.s, cx2 + 7, cy2 + 10.4, { size: 7.6, weight: 600, color: K.ink }); }
-      if (moreChips) { const last = chips[chips.length - 1]; g.text(`+${moreChips} more`, M + last.x + last.w + 8, y + 16 + last.row * 19 + 10.4, { size: 7.6, weight: 600, color: K.goldInk }); }
-    }
     if (note) {
       const ny = LIMIT - noteH + 2; g.box(M, ny, CW, noteH - 4, 7, '#FFF6D6', 'rgba(158,127,28,0.6)', 0.8); g.box(M, ny, 3.2, noteH - 4, 1.6, K.gold);
       g.text('RECRUITER’S NOTE', M + 12, ny + 14, { size: 7.6, weight: 800, color: K.goldInk, spacing: 1.2 }); noteLines.lines.forEach((ln, i) => g.text(ln, M + 12, ny + 27 + i * 11.2, { size: 8.6, color: K.ink }));

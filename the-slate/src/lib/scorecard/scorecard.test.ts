@@ -90,6 +90,35 @@ describe('the transcript and the annexure', () => {
   it('strips control characters and tabs that come with a paste', () => { const { pages } = draw(input({ transcript: 'Recruiter:​\tHello\u0007 there' })); expect(pages[1].map((x) => x.s).join(' ')).toContain('Hello there'); });
 });
 
+describe('what 6 Dec asked to change', () => {
+  const every = (pages: { s: string }[][]) => pages.flat().map((x) => x.s);
+  it('prints "PREPARED BY - NAME" in capitals top right, on page 1', () => {
+    const { pages } = draw(input({ preparedBy: 'Nayneessh Joshi' })); const t = pages[0].find((x) => x.s === 'PREPARED BY - NAYNEESSH JOSHI')!; expect(t, 'the line is there').toBeTruthy();
+    expect(t.y).toBeLessThan(40); expect(t.x + t.w, 'right-aligned to the margin').toBeCloseTo(PAGE_W - 36, 0); expect(t.x).toBeGreaterThan(PAGE_W / 2);
+    expect(every(pages)).not.toContain('Prepared 6 Dec 2026');
+  });
+  it('has no "Questions covered", "Gaps probed" or "Still to probe" anywhere — however many things are still open', () => {
+    const { pages } = draw(input({ n: 2, note: 'A note.', transcript: 'Recruiter: hello\nRajiv: hi' })); const all = every(pages).join(' ');
+    expect(all).not.toMatch(/Questions covered|Gaps probed|STILL TO PROBE|Still to probe/i); expect(evaluate(input({ n: 2 })).open.length, 'there ARE open items').toBeGreaterThan(5);
+    expect(all).toContain('CV against the JD'); expect(all).toContain('After the call findings');
+  });
+  it('never makes a blank page, whatever the length of the transcript', () => {
+    for (let n = 1; n <= 90; n++) {
+      const tr = Array.from({ length: n }, (_, i) => `${i % 2 ? 'Rajiv' : 'Recruiter'}: ${'We talked about the work and the people and the numbers. '.repeat(1 + (i % 4))}`).join('\n\n');
+      const { card, pages } = draw(input({ n: 3, transcript: tr })); expect(card.pages, `n=${n}`).toBe(pages.length);
+      pages.slice(1).forEach((p, k) => expect(p.filter((x) => x.y > 62 && x.y <= FOOTER_Y).length, `transcript of ${n} paragraphs, page ${k + 2} is not blank`).toBeGreaterThan(0));
+    }
+  });
+  it('has no second page at all when everything fits on the first', () => {
+    const f = fitWith(); const found = findingsFor(5); const { card } = draw(input({ findings: found, fit: fitWith(found), note: 'Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round. '.repeat(3) }));
+    expect(f.questions.length + f.probes.length).toBeGreaterThan(10); expect(card.pages).toBe(1);
+  });
+  it('does not turn a finding that ends with an ellipsis into an extra page', () => {
+    const { card } = draw(input({ findings: [{ key: 'custom:e', topic: 'Pay', answer: 'Not sure yet…' }] })); expect(card.pages).toBe(1);
+  });
+  it('a note of up to nine lines stays on page 1', () => { const { card } = draw(input({ n: 3, note: 'This is one more sentence for the note. '.repeat(21) })); expect(card.pages).toBe(1); });
+});
+
 describe('the PDF file', () => {
   const jpeg = (n: number) => { const b = new Uint8Array(n); b[0] = 0xff; b[1] = 0xd8; b[n - 2] = 0xff; b[n - 1] = 0xd9; return b; };
   const mk = () => buildPdf([{ jpeg: jpeg(300), width: 1654, height: 2339, text: [{ s: 'Rajiv Menon', x: 36, y: 62, size: 25 }, { s: 'Rs 5 (x) \\ “quoted” – é', x: 36, y: 90, size: 9 }] }, { jpeg: jpeg(200), width: 1654, height: 2339, text: [{ s: 'Page two', x: 36, y: 70, size: 9 }] }], { title: 'Scorecard — Rajiv Menon', created: new Date('2026-12-06T10:00:00Z') });
