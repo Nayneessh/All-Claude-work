@@ -2,6 +2,19 @@
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
 
+# Release of 8 December 2026 — scorecard changes and a stronger CV screening
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **461 / 461 passed** (439 before; +22: 6 for the scorecard changes — *PREPARED BY - NAME* in capitals top right, none of the removed bars or lists anywhere, **no blank page for any transcript length from 1 to 90 paragraphs**, no second page when everything fits, a finding that ends with "…" is not an extra page, a nine-line note stays on page 1 — and 16 in the new `profile.test.ts`: a run of short stints is flagged and named, two are a watch-point, one in a long career is not, the same period written twice counts once, no dates is said plainly, the five real fixture CVs read as steady and as the right kind of profile, functional / technical / techno-functional, head / leader / manager / specialist, a thin CV is "tentative", **the score is exactly the parts added up** so none of this moves a number) |
+| End-to-end, local build | **49 / 49** — the fit test now also asserts the *Profile read* (Functional head, Steady career, "owns the function", "Technical specialist" for the engineer, on the profile tab too) and, by swapping a CV's stored text for one with six jobs and three short stints for a moment, the red **Frequent job changes** callout with its dates and the "promotions inside one employer" caution; the scorecard test asserts the name, that *Questions covered / Gaps probed / Still to probe* are gone and that no page of the PDF is blank |
+| End-to-end, deployed preview | **49 / 49**, bundle `index-qtv-pB6E.js` identical to the local build |
+| End-to-end, **production** (`dpl_5aAcBt6mw1LECsQvzVZ1j1aeTU9v`, code commit `5aefa80`) | **49 / 49**; routes 200, all six security headers present; main address pointed at the new deployment by hand |
+| Production security smoke | **57 / 57** |
+| Found while testing | the *Settings → Download everything* test waits for the export of the **test account**, whose audit log (append-only, so it only grows with every test run) has passed 28,000 rows; the export now takes about 70 s there and tripped the old 60 s limit once — the limit is now 240 s. Your account has a few hundred audit rows, so the export is instant for you |
+| Database | **no change** — no migration. The profile read is worked out from the stored CV text when a report opens, so it also appears for candidates already scored; no stored score was touched or marked out of date |
+| Your data | nothing changed by the release or the tests. Counts now: 13 mandates (12 Active), 10 candidates, 10 links, 10 CVs, 7 JD files, 7 comments, 152 tasks, 10 scores, 5 findings. The differences from 6 Dec (one more candidate, 53 more tasks, 3 more findings) are your own work on 8 Dec between 07:16 and 11:42 UTC — none carries a test marker. The test account was emptied afterwards |
+
 # Release of 6 December 2026 — the candidate scorecard (one-page PDF / image for stakeholders)
 
 | Layer | Result |
