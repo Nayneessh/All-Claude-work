@@ -89,8 +89,8 @@
 :root[data-theme="light"] .kw-code { background: #FBF8EC; }
 
 /* ---- the Slate: done tasks, calendar ---- */
-:root[data-theme="light"] .task.done .title { text-decoration-color: rgba(52,81,63,.55); color: #5B6F62; }
-:root[data-theme="light"] .task.done .muted, :root[data-theme="light"] .task.done .tiny { color: #66796C; }
+:root[data-theme="light"] .task.done .title { text-decoration-color: rgba(52,81,63,.55); color: #4F665A; }
+:root[data-theme="light"] .task.done .muted, :root[data-theme="light"] .task.done .tiny { color: #4A6252; }
 :root[data-theme="light"] .cal-col.today { background-color: rgba(201,160,34,.09); } :root[data-theme="light"] .cal-col .q { border-top-color: rgba(31,100,60,.16); }
 :root[data-theme="light"] .month .cell.out { background: rgba(31,100,60,.05); } :root[data-theme="light"] .month .cell.over { background: rgba(201,160,34,.14); }
 :root[data-theme="light"] .occ-panel { background: rgba(201,160,34,.1); }
