@@ -1,4 +1,6 @@
-import { CITIES, type ParseResult } from '../nl/common';
+import type { ParseResult } from '../nl/common';
+import { citiesIn, placeOf } from './places';
+import { currentJob, hasLegalSuffix, headlineRole, readJobs, sameCompany } from './experience';
 import type { CandidateInput } from '../nl/candidateParser';
 import { digitsOf, EMAIL_RE, samePhone } from '../contact';
 
@@ -19,28 +21,13 @@ const FIELDS: (keyof CvFields)[] = ['name', 'phone', 'phone2', 'email', 'email2'
 const WANTED: (keyof CvFields)[] = ['name', 'phone', 'email', 'current_company', 'designation', 'current_location'];
 
 // ------------------------------------------------------------------------------------------------ vocabularies
-const EXTRA_CITIES = ['Greater Noida', 'Ghaziabad', 'Secunderabad', 'Mysuru', 'Mysore', 'Mangaluru', 'Mangalore', 'Thiruvananthapuram', 'Trivandrum', 'Bhopal', 'Patna', 'Ranchi', 'Guwahati', 'Dehradun', 'Ludhiana', 'Amritsar',
-  'Kanpur', 'Rajkot', 'Aurangabad', 'Gandhinagar', 'Vijayawada', 'Madurai', 'Jamshedpur', 'Raipur', 'Goa', 'Panaji', 'Pimpri-Chinchwad', 'Abu Dhabi', 'Sharjah', 'Doha', 'Riyadh', 'Jeddah', 'Muscat', 'Kuwait City', 'Manama',
-  'New York', 'San Francisco', 'San Jose', 'Toronto', 'Sydney', 'Melbourne', 'Hong Kong', 'Kuala Lumpur', 'Dhaka', 'Kathmandu', 'Colombo', 'Frankfurt', 'Amsterdam', 'Paris', 'Berlin', 'Dublin', 'Tokyo', 'Shanghai'];
-const ALL_CITIES = [...new Set([...CITIES.filter((c) => c !== 'Remote'), ...EXTRA_CITIES])];
-const CITY_ALIAS: Record<string, string> = { bangalore: 'Bengaluru', gurgaon: 'Gurugram', mysore: 'Mysuru', mangalore: 'Mangaluru', trivandrum: 'Thiruvananthapuram' };
-const CITY_RE = new RegExp(`(?:^|[^A-Za-z])(${[...ALL_CITIES].sort((a, b) => b.length - a.length).map((c) => c.replace(/[-\s]/g, '[-\\s]+')).join('|')})(?![A-Za-z])`, 'gi');
-/** City names found in a piece of text, canonical spelling, in order. */
-export function citiesIn(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(CITY_RE)) {
-    const raw = m[1].replace(/[-\s]+/g, ' ').toLowerCase(); const hit = ALL_CITIES.find((c) => c.replace(/[-\s]+/g, ' ').toLowerCase() === raw); if (!hit) continue;
-    const name = CITY_ALIAS[hit.toLowerCase()] ?? hit; if (!out.includes(name)) out.push(name);
-  }
-  return out.filter((c) => !(c === 'Mumbai' && out.includes('Navi Mumbai')) && !(c === 'Delhi' && out.includes('New Delhi')));
-}
+export { citiesIn };
 
 const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const DATE = `(?:${MONTH}\\.?,?\\s*(?:19|20)\\d{2}|(?:0?[1-9]|1[0-2])[/.](?:19|20)\\d{2}|(?:19|20)\\d{2})`;
 const NOW = '(?:present|current(?:ly)?|till\\s+date|to\\s+date|till\\s+now|till\\s+today|now|ongoing|continuing|date)';
 const RANGE = new RegExp(`(${DATE})\\s*(?:-|–|—|to|till|until)\\s*(${DATE}|${NOW})\\b(?:\\s*\\([^)]*\\))?`, 'i');
 const SINCE = new RegExp(`\\b(?:since|from|w\\.?e\\.?f\\.?)\\s*:?\\s*${DATE}(?!\\s*(?:-|–|—|to|till|until)\\s*(?:${DATE}))(?:\\s*\\([^)]*\\))?`, 'i');
-const NOW_RE = new RegExp(`^${NOW}$`, 'i');
 
 const DESIG = /\b(?:chief|ceo|cfo|cto|coo|cmo|chro|cio|cxo|president|vice[\s-]+president|vp|avp|svp|evp|director|managing\s+director|md|partner|founder|co-?founder|owner|head|general\s+manager|gm|dgm|agm|manager|associate|assistant|lead|principal|architect|engineer|developer|analyst|consultant|specialist|executive|officer|controller|supervisor|coordinator|strategist|advis[eo]r|administrator|accountant|auditor|scientist|professor|lecturer|trainee|intern|recruiter|programmer|designer|planner|buyer|superintendent|in-?charge|representative|secretary|vice|sr\.?|jr\.?)\b/i;
 const COMPANY = /\b(?:ltd|limited|pvt|private|inc|incorporated|llc|llp|plc|gmbh|corp|corporation|company|co\.|technologies|technology|solutions|industries|industry|group|bank|holdings|enterprises|services|systems|consultants|consulting|associates|foods|motors|labs|laboratories|pharma|pharmaceuticals|logistics|retail|capital|finance|financial|insurance|airlines|steel|cement|power|energy|infra|infrastructure|engineering|textiles|chemicals|telecom|software|networks|partners|university|institute|hospital|fintech|payments|trading|projects|constructions?|developers|realty|media|communications|electricals?|electronics|automotive|ventures|international|global|worldwide)\b/i;
@@ -50,7 +37,6 @@ const DEPT = /\b(?:finance|financial|accounts?|accounting|operations|sales|marke
 const PLACES = /^(?:india|uae|u\.a\.e\.?|united arab emirates|usa|u\.s\.a\.?|united states|uk|u\.k\.?|united kingdom|singapore|qatar|oman|kuwait|bahrain|saudi arabia|maharashtra|tamil nadu|karnataka|delhi ncr|ncr|haryana|gujarat|telangana|andhra pradesh|kerala|west bengal|rajasthan|uttar pradesh|madhya pradesh|punjab|odisha|bihar|jharkhand|chhattisgarh|assam|uttarakhand|goa)$/i;
 const HEADER = /^(?:resume|r[eé]sum[eé]|curriculum\s+vitae|cv|bio-?data|profile|personal\s+(?:details|information|profile|data)|contact(?:\s+(?:details|information|info|me|no\.?))?|address|e-?mail(?:\s+id)?|phone|mobile|summary|professional\s+summary|career\s+(?:objective|summary|profile|history)|objective|experience|work\s+experience|professional\s+experience|work\s+history|employment(?:\s+(?:history|details))?|education(?:al)?(?:\s+(?:qualifications?|background))?|academic(?:\s+(?:qualifications?|background))?|qualifications?|skills|top\s+skills|key\s+skills|technical\s+skills|core\s+competenc(?:y|ies)|languages?|certifications?|licen[cs]es?|declaration|references?|interests|hobbies|achievements|projects|about(?:\s+me)?|page\s*\d+(?:\s+of\s+\d+)?)\s*:?$/i;
 const EXPERIENCE_HEADER = /^(?:(?:work|professional|employment|career)\s+)?(?:experience|history|background)|employment(?:\s+(?:history|details))?|career\s+(?:history|summary)|work\s+history\s*:?$/i;
-const STOP_SECTION = /^(?:education(?:al)?(?:\s+(?:qualifications?|background))?|academic(?:\s+(?:qualifications?|background))?|qualifications?|skills|technical\s+skills|key\s+skills|certifications?|projects|personal\s+(?:details|information)|declaration|references?|languages?|interests|hobbies|achievements)\s*:?$/i;
 const SKILLISH = /^(?:top\s+skills|skills|key\s+skills|technical\s+skills|core\s+competenc(?:y|ies)|languages?|certifications?|interests|hobbies|achievements)\s*:?$/i;
 const SKILL_WORD = /\b(?:management|strategy|strategic|negotiation|sourcing|procurement|leadership|communication|excel|analytics|planning|operations|marketing|sales|finance|accounting|budgeting|forecasting|supply|chain|category|stakeholder|compliance|audit|taxation|recruitment|engineering|technology|automation|python|java|sql|cloud)\b/i;
 
@@ -62,14 +48,6 @@ const titleCase = (s: string) => s.replace(/\p{L}[\p{L}'’.-]*/gu, (w) => (w.le
 /** "sunita rao" / "SUNITA RAO" → "Sunita Rao" (for names rebuilt from an e-mail address or file name, which have no capitals of their own) */
 const capitalise = (s: string) => s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
 const hasDate = (s: string) => RANGE.test(s) || SINCE.test(s);
-
-interface Range { text: string; current: boolean }
-function dateIn(line: string): Range | null {
-  const r = line.match(RANGE); if (r) return { text: r[0], current: NOW_RE.test(r[2].trim()) };
-  const s = line.match(SINCE); if (s) return { text: s[0], current: true };
-  return null;
-}
-const stripDate = (line: string): string => trimEdge(line.replace(RANGE, ' ').replace(SINCE, ' ').replace(/\(\s*\d+\s*(?:years?|yrs?)(?:\s*\d+\s*(?:months?|mos?))?\s*\)/gi, ' ').replace(/[([]\s*[)\]]/g, ' '));
 
 export type Kind = 'D' | 'C' | 'c' | 'L' | 'O'; // designation · company (suffix) · company (weak guess) · location · other
 /** What does this piece of a line look like? */
@@ -162,8 +140,9 @@ export function parseCv(rawText: string, opts: { fileName?: string } = {}): CvRe
   }
 
   // ---- labelled lines ("Name: …", "Current Designation: …") win over everything else
-  for (const l of lines.slice(0, stop)) for (const { key, re } of LABELS) { const m = l.match(re); if (m && !f[key]) { const v = trimEdge(m[1]); if (v && v.length <= 80 && !/@/.test(v)) (f as Record<string, string>)[key] = key === 'name' ? titleCase(v) : v; } }
-  if (f.current_location) { const c = citiesIn(f.current_location)[0]; f.current_location = c ?? trimEdge(f.current_location.split(/[,|(]/)[0]); }
+  const labelled = new Set<string>();
+  for (const l of lines.slice(0, stop)) for (const { key, re } of LABELS) { const m = l.match(re); if (m && !f[key]) { const v = trimEdge(m[1]); if (v && v.length <= 80 && !/@/.test(v)) { (f as Record<string, string>)[key] = key === 'name' ? titleCase(v) : v; labelled.add(key); } } }
+  if (f.current_location) { const p = placeOf(f.current_location); const c = citiesIn(f.current_location)[0]; f.current_location = p && p.kind !== 'region' ? p.value : c ?? trimEdge(f.current_location.split(/[,|(]/)[0]); }
 
   // ---- name
   if (!f.name) {
@@ -196,58 +175,53 @@ export function parseCv(rawText: string, opts: { fileName?: string } = {}): CvRe
   }
   const nameLine = f.name ? lines.findIndex((l) => l.toLowerCase().includes(f.name!.toLowerCase().split(' ')[0]) && l.toLowerCase().includes(f.name!.toLowerCase().split(' ').slice(-1)[0])) : -1;
 
-  // ---- current role: designation and company
+  // ---- current role: the experience reader (every dated job, its title, employer and place) first; the older layout guesses only when it finds no job at all
+  const jobs = readJobs(lines.slice(0, stop)); const cur = currentJob(jobs);
+  if (cur && (!f.designation || !f.current_company)) {
+    const j = cur.job;
+    if (!f.designation && j.title) { f.designation = j.title; if (!cur.marked || j.t < 0.7) inferred.add('designation'); }
+    if (!f.current_company && j.company) { f.current_company = j.company; if (!cur.marked || j.c < 0.6) inferred.add('current_company'); }
+    if (!cur.marked && (j.title || j.company)) ambiguous.designation = 'No job is marked Present / Till date, so the most recent one listed was used. Please check.';
+  }
+  // the candidate's own headline ("Head - Electric Powertrain Systems - Mahindra Last Mile Mobility Ltd") beats a project line when it names the same employer
+  if (cur?.job.company && !labelled.has('designation')) {
+    for (const l of lines.slice(Math.max(0, nameLine) + 1, Math.max(0, nameLine) + 6)) {
+      const h = headlineRole(l); if (!h || !sameCompany(h.company, cur.job.company)) continue;
+      if (h.title.toLowerCase() !== (f.designation ?? '').toLowerCase()) f.designation = h.title; if (f.current_company && hasLegalSuffix(h.company) && !hasLegalSuffix(f.current_company)) f.current_company = h.company; break;
+    }
+  }
   const expHeader = lines.findIndex((l, i) => i > 0 && EXPERIENCE_HEADER.test(l.replace(/\s*:$/, '')) && wordsOf(l).length <= 4);
-  let role: { d?: Seg; c?: Seg; current: boolean; at: number } | null = null;
-  const scanFrom = expHeader >= 0 ? expHeader + 1 : Math.max(1, nameLine + 1);
-  const entries: { i: number; current: boolean }[] = [];
-  for (let i = scanFrom; i < stop && i < scanFrom + 70; i++) {
-    if (STOP_SECTION.test(lines[i].replace(/\s*:$/, ''))) break;
-    const d = dateIn(lines[i]); if (d) entries.push({ i, current: d.current });
-  }
-  const pick = entries.find((e) => e.current) ?? entries[0];
-  if (pick) {
-    const i = pick.i; const pool: { s: Seg; dist: number }[] = [];
-    // the date line itself (date removed), then the lines around it; a neighbour that has its own date belongs to another job
-    const add = (idx: number, dist: number) => { const l = lines[idx]; if (l === undefined) return; const text = idx === i ? stripDate(l) : hasDate(l) ? '' : l; for (const s of segments(text)) pool.push({ s, dist }); };
-    // How does this CV lay a job out? If the date line also names the company or role ("ABC Ltd, Mumbai | Jan 2019 - Present", "Since Aug 2021 : Head of Sales, …"),
-    // the rest of the job is just below it. If the date stands alone, the role and company are the lines ABOVE it — the lines below belong to the next (older) job.
-    add(i, 0);
-    const inline = segments(stripDate(lines[i])).some((s) => s.kind === 'C' || s.kind === 'D' || s.kind === 'c');
-    if (inline) { add(i + 1, 1); add(i + 2, 2); add(i - 1, 1); add(i - 2, 2); }
-    else { add(i - 1, 1); add(i - 2, 2); add(i - 3, 3); if (!pool.some((p) => p.s.kind === 'D' || p.s.kind === 'C')) { add(i + 1, 1); add(i + 2, 2); } }
-    const near = (k: Kind[]) => pool.filter((p) => k.includes(p.s.kind)).sort((a, b) => a.dist - b.dist)[0]?.s;
-    const d = near(['D']); const c = near(['C']) ?? near(['c']);
-    if (d || c) role = { d, c, current: pick.current, at: i };
-  }
-  // headline fallback: "VP Sourcing at Godrej" / "Chief Financial Officer | Dubai, UAE" near the top
-  let headline: { d?: Seg; c?: Seg } | null = null;
-  for (let i = Math.max(0, nameLine); i < Math.min(lines.length, Math.max(nameLine, 0) + 7); i++) {
-    if (i === nameLine || hasDate(lines[i]) || HEADER.test(lines[i]) || /@/.test(lines[i]) || PHONE_FIND.test(lines[i])) { PHONE_FIND.lastIndex = 0; continue; } PHONE_FIND.lastIndex = 0;
-    const sg = segments(lines[i]); const d = sg.find((s) => s.kind === 'D'); if (!d || wordsOf(lines[i]).length > 14) continue;
-    const idx = sg.indexOf(d); const c = sg.slice(idx + 1).find((s) => s.kind === 'C' || (s.kind === 'c' && /^(?:at|@)$/i.test(sg[idx].sep))); headline = { d, c }; break;
-  }
-  if (!f.designation || !f.current_company) {
-    if (role && role.current) {
-      if (!f.designation && role.d) f.designation = role.d.text; if (!f.current_company && role.c) { f.current_company = role.c.text; if (role.c.kind === 'c') inferred.add('current_company'); }
-    } else if (headline && (headline.d || headline.c)) {
-      if (!f.designation && headline.d) f.designation = headline.d.text; if (!f.current_company && headline.c) f.current_company = headline.c.text;
-      if (role) { if (!f.designation && role.d) { f.designation = role.d.text; inferred.add('designation'); } if (!f.current_company && role.c) { f.current_company = role.c.text; inferred.add('current_company'); } }
-    } else if (role) {
-      if (!f.designation && role.d) { f.designation = role.d.text; inferred.add('designation'); }
-      if (!f.current_company && role.c) { f.current_company = role.c.text; inferred.add('current_company'); }
-      ambiguous.designation = 'No job is marked Present / Till date, so the most recent one listed was used. Please check.';
+  if (!jobs.length || !f.designation) {
+    // headline fallback: "VP Sourcing at Godrej" / "Chief Financial Officer | Dubai, UAE" near the top
+    let headline: { d?: Seg; c?: Seg } | null = null;
+    for (let i = Math.max(0, nameLine); i < Math.min(lines.length, Math.max(nameLine, 0) + 7); i++) {
+      if (i === nameLine || hasDate(lines[i]) || HEADER.test(lines[i]) || /@/.test(lines[i]) || PHONE_FIND.test(lines[i])) { PHONE_FIND.lastIndex = 0; continue; } PHONE_FIND.lastIndex = 0;
+      const sg = segments(lines[i]); const d = sg.find((s2) => s2.kind === 'D'); if (!d || wordsOf(lines[i]).length > 14) continue;
+      const idx = sg.indexOf(d); const c = sg.slice(idx + 1).find((s2) => s2.kind === 'C' || (s2.kind === 'c' && /^(?:at|@)$/i.test(sg[idx].sep))); headline = { d, c }; break;
+    }
+    if (headline) {
+      if (!f.designation && headline.d) { f.designation = headline.d.text; if (jobs.length) inferred.add('designation'); }
+      if (!f.current_company && headline.c && !jobs.length) f.current_company = headline.c.text;
     }
   }
 
-  // ---- location: labelled → header area of the CV → the current job's line
+  // ---- location: labelled → the contact / header area (a short, label-like piece that is, as a whole, a place) → the current job's place.
+  // Never a sentence, never a list of preferred cities, never "open to relocate"; a CV that names no place gives none.
   if (!f.current_location) {
-    const headEnd = expHeader >= 0 ? expHeader : Math.min(lines.length, 14);
-    // only short, label-like lines: "Pune", "Mumbai, Maharashtra, India", "Flat 4, Sector 21, Gurgaon - 122001" — never a sentence ("Previously at Deloitte in London, now …")
-    // prose has plain lowercase words; an address is capitalised words and numbers
+    const firstJobLine = jobs.length ? Math.min(...jobs.map((j) => j.line)) : lines.length; const headEnd = Math.min(expHeader >= 0 ? expHeader : lines.length, firstJobLine, 24);
+    const PREF = /relocat|open\s+to|willing|prefer|notice|availab|immediate|expected|current\s+ctc|salary|remote\b/i;
     const sentence = (l: string) => wordsOf(l).length > 16 || wordsOf(l).filter((t) => /^[a-z]{3,}[,.]?$/.test(t)).length >= 4 || /[a-z]\.$/.test(l);
-    for (const l of lines.slice(0, headEnd)) { if (sentence(l)) continue; const c = citiesIn(l.replace(EMAIL_FIND, ' ').replace(/\b(?:linkedin|https?:)\S*/gi, ' '))[0]; if (c) { f.current_location = c; break; } }
-    if (!f.current_location && role) { const c = citiesIn(stripDate(lines[role.at]))[0]; if (c) { f.current_location = c; inferred.add('current_location'); } }
+    const pieces = (l: string) => l.replace(EMAIL_FIND, ' | ').replace(/(?:https?:\/\/|www\.)\S+|\blinkedin\.com\S*/gi, ' | ').replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu, ' | ').split(/\s*[|│•·]\s*|\s{2,}|\s+[-–—]\s+/).map((p) => p.replace(/^(?:location|city|place|address)\s*[:\-–]\s*/i, '').trim()).filter(Boolean);
+    for (const l of lines.slice(0, headEnd)) {
+      if (sentence(l) || (PREF.test(l) && citiesIn(l).length)) continue;
+      for (const piece of [l, ...pieces(l)]) { const p = placeOf(piece); if (p && p.kind !== 'region' && !/\d{3}/.test(piece.replace(/\b\d{6}\b/, ''))) { f.current_location = p.value; break; } }
+      if (f.current_location) break;
+    }
+    if (!f.current_location) {
+      // an address line such as "Flat 4, Sector 21, Gurgaon - 122001": a city inside a short, capitalised line
+      for (const l of lines.slice(0, headEnd)) { if (sentence(l) || PREF.test(l)) continue; const cs = citiesIn(l.replace(EMAIL_FIND, ' ').replace(/\b(?:linkedin|https?:)\S*/gi, ' ')); if (cs.length === 1) { f.current_location = cs[0]; break; } }
+    }
+    if (!f.current_location && cur?.job.location) { f.current_location = cur.job.location; inferred.add('current_location'); }
   }
 
   const fields: Partial<CvFields> = {}; for (const k of FIELDS) if (f[k]) fields[k] = f[k];

@@ -35,3 +35,24 @@ describe('AI answer validation (anti-fabrication)', () => {
   });
   it('quote matching ignores case and punctuation', () => { expect(quoted('Budget: 80 Lakhs.', 'budget 80 lakhs')).toBe(true); expect(quoted('abc', 'xyz')).toBe(false); expect(quoted('abc', '')).toBe(false); });
 });
+
+import { validateCv } from '../functions/slate-parse/validate';
+const CV = 'Asha Verma\nasha@example.com | Pune\nEXPERIENCE\nSenior Manager - Supply Chain | Tata Motors Ltd | Jan 2020 - Present\nGlobal Procurement Lead | Ford | 2015 - 2019';
+describe('AI CV answer validation', () => {
+  it('keeps a value only when it AND its quote are really in the CV', () => {
+    const o = validateCv(CV, { fields: { designation: 'Senior Manager - Supply Chain', current_company: 'Tata Motors Ltd', current_location: 'Pune' }, evidence: { designation: 'Senior Manager - Supply Chain | Tata Motors Ltd', current_company: 'Tata Motors Ltd | Jan 2020 - Present', current_location: 'asha@example.com | Pune' } });
+    expect(o.fields).toEqual({ designation: 'Senior Manager - Supply Chain', current_company: 'Tata Motors Ltd', current_location: 'Pune' }); expect(o.dropped).toEqual([]);
+  });
+  it('drops an invented company, an invented quote, an invented place', () => {
+    const o = validateCv(CV, { fields: { designation: 'Vice President', current_company: 'Mahindra', current_location: 'Mumbai' }, evidence: { designation: 'Vice President of Supply Chain', current_company: 'Tata Motors Ltd', current_location: 'Pune' } });
+    expect(o.fields).toEqual({}); expect(o.dropped.sort()).toEqual(['current_company', 'current_location', 'designation']);
+  });
+  it('a real value with no quote is dropped; a quote with a different value is dropped', () => {
+    const o = validateCv(CV, { fields: { current_company: 'Tata Motors Ltd', designation: 'Global Procurement Lead' }, evidence: { designation: 'Chief Executive' } });
+    expect(o.fields).toEqual({}); expect(o.dropped.sort()).toEqual(['current_company', 'designation']);
+  });
+  it('rejects non-strings, e-mails, urls and long digit runs; keeps only the inferred flags of kept fields', () => {
+    const o = validateCv(CV + '\nwww.example.com 9810011122', { fields: { designation: 12, current_company: 'asha@example.com', current_location: 'Pune' }, evidence: { designation: 'x', current_company: 'asha@example.com', current_location: 'Pune' }, inferred: ['current_location', 'designation', 'name'], ambiguous: { current_location: 'from the job line', designation: 'x' } });
+    expect(o.fields).toEqual({ current_location: 'Pune' }); expect(o.inferred).toEqual(['current_location']); expect(o.ambiguous).toEqual({ current_location: 'from the job line' });
+  });
+});

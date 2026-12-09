@@ -10,6 +10,7 @@ import { DashDockProvider } from './DashDock';
 import { useIdleLogout, useReminderWatcher } from './watchers';
 import { fmtDateTime } from '../../lib/time';
 import { ENV } from '../../lib/env';
+import { useTheme } from '../../lib/theme';
 
 export const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true }, { to: '/mandates', label: 'Mandates', icon: 'mandates' }, { to: '/talent', label: 'Talent Pool', icon: 'talent' },
@@ -32,6 +33,7 @@ export function Shell() {
   useEffect(() => { document.title = title ? `${title} · THE SLATE` : 'THE SLATE'; }, [title]);
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); setBell(false); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, []);
 
+  const [theme, toggleTheme] = useTheme();
   async function openNote(id: string, link: string | null) {
     await api.markRead([id]); qc.invalidateQueries({ queryKey: K.notifications }); setBell(false); if (link) nav(link);
   }
@@ -42,6 +44,7 @@ export function Shell() {
         <div className="brand"><b>THE SLATE</b><small>COMMAND CENTRE</small></div>
         <span className="page-title">{title}</span>
         <div className="right row">
+          <button className="icon-btn" aria-label={theme === 'light' ? 'Switch to night mode' : 'Switch to day mode'} title={theme === 'light' ? 'Night mode' : 'Day mode'} onClick={toggleTheme}><Icon n={theme === 'light' ? 'moon' : 'sun'} /></button>
           <div style={{ position: 'relative' }}>
             <button className="icon-btn" aria-label={`Notifications${unread.length ? ` (${unread.length} unread)` : ''}`} onClick={() => setBell((b) => !b)}><Icon n="bell" />{unread.length > 0 && <span className="dot">{unread.length > 9 ? '9+' : unread.length}</span>}</button>
             {bell && (

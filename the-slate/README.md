@@ -36,6 +36,8 @@ npm run dev                        # http://localhost:5173
 | `docs/DASHBOARDS.md` | what every chart shows, how up/down is calculated, the rules behind the findings |
 | `docs/SLATE.md` | how The Slate screen works: ticking tasks, changing dates, the slide-in dashboard |
 | `docs/TALENT.md` | second contacts, Upload CV(s) (what it reads and how well), the many-CV review queue, Call / WhatsApp, number search |
+| `docs/CV_READING.md` | how the current company, designation and location are found on a CV, what the amber marks mean, the optional AI double-check |
+| `docs/KEYWORDS_AND_DAY_MODE.md` | the suggested search keywords on a mandate (Boolean string, avoid list) and the day / night theme |
 | `docs/SCORING.md` | the candidate fit score: how it is made, what it reads, extra criteria from the hiring manager, your findings after a call, what it cannot do, privacy |
 | `docs/SCORECARD.md` | the one-page PDF / image scorecard for stakeholders: what is on it, the transcript, what is stored (nothing), limits |
 | `docs/DELETE.md` | deleting anything: what goes, what stays, how to recover |

@@ -18,6 +18,7 @@ const paths: Record<string, ReactNode> = {
   phone: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />,
   chat: <><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5z" /><path d="M8.5 9.5c.3 2 2 3.8 4 4.5l1.2-1.1c.3-.3.7-.3 1 0l1 .8c.3.3.3.7 0 1-.8.9-1.8 1.2-3 .8-2.6-.9-4.5-2.9-5.1-5.2-.3-1.1.2-2 1-2.7.3-.3.7-.3 1 0l.8 1c.2.3.2.7-.1 1z" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>, copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></>,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>, moon: <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2z" />,
   cal: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>, list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />, back: <path d="m15 6-6 6 6 6" />, x: <path d="M6 6l12 12M18 6 6 18" />,
 };
 export const Icon = ({ n, size = 18 }: { n: keyof typeof paths | string; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" {...P} aria-hidden="true">{paths[n]}</svg>;

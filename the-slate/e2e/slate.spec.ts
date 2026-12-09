@@ -486,6 +486,32 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   await rajiv.click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-moved')).toContainText('Notice period'); await expect(page.getByText('Can join in 30 days').first()).toBeVisible();
 });
 
+test('mandate page: suggested search keywords come from the JD and the criteria, and change by themselves when a comment is added — a copyable Boolean string, chips that switch off, nothing saved', async ({ page }) => {
+  test.setTimeout(150_000);
+  const db = await dbClient();
+  const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} KwCo`, location: 'Mumbai', level: 'CXO / C-suite' } }); expect(error).toBeNull();
+  const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]');
+  const card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'Suggested search keywords' }) });
+  await page.goto(`/mandates/${mid}`); await expect(card).toBeVisible();
+  // before any JD: the title (and its other spellings) and the place are already there, and it says what to do next
+  await expect(card.locator('.kw').filter({ hasText: /^CFO$/ })).toHaveCount(1); await expect(card.locator('.kw').filter({ hasText: /^Mumbai$/ })).toHaveCount(1); await expect(card).toContainText('Upload the job description');
+  // upload the JD → skills and tools appear without a reload
+  await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  await expect(card).toContainText('from the job description', { timeout: 30_000 }); await expect(card.locator('.kw-row').filter({ hasText: 'Skills' }).locator('.kw').first()).toBeVisible();
+  const before = await card.locator('.kw').count();
+  // a comment that names a company and a place → both appear as soon as it is added
+  await page.getByRole('tab', { name: /Comments/ }).click(); await page.getByPlaceholder(/Add a comment/).fill('HM wants people from Tata Motors. Also open to Chennai. Avoid anyone from Bosch.'); await page.locator('button.btn.primary').filter({ hasText: /^Add$/ }).click(); await expect(page.getByText('Comment added')).toBeVisible();
+  await expect(card).toContainText('1 comment', { timeout: 30_000 });
+  await expect(card.locator('.kw-row').filter({ hasText: 'Companies' }).locator('.kw').filter({ hasText: 'Tata Motors' })).toHaveCount(1); await expect(card.locator('.kw').filter({ hasText: /^Chennai$/ })).toHaveCount(1);
+  await expect(card.locator('.kw-row').filter({ hasText: 'Avoid' }).locator('.kw').filter({ hasText: 'Bosch' })).toHaveCount(1); expect(await card.locator('.kw').count()).toBeGreaterThan(before);
+  // the Boolean string uses what is switched on; a chip can be switched off and back on
+  const bool = card.locator('.kw-code'); await card.locator('summary').click(); await expect(bool).toContainText('"Tata Motors"'); await expect(bool).toContainText('NOT (Bosch)'); await expect(bool).toContainText('Chennai');
+  const chen = card.locator('.kw').filter({ hasText: /^Chennai$/ }); await chen.click(); await expect(chen).toHaveAttribute('aria-pressed', 'false'); await expect(bool).not.toContainText('Chennai'); await chen.click(); await expect(bool).toContainText('Chennai');
+  // copy + the Talent Pool shortcut; nothing about this card is stored
+  await expect(card.getByRole('button', { name: /Copy search/ })).toBeVisible(); await expect(card.getByRole('link', { name: 'Search my Talent Pool' })).toHaveAttribute('href', /\/talent\?q=/);
+  const { data: fs } = await db.from('mandate_documents').select('id').eq('mandate_id', mid); expect(fs).toHaveLength(1);
+});
+
 test('scorecard: one button on the report makes a one-page PDF and an image — the score, the bars, what was probed and found, your note and the pasted transcript — made on this device, nothing stored or sent', async ({ page }) => {
   test.setTimeout(300_000);
   const db = await dbClient(); const lo = T.toLowerCase(); const TS = TA + 'S'; const mark = `Zq${T.slice(4)}Marker`; const hosts = new Set<string>(); page.on('request', (r) => { try { hosts.add(new URL(r.url()).host); } catch { /* data: urls */ } });
@@ -1178,7 +1204,21 @@ test('no horizontal overflow and the menu works on a narrow screen', async ({ pa
   await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/mobile-mandates.png', fullPage: false });
 });
 
-test('readability: no text is below WCAG AA contrast on the green page — dashboards, lists, forms, menu and dialogs', async ({ page }) => {
+test('day and night: the top-bar button switches the whole app, the choice is remembered after a reload, night is the default, and the theme script loads first', async ({ page }) => {
+  await page.goto('/'); await page.evaluate(() => localStorage.removeItem('slate.theme')); await page.reload();
+  const html = page.locator('html'); const canvas = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  const lum = (c: string) => { const [r, g, b] = (c.match(/\d+(?:\.\d+)?/g) ?? ['0', '0', '0']).map(Number); return (r + g + b) / 3; };
+  await expect(html).toHaveAttribute('data-theme', 'dark'); expect(lum(await canvas())).toBeLessThan(40); // night is the default
+  await page.getByRole('button', { name: 'Switch to day mode' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light'); await expect(page.getByRole('button', { name: 'Switch to night mode' })).toBeVisible(); expect(lum(await canvas())).toBeGreaterThan(200);
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light'); expect(await page.evaluate(() => localStorage.getItem('slate.theme'))).toBe('light');
+  await page.reload(); await expect(html).toHaveAttribute('data-theme', 'light'); // remembered
+  const order = await page.evaluate(() => { const h = [...document.head.querySelectorAll('script')].map((x) => x.getAttribute('src') ?? ''); return { init: h.findIndex((x) => x.endsWith('/theme-init.js')), app: h.findIndex((x) => /assets\/index-.*\.js$/.test(x)) }; });
+  expect(order.init, 'the theme script is in the head').toBeGreaterThanOrEqual(0); expect(order.init, 'and comes before the app bundle, so there is no flash').toBeLessThan(order.app === -1 ? 99 : order.app);
+  await page.getByRole('button', { name: 'Switch to night mode' }).click(); await expect(html).toHaveAttribute('data-theme', 'dark'); expect(lum(await canvas())).toBeLessThan(40);
+  await page.reload(); await expect(html).toHaveAttribute('data-theme', 'dark');
+});
+const readabilityRun = async (page: import('@playwright/test').Page) => {
   const bad: string[] = [];
   const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
@@ -1206,4 +1246,13 @@ test('readability: no text is below WCAG AA contrast on the green page — dashb
   }
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.waitForTimeout(300); await check('menu');
   expect(bad, bad.join('\n')).toEqual([]);
+};
+test('readability: no text is below WCAG AA contrast on the green page — dashboards, lists, forms, menu and dialogs', async ({ page }) => { test.setTimeout(240_000); await readabilityRun(page); });
+test('day mode: the same screens in the golden-and-green day theme — no text below WCAG AA contrast', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.addInitScript(() => { try { localStorage.setItem('slate.theme', 'light'); } catch { /* storage blocked */ } });
+  await seedDashboard(await dbClient());
+  await page.goto('/slate'); await quickAddTask(page, `Call the day-mode client today 5pm ${T}`, 'Call the day-mode client'); // a timed task, so the calendar has something to open
+  await readabilityRun(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });

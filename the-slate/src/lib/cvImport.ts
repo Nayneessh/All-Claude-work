@@ -1,6 +1,7 @@
 import { parseCv, type CvResult } from '../domain/cv/cvParser';
 import { cvKind, extractCvText } from './cvText';
 import { validateDocument } from './storage';
+import { aiReadCv, cvAiEnabled, mergeCv } from './cvAi';
 
 export type CvReadOutcome =
   | { ok: true; result: CvResult; kind: 'pdf' | 'docx' | 'doc'; /** the CV's plain text, read on this device (used to compare it with a job description) */ text: string }
@@ -26,7 +27,7 @@ export async function readText(file: File): Promise<TextOutcome> {
 }
 
 /**
- * Reads one uploaded CV on this device and proposes the candidate's details. The file is not sent anywhere by this step.
+ * Reads one uploaded CV on this device and proposes the candidate's details. The file is not sent anywhere by this step (unless the recruiter has switched the optional AI reader on in Settings).
  * Whatever happens, the caller can still attach the file to a new candidate and fill the form by hand.
  */
 export async function readCv(file: File): Promise<CvReadOutcome> {
@@ -36,5 +37,8 @@ export async function readCv(file: File): Promise<CvReadOutcome> {
     if (t.reason === 'unreadable') return { ok: false, reason: 'unreadable', message: `${t.message} You can still attach it and type the details in${file.name.toLowerCase().endsWith('.pdf') ? '' : '; saving it as PDF or .docx usually helps'}.` };
     return t;
   }
-  return { ok: true, result: parseCv(t.text, { fileName: file.name }), kind: t.kind, text: t.text };
+  let result = parseCv(t.text, { fileName: file.name });
+  // optional second reader — only if switched on in Settings and the server has a key; any problem leaves the rule-based result as it is
+  if (cvAiEnabled()) result = mergeCv(result, await aiReadCv(t.text));
+  return { ok: true, result, kind: t.kind, text: t.text };
 }

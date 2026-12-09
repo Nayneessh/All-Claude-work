@@ -4,20 +4,21 @@ import type { FunnelStep } from '../../domain/analytics';
 import { fmtDateShort } from '../../lib/time';
 import { inkOn, mix, pct, squarify } from './scale';
 import { Tip, TipList, TipRow, tipProps, useSize, useTip, type TipItem } from './parts';
+import { useTheme } from '../../lib/theme';
 
 // ================================================================================================ Treemap
 export interface TreeItem { key: string; label: string; value: number; /** 0..1 position on the colour ramp */ intensity: number; detail?: ReactNode; badge?: string; /** names behind this tile (role titles, people) — listed on hover */ items?: TipItem[] }
-const RAMP_LO = '#1B3563'; const RAMP_HI = '#D4AF37';
+const RAMP_LO = '#1B3563'; const RAMP_HI = '#D4AF37'; const RAMP_LO_DAY = '#CFE3C4'; const RAMP_HI_DAY = '#B98A12'; // night: dark blue → gold; day: soft green → deep gold
 /** Area = how much (e.g. open mandates); colour = how old / how heavy (one-hue ramp, dark → gold). Tiles are buttons: click focuses the dashboard on that place. */
 export function Treemap({ items, onPick, active, height = 270, valueLabel, rampLabels, rampTip, ariaLabel, itemsLabel = 'Names' }: { items: TreeItem[]; onPick?: (key: string) => void; active?: string | null; height?: number; valueLabel: string; rampLabels: [string, string]; rampTip?: ReactNode; ariaLabel: string; itemsLabel?: string }) {
-  const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
+  const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip(); const [theme] = useTheme(); const RAMP_LO_ = theme === 'light' ? RAMP_LO_DAY : RAMP_LO; const RAMP_HI_ = theme === 'light' ? RAMP_HI_DAY : RAMP_HI;
   const rects = useMemo(() => squarify(items.map((i) => ({ key: i.key, value: i.value })), Math.max(120, w), height), [items, w, height]);
   const by = new Map(items.map((i) => [i.key, i])); const total = items.reduce((s, i) => s + i.value, 0); const Tile = onPick ? 'button' : 'div';
   return (
     <div ref={(el) => { wrap.current = el; (ref as { current: HTMLDivElement | null }).current = el; }} className="tm-wrap">
       <div className="treemap" style={{ height }} role={onPick ? 'group' : 'list'} aria-label={ariaLabel} onPointerLeave={hide}>
         {rects.map((r) => {
-          const it = by.get(r.key)!; const fill = mix(RAMP_LO, RAMP_HI, 0.12 + it.intensity * 0.88); const ink = inkOn(fill); const dim = !!active && active !== it.key;
+          const it = by.get(r.key)!; const fill = mix(RAMP_LO_, RAMP_HI_, 0.12 + it.intensity * 0.88); const ink = inkOn(fill); const dim = !!active && active !== it.key;
           const content = () => (<><div className="tip-title">{it.label}</div><TipRow value={it.value} label={valueLabel} sub={`${pct(it.value, total)}%`} />{it.detail}<TipList heading={it.items?.length ? `${itemsLabel} (${it.items.length})` : undefined} items={it.items} /></>);
           const big = r.w >= 74 && r.h >= 44;
           return (
@@ -30,17 +31,18 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
           );
         })}
       </div>
-      <div className="tm-ramp" tabIndex={rampTip ? 0 : undefined} {...(rampTip ? tipProps(() => rampTip) : {})}><span>{rampLabels[0]}</span><i style={{ background: `linear-gradient(90deg, ${mix(RAMP_LO, RAMP_HI, 0.12)}, ${RAMP_HI})` }} /><span>{rampLabels[1]}</span></div>
+      <div className="tm-ramp" tabIndex={rampTip ? 0 : undefined} {...(rampTip ? tipProps(() => rampTip) : {})}><span>{rampLabels[0]}</span><i style={{ background: `linear-gradient(90deg, ${mix(RAMP_LO_, RAMP_HI_, 0.12)}, ${RAMP_HI_})` }} /><span>{rampLabels[1]}</span></div>
       <Tip tip={tip} wrapWidth={w} />
     </div>
   );
 }
 
 // ================================================================================================ Calendar heatmap
-const LEVELS = ['#0E2C1B', '#1B5A45', '#1F8A5F', '#2FB57D', '#6EE0A8'];
+const LEVELS_NIGHT = ['#0E2C1B', '#1B5A45', '#1F8A5F', '#2FB57D', '#6EE0A8'];
+const LEVELS_DAY = ['#EDE8D2', '#C4DEB6', '#8CC79A', '#4FA874', '#1F7A48'];
 /** Activity by day, weeks as columns (Monday first). Level 0 is the surface tone; five steps of one green ramp. */
 export function Heat({ weeks, ariaLabel, unit = 'actions', itemsAt, itemsLabel = 'Names' }: { weeks: HeatWeek[]; ariaLabel: string; unit?: string; /** names behind a day (e.g. the tasks completed that day) */ itemsAt?: (day: string) => TipItem[] | undefined; itemsLabel?: string }) {
-  const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip();
+  const [ref, w] = useSize<HTMLDivElement>(); const { tip, show, hide, wrap } = useTip(); const [theme] = useTheme(); const LEVELS = theme === 'light' ? LEVELS_DAY : LEVELS_NIGHT;
   const max = Math.max(1, ...weeks.flatMap((x) => x.cells.map((c) => c.n))); const level = (n: number) => (n <= 0 ? 0 : Math.min(4, 1 + Math.floor(((n - 1) / max) * 4)));
   const tipOf = (c: { day: string; n: number }) => { const it = itemsAt?.(c.day); return <><div className="tip-title">{fmtDateShort(c.day)}</div><TipRow value={c.n} label={unit} /><TipList heading={it?.length ? `${itemsLabel} (${it.length})` : undefined} items={it} /></>; };
   const left = 28; const gap = 3; const cell = Math.max(8, Math.min(26, Math.floor((w - left) / weeks.length) - gap)); const total = weeks.reduce((s, x) => s + x.cells.reduce((a, c) => a + c.n, 0), 0);

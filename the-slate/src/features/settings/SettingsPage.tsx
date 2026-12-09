@@ -9,6 +9,7 @@ import { AgenciesEditor, CompaniesEditor } from './AgenciesEditor';
 import { ConfigEditor } from './ConfigEditor';
 import { DataTab } from './DataTab';
 import { useAuth } from '../auth/AuthProvider';
+import { cvAiAvailable, cvAiEnabled, setCvAiEnabled } from '../../lib/cvAi';
 
 type Tab = 'prefs' | 'notify' | 'lists' | 'agencies' | 'data';
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'UTC'];
@@ -52,6 +53,7 @@ function Prefs() {
   }
   if (loading) return null;
   return (
+    <div className="stack">
     <Section title="Preferences" actions={<button className="btn primary" disabled={!dirty || busy} onClick={submit}>Save preferences</button>}>
       <div className="form-grid">
         <Field label="Time zone" hint="Defines “today”, reminders and the daily reports"><Select value={f.timezone} onChange={(e) => set('timezone', e.target.value)} options={ZONES} /></Field>
@@ -69,6 +71,22 @@ function Prefs() {
         <Field label="WhatsApp opening message (optional)" hint="Typed into the chat for you to read and send — never sent automatically. Use {first_name} or {name}"><TextInput value={f.whatsappGreeting} maxLength={300} placeholder="Hi {first_name}, " onChange={(e) => set('whatsappGreeting', e.target.value)} aria-label="WhatsApp opening message" /></Field>
         <label className="check full"><input type="checkbox" checked={f.maskSensitive} onChange={(e) => set('maskSensitive', e.target.checked)} /><span><b>Hide candidate phone, email and pay</b> <span className="muted small">until you press “Reveal” — useful when screen-sharing</span></span></label>
         <label className="check full"><input type="checkbox" checked={f.notifyInApp} onChange={(e) => set('notifyInApp', e.target.checked)} /><span><b>Show reminders on screen while THE SLATE is open</b></span></label>
+      </div>
+    </Section>
+    <CvReader />
+    </div>
+  );
+}
+
+function CvReader() {
+  const [on, setOn] = useState(cvAiEnabled()); const [avail, setAvail] = useState<boolean | null>(null);
+  useEffect(() => { let alive = true; void cvAiAvailable().then((a) => { if (alive) setAvail(a); }); return () => { alive = false; }; }, []);
+  return (
+    <Section title="CV reader">
+      <div className="stack-s">
+        <p className="small muted" style={{ margin: 0 }}>Every CV is read on this device — the file and its text stay with you. It finds the name, phone, e-mail, current company, designation and location, and marks anything it is unsure of in amber.</p>
+        <label className="check full"><input type="checkbox" checked={on && avail === true} disabled={avail !== true} onChange={(e) => { setOn(e.target.checked); setCvAiEnabled(e.target.checked); }} /><span><b>Double-check with the AI reader (optional)</b><span className="small muted"> — sends the text of each CV you upload to the AI service so it can confirm the current company, designation and location. Off by default; this device only.</span></span></label>
+        {avail === false && <div className="small muted">The AI reader is not set up on this workspace yet (it needs an AI key on the server), so CVs are read on this device only.</div>}
       </div>
     </Section>
   );

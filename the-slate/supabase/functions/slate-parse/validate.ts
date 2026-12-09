@@ -1,6 +1,6 @@
 // Pure post-processing of the model's answer. The model is NEVER trusted: every field must (a) be of the right type/enum,
 // and (b) be backed by a quote that really occurs in the user's text — unless it is explicitly flagged as inferred.
-export type Kind = 'mandate' | 'candidate';
+export type Kind = 'mandate' | 'candidate' | 'cv';
 export interface Raw { fields?: Record<string, unknown>; evidence?: Record<string, string>; inferred?: string[]; ambiguous?: Record<string, string>; missing?: string[]; unused?: string[] }
 export interface Ctx { today?: string; levels?: string[]; sources?: string[]; agencies?: string[]; companies?: string[]; mandates?: { id: string; title: string; company: string | null }[] }
 export interface Out { fields: Record<string, unknown>; inferred: string[]; ambiguous: Record<string, string>; missing: string[]; unused: string[]; dropped: string[] }
@@ -8,13 +8,13 @@ export interface Out { fields: Record<string, unknown>; inferred: string[]; ambi
 const MANDATE = { title: 's', company: 's', stakeholder: 's', level: 's', positions: 'n', location: 's', work_mode: 'e:WFO,Hybrid,Remote', reporting_to: 's', span: 's', budget: 's', urgency: 'e:Low,Medium,High,Critical',
   confidential: 'b', received_on: 'd', started_on: 'd', target_close: 'd', consultants: 'a' } as const;
 const CANDIDATE = { name: 's', current_company: 's', designation: 's', phone: 's', email: 's', source: 's', current_ctc: 's', expected_ctc: 's', additional_benefits: 's', notice_period: 's', current_location: 's', open_to_relocate: 'b', mandate_id: 's' } as const;
-export const REQUIRED: Record<Kind, string[]> = { mandate: ['title', 'company'], candidate: ['name'] };
-const RECOMMENDED: Record<Kind, string[]> = { mandate: ['location', 'level', 'positions', 'urgency', 'budget', 'reporting_to', 'work_mode', 'started_on', 'target_close'], candidate: ['mandate_id', 'current_company', 'designation', 'current_location', 'current_ctc', 'expected_ctc', 'notice_period', 'source', 'phone', 'email'] };
+export const REQUIRED: Record<Exclude<Kind, 'cv'>, string[]> = { mandate: ['title', 'company'], candidate: ['name'] };
+const RECOMMENDED: Record<Exclude<Kind, 'cv'>, string[]> = { mandate: ['location', 'level', 'positions', 'urgency', 'budget', 'reporting_to', 'work_mode', 'started_on', 'target_close'], candidate: ['mandate_id', 'current_company', 'designation', 'current_location', 'current_ctc', 'expected_ctc', 'notice_period', 'source', 'phone', 'email'] };
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s,.;:!?"'’“”()\-–—]+/g, ' ').trim();
 export const quoted = (text: string, evidence: unknown): boolean => typeof evidence === 'string' && evidence.trim().length >= 2 && norm(text).includes(norm(evidence));
 
-export function validate(kind: Kind, text: string, raw: Raw, ctx: Ctx): Out {
+export function validate(kind: Exclude<Kind, 'cv'>, text: string, raw: Raw, ctx: Ctx): Out {
   const spec: Record<string, string> = kind === 'mandate' ? MANDATE : CANDIDATE;
   const inferred = new Set((raw.inferred ?? []).filter((k) => k in spec));
   const ambiguous: Record<string, string> = Object.fromEntries(Object.entries(raw.ambiguous ?? {}).filter(([k, v]) => k in spec && typeof v === 'string').map(([k, v]) => [k, String(v).slice(0, 300)]));
@@ -46,4 +46,23 @@ export function validate(kind: Kind, text: string, raw: Raw, ctx: Ctx): Out {
   const missing = [...REQUIRED[kind], ...RECOMMENDED[kind]].filter((k) => fields[k] === undefined);
   return { fields, inferred: [...inferred].filter((k) => k in fields), ambiguous: Object.fromEntries(Object.entries(ambiguous).filter(([k]) => k in fields || dropped.includes(k))), missing,
     unused: (raw.unused ?? []).filter((x) => typeof x === 'string').map((x) => x.slice(0, 120)).slice(0, 8), dropped };
+}
+
+// ---- CV reading: the three fields the rule-based reader finds hardest. The same rule applies — nothing the CV does not say.
+export const CV_FIELDS = ['designation', 'current_company', 'current_location'] as const;
+export interface CvOut { fields: Record<string, string>; inferred: string[]; ambiguous: Record<string, string>; dropped: string[] }
+/** A value is kept only if it is a plain, short string that really appears in the CV text AND its evidence quote appears in the CV text. */
+export function validateCv(text: string, raw: Raw): CvOut {
+  const fields: Record<string, string> = {}; const dropped: string[] = []; const inferred = new Set((raw.inferred ?? []).filter((k) => (CV_FIELDS as readonly string[]).includes(k)));
+  const hay = norm(text);
+  for (const k of CV_FIELDS) {
+    const v = raw.fields?.[k]; if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'string') { dropped.push(k); continue; }
+    const val = v.trim().replace(/\s+/g, ' ');
+    if (val.length < 2 || val.length > 120 || /[@\n]|https?:/i.test(val) || /\d{6,}/.test(val)) { dropped.push(k); continue; }
+    if (!hay.includes(norm(val)) || !quoted(text, raw.evidence?.[k])) { dropped.push(k); continue; }
+    fields[k] = val;
+  }
+  return { fields, inferred: [...inferred].filter((k) => k in fields), dropped,
+    ambiguous: Object.fromEntries(Object.entries(raw.ambiguous ?? {}).filter(([k, x]) => k in fields && typeof x === 'string').map(([k, x]) => [k, String(x).slice(0, 300)])) };
 }

@@ -18,6 +18,7 @@ import { useToast } from '../../ui/Toast';
 import { FitBadge, FitDrawer } from '../fit/FitReport';
 import { fitState, inputsKey, scoreMany } from '../fit/scoring';
 import { CriteriaDialog, importanceLabel } from './CriteriaDialog';
+import { KeywordCard } from './KeywordCard';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
@@ -209,6 +210,7 @@ export default function MandateDetail() {
             {(criteria.data ?? []).length === 0 ? <div className="small muted">Nothing beyond the job description yet. After you speak to the hiring manager, add what else they want — it counts in every candidate’s fit score.</div>
               : <div className="crit-chips">{criteria.data!.map((c) => <Chip key={c.id} tone={c.importance === 'must' ? 'gold' : c.importance === 'nice' ? undefined : 'info'} title={importanceLabel(c.importance)}>{c.importance === 'must' ? '★ ' : ''}{c.text}</Chip>)}</div>}
           </Section>
+          <KeywordCard mandateId={m.id} title={m.title} location={m.location} company={m.company_name ?? null} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
           <Section title="Consultants & agencies" actions={<AddConsultant mandateId={m.id} refresh={refresh} />}>
             {myLinks.length === 0 ? <div className="muted small">Not shared with any external consultant.</div> : <div className="stack-s">{myLinks.map((l) => (
               <div key={l.id} className="row"><Chip tone="purple">{agName(l.agency_id)}</Chip><span className="small muted grow">{l.shared_at ? `shared ${fmtDateShort(l.shared_at.slice(0, 10))}` : 'assigned, not yet shared'}</span>

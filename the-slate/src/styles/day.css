@@ -1,0 +1,134 @@
+/* THE SLATE — DAY MODE. Golden & Green on warm ivory: the page is cream with a faint gold and green glow, panels are white, text is deep forest green,
+   what you can press is green, headings and numbers printed on the page are deep gold. Night mode (app.css / viz.css) is untouched: everything here only
+   applies under <html data-theme="light">. Tokens first, then the few places where night mode wrote a raw colour. Every text tone is audited for 4.5:1. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FFFEF9; --bg-2: #F8F4E4; --surface: #FFFFFF; --surface-2: #F6F2E2; --surface-3: #EBE5CA; --line: rgba(31,100,60,.20); --line-2: rgba(31,100,60,.38);
+  --text: #14341F; --text-2: #34513F; --text-3: #4A6252;
+  --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F4EFD9 100%); --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44);
+  --gold: #C9A022; --gold-2: #765700; --gold-3: #A47E12; --gold-bg: rgba(201,160,34,.16); --gold-line: rgba(150,115,15,.52);
+  --green: #1E8A50; --green-2: #12693A; --green-3: #0F5A32; --green-bg: rgba(30,138,80,.12); --green-line: rgba(30,138,80,.46);
+  --red: #C0392B; --red-text: #A12B1F; --red-bg: rgba(192,57,43,.10); --amber: #86570A; --amber-bg: rgba(214,150,20,.16); --info: #1F5FBF; --info-bg: rgba(31,95,191,.10);
+  --shadow: 0 8px 26px rgba(70,60,15,.16); --shadow-sm: 0 2px 10px rgba(70,60,15,.12);
+  --page-a: #F6F1DF; --page-b: #EEF2E0;
+  --page: radial-gradient(900px 480px at 92% -8%, rgba(46,139,78,.13), transparent 62%), radial-gradient(760px 420px at -6% 108%, rgba(201,160,34,.15), transparent 60%), linear-gradient(135deg, #F8F4E4 0%, #F3F0DC 55%, #EEF1DD 100%);
+  --ink: #5C4400; --ink-2: #664B03; --ink-3: #6B5006; --focus: #8A6A06;
+  /* charts: the same six hues, one step deeper so each keeps 3:1 against white */
+  --viz-1: #9A7A0E; --viz-2: #2F6FD6; --viz-3: #178A53; --viz-4: #7B58D0; --viz-5: #C75F1F; --viz-6: #0E8C86; --viz-other: #6E7F9E;
+  --viz-grid: rgba(40,70,50,.12); --viz-axis: rgba(40,70,50,.38); --viz-cross: rgba(118,87,0,.6);
+}
+:root[data-theme="light"] ::selection { background: #E7C453; color: #1b1500; }
+:root[data-theme="light"], :root[data-theme="light"] * { scrollbar-color: rgba(31,100,60,.38) transparent; }
+
+/* ---- the page and what is printed straight on it (gold) ---- */
+:root[data-theme="light"] .main, :root[data-theme="light"] .login { --line: rgba(118,87,0,.28); --line-2: rgba(118,87,0,.46); }
+:root[data-theme="light"] .main .tabs { --tabs-line: rgba(118,87,0,.42); }
+:root[data-theme="light"] .main .btn.ghost { border-color: rgba(118,87,0,.5); }
+
+/* ---- inside a panel (white): forest-green text, deep-gold accents ---- */
+:root[data-theme="light"] .main :is(.dash-skin, .bulkbar, .bulk-card, .ans, .fit-moved, .fit-crit li, .fit, .fit-hero, .fit-reasons li, .fit-banner, .card, .kpi, .stat-tile, .insight, .mcard, .ccard, .task, .cal, .sop-area, .viz-tip, .dash-bar, .btn, .icon-btn, .burger, .chip, .seg, .input, .select, .textarea, .banner, .empty-banner, .fchip, .kbd, .opt, .daychips button, .search-hero, .cv-drop, .cv-file, .tm-tile, .cb, .progress, .skeleton, .toast),
+:root[data-theme="light"] .login .box {
+  --text: #14341F; --text-2: #34513F; --text-3: #4A6252; --gold-2: #765700; --focus: #8A6A06; --line: rgba(31,100,60,.20); --line-2: rgba(31,100,60,.38);
+}
+:root[data-theme="light"] .btn.ghost { --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); }
+:root[data-theme="light"] .dash-skin { --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F4EFD9 100%); --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44); --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin :is(.card, .stat-tile, .insight, .empty-banner) { --text: #14341F; --text-2: #34513F; --text-3: #4A6252; --surface: #FFFFFF; --surface-2: #F6F2E2; --surface-3: #EBE5CA; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin.dash-skin { --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin .st-value { color: #0E2A19; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin .dash-bar { background: rgba(255,253,244,.9); --surface: #FFFFFF; --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin .seg { background: rgba(246,242,226,.9); }
+:root[data-theme="light"] .drawer .modal-b:has(> .dash-skin) { background: var(--page-a); }
+
+/* ---- shell ---- */
+:root[data-theme="light"] .topbar { background: linear-gradient(180deg, rgba(255,253,244,.97), rgba(250,246,230,.92)); }
+:root[data-theme="light"] .nav-scrim { background: rgba(24,44,30,.40); }
+:root[data-theme="light"] .scrim { background: rgba(24,44,30,.48); }
+:root[data-theme="light"] .drawer-wrap { background: rgba(24,44,30,.42); }
+:root[data-theme="light"] .modal, :root[data-theme="light"] .drawer { background: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F5F0DB 100%); }
+:root[data-theme="light"] .modal-f { background: rgba(31,100,60,.05); }
+:root[data-theme="light"] .nav a.active { background: linear-gradient(90deg, rgba(46,139,78,.14), transparent); }
+:root[data-theme="light"] .dash-tab { background: #FFFFFF; color: #765700; }
+:root[data-theme="light"] .dash-tab:hover { background: #F6F2E2; }
+:root[data-theme="light"] .sel-bar { background: #F6F2E2; }
+
+/* ---- cards, panels: soft shadow instead of the night glow ---- */
+:root[data-theme="light"] .card, :root[data-theme="light"] .kpi, :root[data-theme="light"] .mcard, :root[data-theme="light"] .ccard { box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 2px 10px rgba(70,60,15,.07); }
+:root[data-theme="light"] button.kpi:hover, :root[data-theme="light"] .mcard:hover, :root[data-theme="light"] .ccard:hover { box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 4px 16px rgba(70,60,15,.14); }
+:root[data-theme="light"] .card::before { box-shadow: none; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin :is(.card, .stat-tile) { box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 2px 10px rgba(70,60,15,.07); }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin :is(.card::before, .stat-tile::after) { box-shadow: none; }
+:root[data-theme="light"] .dash-skin .stat-tile .spark-svg path, :root[data-theme="light"] .dash-skin .trend-wrap svg path { filter: none; }
+:root[data-theme="light"] .bulkbar { box-shadow: 0 6px 22px rgba(70,60,15,.18); }
+:root[data-theme="light"] .t td { border-bottom-color: rgba(31,100,60,.13); }
+:root[data-theme="light"] .t tr:hover td { background: rgba(201,160,34,.08); }
+:root[data-theme="light"] .fact { background: rgba(31,100,60,.05); }
+
+/* ---- controls: bright gold / green fills keep dark text ---- */
+:root[data-theme="light"] .btn.primary { background: linear-gradient(180deg, #F0D26C, #D9B23C); color: #1b1500; border-color: #B8901A; box-shadow: 0 1px 0 rgba(255,255,255,.55) inset, 0 2px 8px rgba(160,125,20,.25); }
+:root[data-theme="light"] .btn.green { background: linear-gradient(180deg, #3CC585, #1FA463); color: #03170d; border-color: #1B8F58; }
+:root[data-theme="light"] .btn.danger, :root[data-theme="light"] .btn.danger-ghost { color: #A12B1F; border-color: rgba(192,57,43,.5); }
+:root[data-theme="light"] .btn.danger-ghost:hover { background: rgba(192,57,43,.10); }
+:root[data-theme="light"] .btn.wa { border-color: #1F8F55; color: #0F6B3C; } :root[data-theme="light"] .btn.wa:hover { background: rgba(37,165,95,.14); }
+:root[data-theme="light"] .seg button.on { background: linear-gradient(180deg, #F0D26C, #D9B23C); color: #1b1500; box-shadow: none; }
+:root[data-theme="light"] .seg.green button.on { background: linear-gradient(180deg, #3CC585, #1FA463); color: #03170d; box-shadow: none; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin .seg button.on { color: #1b1500; box-shadow: none; }
+:root[data-theme="light"] .daychips button.on, :root[data-theme="light"] .cal-head .today b, :root[data-theme="light"] .month .cell.today .dn, :root[data-theme="light"] .avatar, :root[data-theme="light"] .selbox-mark { color: #1b1500; }
+:root[data-theme="light"] .avatar { background: linear-gradient(135deg, #F0D26C, #D9B23C); }
+:root[data-theme="light"] .daychips button.on, :root[data-theme="light"] .cal-head .today b, :root[data-theme="light"] .month .cell.today .dn { background: linear-gradient(180deg, #F0D26C, #D9B23C); }
+:root[data-theme="light"] .input:focus, :root[data-theme="light"] .select:focus, :root[data-theme="light"] .textarea:focus { box-shadow: 0 0 0 3px rgba(201,160,34,.22); }
+:root[data-theme="light"] .spark i { background: linear-gradient(180deg, #D9B23C, #A47E12); }
+:root[data-theme="light"] .empty-banner b { color: #1b1500; }
+:root[data-theme="light"] .cv-drop { border-color: #B8901A; background: #FFFDF2; } :root[data-theme="light"] .cv-drop.over { background: #F6EFC9; } :root[data-theme="light"] .cv-drop .cv-ic { background: rgba(201,160,34,.2); }
+
+/* ---- chips and banners: dark text on a pale tint ---- */
+:root[data-theme="light"] .chip.red { color: #A12B1F; } :root[data-theme="light"] .chip.purple { background: linear-gradient(rgba(122,88,194,.12), rgba(122,88,194,.12)), #fff; color: #5A3CA6; }
+:root[data-theme="light"] .chip.grey { background: linear-gradient(rgba(120,128,145,.14), rgba(120,128,145,.14)), #fff; color: #4A5468; border-color: rgba(120,128,145,.5); }
+:root[data-theme="light"] .chip.info, :root[data-theme="light"] .banner.info, :root[data-theme="light"] .alert-line.info { border-color: rgba(31,95,191,.4); }
+:root[data-theme="light"] .alert-line.high { color: #8A3D0A; } :root[data-theme="light"] .alert-line.critical { color: #A12B1F; }
+:root[data-theme="light"] .kw.red { color: #A12B1F; }
+:root[data-theme="light"] .kw-code { background: #FBF8EC; }
+
+/* ---- the Slate: done tasks, calendar ---- */
+:root[data-theme="light"] .task.done .title { text-decoration-color: rgba(52,81,63,.55); color: #5B6F62; }
+:root[data-theme="light"] .task.done .muted, :root[data-theme="light"] .task.done .tiny { color: #66796C; }
+:root[data-theme="light"] .cal-col.today { background-color: rgba(201,160,34,.09); } :root[data-theme="light"] .cal-col .q { border-top-color: rgba(31,100,60,.16); }
+:root[data-theme="light"] .month .cell.out { background: rgba(31,100,60,.05); } :root[data-theme="light"] .month .cell.over { background: rgba(201,160,34,.14); }
+:root[data-theme="light"] .occ-panel { background: rgba(201,160,34,.1); }
+
+/* ---- fit score, profile read ---- */
+:root[data-theme="light"] .fit.strong, :root[data-theme="light"] .fit-num.strong, :root[data-theme="light"] .fit-reasons li.plus .fit-ic, :root[data-theme="light"] .ans-d.up, :root[data-theme="light"] .fit-moved .up, :root[data-theme="light"] .fit-crit li.yes .fit-ic { color: #0F6B3C; }
+:root[data-theme="light"] .fit.good, :root[data-theme="light"] .fit-num.good { color: #765700; }
+:root[data-theme="light"] .fit.possible, :root[data-theme="light"] .fit-num.possible, :root[data-theme="light"] .fit-crit li.partly .fit-ic, :root[data-theme="light"] .prof-hop b { color: #8A4A06; }
+:root[data-theme="light"] .fit.weak, :root[data-theme="light"] .fit-num.weak, :root[data-theme="light"] .fit-reasons li.minus .fit-ic, :root[data-theme="light"] .ans-d.down, :root[data-theme="light"] .fit-moved .down, :root[data-theme="light"] .fit-crit li.no .fit-ic, :root[data-theme="light"] .prof-hop.high b { color: #A12B1F; }
+:root[data-theme="light"] .prof-chip.ok { color: #0F6B3C; border-color: rgba(30,138,80,.5); background: rgba(30,138,80,.10); }
+:root[data-theme="light"] .prof-chip.warn { color: #8A4A06; border-color: rgba(200,120,20,.5); background: rgba(214,150,20,.13); }
+:root[data-theme="light"] .prof-chip.bad { color: #A12B1F; border-color: rgba(192,57,43,.5); background: rgba(192,57,43,.10); }
+:root[data-theme="light"] .sc-preview canvas { box-shadow: 0 8px 24px rgba(70,60,15,.22); }
+
+/* ---- charts: deltas, tooltips, hovers ---- */
+:root[data-theme="light"] .delta.good, :root[data-theme="light"] :is(.main, .drawer) .dash-skin .delta.good, :root[data-theme="light"] .insight.good .in-tag { color: #0F6B3C; }
+:root[data-theme="light"] .delta.good { background: rgba(30,138,80,.12); } :root[data-theme="light"] .delta.bad { color: #A12B1F; background: rgba(192,57,43,.10); } :root[data-theme="light"] .insight.bad .in-tag, :root[data-theme="light"] .fn-row.leak .fn-chip { color: #A12B1F; }
+:root[data-theme="light"] .insight.info .in-tag { color: #1F5FBF; }
+:root[data-theme="light"] .delta.flat, :root[data-theme="light"] :is(.main, .drawer) .dash-skin .delta.flat { background: rgba(60,90,75,.10); }
+:root[data-theme="light"] .dn-row:hover, :root[data-theme="light"] .dn-row.on, :root[data-theme="light"] button.lg:hover, :root[data-theme="light"] .hb-row.click:hover, :root[data-theme="light"] .fn-row.click:hover { background: rgba(31,100,60,.07); }
+:root[data-theme="light"] .viz-tip { background: #FFFFFF; border-color: rgba(31,100,60,.38); color: #34513F; box-shadow: 0 8px 24px rgba(70,60,15,.2); }
+:root[data-theme="light"] .tip-title, :root[data-theme="light"] .tip-row b, :root[data-theme="light"] .tip-line b, :root[data-theme="light"] .tip-list li { color: #14341F; }
+:root[data-theme="light"] .tip-line span { color: #34513F; }
+:root[data-theme="light"] .tip-def, :root[data-theme="light"] .tip-sub, :root[data-theme="light"] .tip-list-h, :root[data-theme="light"] .tip-list li em, :root[data-theme="light"] .tip-more { color: #4A6252; }
+:root[data-theme="light"] .tip-row.hot { background: rgba(201,160,34,.16); } :root[data-theme="light"] .tip-row.hot b { color: #765700; }
+:root[data-theme="light"] .tip-list { border-top-color: rgba(31,100,60,.22); } :root[data-theme="light"] .tip-list li::before { background: #9A7A0E; }
+:root[data-theme="light"] .tm-tile:focus-visible { outline-color: #14341F; }
+:root[data-theme="light"] .dash-bar { background: rgba(255,253,244,.9); }
+:root[data-theme="light"] .switch input:checked { background: rgba(46,139,78,.22); }
+:root[data-theme="light"] .fchip button:hover { background: rgba(201,160,34,.28); }
+:root[data-theme="light"] .empty-banner { background: repeating-linear-gradient(135deg, rgba(201,160,34,.13) 0 10px, rgba(201,160,34,.05) 10px 20px), #fff; }
+:root[data-theme="light"] .pill { background: rgba(255,253,244,.9); } :root[data-theme="light"] .pill.live { color: #12693A; box-shadow: none; }
+:root[data-theme="light"] .live-dot { box-shadow: 0 0 6px var(--lime); }
+
+/* ---- the dashboard canvas ---- */
+:root[data-theme="light"] .dash-skin { background: radial-gradient(900px 420px at 92% -8%, rgba(46,139,78,.10), transparent 62%), radial-gradient(700px 380px at -6% 108%, rgba(201,160,34,.12), transparent 60%), #F7F3E2; border-color: rgba(31,100,60,.22); --viz-grid: rgba(40,70,50,.12); --viz-axis: rgba(40,70,50,.38); --viz-cross: rgba(118,87,0,.6); }
+:root[data-theme="light"] .heat-cell:not([fill]) { stroke: none; }
+
+/* ---- contrast fixes found by the audit ---- */
+:root[data-theme="light"] .logo-slot { color: #6B4F00; border-color: #B8901A; }
+:root[data-theme="light"] button.lg.off { opacity: .85; }
