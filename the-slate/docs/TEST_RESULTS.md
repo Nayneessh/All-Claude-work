@@ -1,6 +1,21 @@
-# Test results — 3 December 2026 (CVs and status from the mandate page · findings after the call · extra criteria from the hiring manager · period bar scrolls · green dashboard look; earlier releases recorded 28 Nov, 1 Dec and 2 Dec)
+# Test results — latest release 9 December 2026 (see the first section); earlier: 3 December 2026 (CVs and status from the mandate page · findings after the call · extra criteria from the hiring manager · period bar scrolls · green dashboard look; earlier releases recorded 28 Nov, 1 Dec and 2 Dec)
 
 Recorded from real runs, not estimates. Every command is in `package.json`; each run is repeatable.
+
+# Release of 9 December 2026 — CV reader (company / designation / location), suggested search keywords, Day mode
+
+| Layer | Result |
+|---|---|
+| Unit + database tests | **536 / 536 passed** (461 before; +75): 42 for the CV reader (31 invented CV layouts — header contact lines, stacked and same-line title/company, parent company with several roles, oldest-first lists, labelled fields, no job marked current — plus 7 adversarial cases that must **not** be read as a job, employer or place: education only, a course "2024 – Present", a project line, "relocate to Mumbai / Pune", self-employed, a summary sentence with "present", a lower-case brand), 6 for merging the optional AI answer with the rules, 4 for the server-side validator that discards any AI answer not quoted from the CV, 23 for the keyword engine (title variants, JD / criteria / comment reading, avoid list, "not mandatory" = a plus, tool lists, no recruiter shorthand as a keyword, Boolean string) |
+| End-to-end, local build | **52 / 52** — new: the suggested-keywords card (title and place before a JD; skills after upload with no reload; a comment naming a company and a place adds them; the avoid list; the Boolean string; a chip switches off and on; nothing stored), the day / night toggle (night is the default, the choice survives a reload, the theme script is in the head before the app bundle), and **the whole contrast audit again in Day mode** over dashboards, lists, forms, menu, dialogs, calendar and the fit report |
+| End-to-end, deployed preview | **52 / 52**, bundle `index-DTcq_V7y.js` identical to the local build |
+| End-to-end, **production** (`dpl_6GgSpZuhmGfVZCrk9kMbSviNjd1Z`, code commit `c6f857c`) | **52 / 52** on https://hiring-copilot-nayneessnh6.vercel.app; served bundle identical to the local build; routes 200; all six security headers; `theme-init.js` served; main address pointed at the new deployment by hand |
+| Production security smoke | **57 / 57** |
+| Edge function | `slate-parse` version 2 deployed (new `cv` kind). Health probe answers `{"ai":false}` (no key set yet); an unsigned request is refused with 401 as before; the sentence readers are unchanged |
+| Found while testing | (1) the Day-mode audit found five text tones just under 4.5:1 (muted text on the page, the logo placeholder, the active tab, a struck-through legend, done-task labels) — all darkened; (2) the first preview deployment of this release was built from the repository root (a different app) because the deployment call did not name the `the-slate` root directory — it is a non-production preview, nothing was promoted, and the project now has the root directory saved; the correct preview and the production deployment were built with it; (3) the demo-data seeding script's task step needs Enter, not the Add button (test tooling only) |
+| Not tested (cannot be from here) | the optional **AI double-check with a real key** — it is built, switched off by default, unit-tested with mocked answers, and falls back to the rules on any problem; and any CV layout not among the 31 invented ones — uncertain results are flagged amber, never presented as certain |
+| Database | **no change** — no migration |
+| Your data | nothing changed by the release or the tests: 13 mandates (12 Active), 15 candidates, 15 links, 15 CVs, 8 JD files, 7 comments, 168 tasks, 15 scores, 5 findings, 4 criteria — identical before and after the production run. The 5 newer candidates (9 Dec, 07:48 UTC and earlier) are your own uploads and carry no test marker; they were **not** edited (a few of them hold values the old reader got wrong, e.g. a company "Platform" with a designation "Principal Global Services" — re-upload or correct by hand). The test account was emptied afterwards |
 
 # Release of 8 December 2026 — scorecard changes and a stronger CV screening
 
