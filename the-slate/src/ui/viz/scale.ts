@@ -107,3 +107,10 @@ export const inkOn = (fill: string): string => {
   const L = luminance(fill); const dark = '#0b1220';
   return (L + 0.05) / (luminance(dark) + 0.05) >= 1.05 / (L + 0.05) ? dark : '#ffffff';
 };
+const ratioOf = (a: string, b: string): number => { const x = luminance(a); const y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/** A tile fill and its ink such that the text reaches WCAG AA (4.5:1). On a mid-tone neither white nor near-black may reach it, so the fill is eased a few per cent towards the nearer end — the ramp stays recognisable, the numbers stay readable. */
+export function readableFill(fill: string): { fill: string; ink: string } {
+  let f = fill; let ink = inkOn(f); const toward = ink === '#ffffff' ? '#000000' : '#ffffff';
+  for (let i = 0; i < 40 && ratioOf(f, ink) < 4.6; i++) { f = mix(f, toward, 0.03); ink = inkOn(f); }
+  return { fill: f, ink };
+}

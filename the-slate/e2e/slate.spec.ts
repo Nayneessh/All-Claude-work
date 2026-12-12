@@ -408,7 +408,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
       await page.screenshot({ path: 'test-results/shots/profile-read-hopper.png', fullPage: false });
     } finally { await db.from('candidate_file_text').update({ body: orig }).eq('file_id', fid); } }
   // 6 — what was stored
-  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-3'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
+  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-4'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so

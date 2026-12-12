@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaPath, clamp, donutArcs, fmtCompact, inkOn, luminance, linePath, mix, nearestIndex, niceTicks, pct, squarify } from './scale';
+import { areaPath, clamp, donutArcs, fmtCompact, inkOn, luminance, linePath, mix, nearestIndex, niceTicks, pct, readableFill, squarify } from './scale';
 
 describe('niceTicks', () => {
   it('rounds the top up to a clean number and starts at 0', () => {
@@ -57,6 +57,12 @@ describe('paths and colour', () => {
   it('picks whichever ink has more contrast, also on mid tones', () => {
     const ratio = (a: string, b: string) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
     for (const fill of ['#8F8147', '#A48F43', '#6D6B4F', '#D4AF37', '#1B3563', '#4F8FEA', '#7A8DB3']) expect(ratio(fill, inkOn(fill)), fill).toBeGreaterThanOrEqual(4.5);
+  });
+  it('a tile fill is eased until its ink reaches 4.5:1 — every step of the night and day ramps, including the dead mid-tone where neither white nor near-black reaches it', () => {
+    const ratio = (a: string, b: string) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    expect(ratio('#867B4A', inkOn('#867B4A'))).toBeLessThan(4.5); // the colour the audit caught on the location tile
+    for (const [lo, hi] of [['#1B3563', '#D4AF37'], ['#CFE3C4', '#B98A12']]) for (let i = 0; i <= 100; i++) { const raw = mix(lo, hi, 0.12 + (i / 100) * 0.88); const r = readableFill(raw); expect(ratio(r.fill, r.ink), `${raw} → ${r.fill}`).toBeGreaterThanOrEqual(4.5); }
+    expect(readableFill('#0F1E3A').fill).toBe('#0F1E3A'); // a colour that already reads well is not touched
   });
   it('picks readable ink', () => { expect(inkOn('#ffffff')).toBe('#0b1220'); expect(inkOn('#0F1E3A')).toBe('#ffffff'); expect(inkOn('#D4AF37')).toBe('#0b1220'); });
 });

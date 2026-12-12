@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { FunnelLeak, HeatWeek } from '../../domain/dash';
 import type { FunnelStep } from '../../domain/analytics';
 import { fmtDateShort } from '../../lib/time';
-import { inkOn, mix, pct, squarify } from './scale';
+import { mix, pct, readableFill, squarify } from './scale';
 import { Tip, TipList, TipRow, tipProps, useSize, useTip, type TipItem } from './parts';
 import { useTheme } from '../../lib/theme';
 
@@ -18,7 +18,7 @@ export function Treemap({ items, onPick, active, height = 270, valueLabel, rampL
     <div ref={(el) => { wrap.current = el; (ref as { current: HTMLDivElement | null }).current = el; }} className="tm-wrap">
       <div className="treemap" style={{ height }} role={onPick ? 'group' : 'list'} aria-label={ariaLabel} onPointerLeave={hide}>
         {rects.map((r) => {
-          const it = by.get(r.key)!; const fill = mix(RAMP_LO_, RAMP_HI_, 0.12 + it.intensity * 0.88); const ink = inkOn(fill); const dim = !!active && active !== it.key;
+          const it = by.get(r.key)!; const { fill, ink } = readableFill(mix(RAMP_LO_, RAMP_HI_, 0.12 + it.intensity * 0.88)); const dim = !!active && active !== it.key;
           const content = () => (<><div className="tip-title">{it.label}</div><TipRow value={it.value} label={valueLabel} sub={`${pct(it.value, total)}%`} />{it.detail}<TipList heading={it.items?.length ? `${itemsLabel} (${it.items.length})` : undefined} items={it.items} /></>);
           const big = r.w >= 74 && r.h >= 44;
           return (
