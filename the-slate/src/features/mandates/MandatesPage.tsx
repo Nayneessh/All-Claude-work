@@ -80,7 +80,7 @@ export default function MandatesPage() {
             <Select aria-label="Priority" value={f.urgency} onChange={(e) => set({ urgency: e.target.value })} options={URGENCIES} placeholder="Priority: any" />
             <Select aria-label="Company" value={f.company} onChange={(e) => set({ company: e.target.value })} options={facets.company} placeholder="Company: any" />
             <Select aria-label="Location" value={f.location} onChange={(e) => set({ location: e.target.value })} options={facets.location} placeholder="Location: any" />
-            <Select aria-label="Hiring level" value={f.level} onChange={(e) => set({ level: e.target.value })} options={facets.level} placeholder="Level: any" />
+            {f.level && <span className="fchip">Level: {f.level}<button type="button" aria-label="Remove the level filter" onClick={() => set({ level: '' })}>×</button></span>}
             <Select aria-label="Consultant" value={f.consultant} onChange={(e) => set({ consultant: e.target.value })} options={facets.consultant} placeholder="Consultant: any" />
             <Select aria-label="Status" value={f.status} onChange={(e) => set({ status: e.target.value })} options={[{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'closed', label: 'Closed (filled)' }, { value: 'cancelled', label: 'Cancelled' }]} placeholder="Status: any" />
             <Select aria-label="Sort" value={f.sort} onChange={(e) => set({ sort: e.target.value as MandateSort })} options={SORTS} />

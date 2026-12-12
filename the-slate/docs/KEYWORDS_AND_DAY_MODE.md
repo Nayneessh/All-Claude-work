@@ -1,22 +1,22 @@
 # Suggested search keywords · Day mode
 
 ## Suggested search keywords (mandate page, right-hand column)
-A card **Suggested search keywords** that works out, on your device, what to search for to find people for this mandate. It refreshes by itself when you **upload or replace the JD** and when you **add a comment** (or change *What else to look for*).
+A card **Suggested search keywords** that works out, on your device, what to search for to find people for this mandate. It refreshes by itself when you **upload or replace the JD**, add a **comment on the mandate**, or change *What else to look for*. Rebuilt on 12 Dec 2026: it now uses the same reader as the CV screening, so **what you are told to search for is what a good CV is scored on** (`docs/SCORING.md`).
 
-**Where the words come from**
-| Group | Source |
+| Group | Where it comes from |
 |---|---|
-| Titles | the mandate title as written, its other spellings and neighbours ("VP Procurement" → Vice President Procurement, Head Procurement, Director Procurement, Vice President Purchase…), CFO ↔ Chief Financial Officer, "Senior X" → Sr X / X |
-| Skills & tools | the JD (essential items first, "good to have" last), tools in lists ("using Spark, Kafka and Airflow", "AWS (S3, Glue, Redshift)"), what the hiring manager's criteria say (with their importance), what your comments say |
-| Industries · Education & certifications | the JD and comments; a degree line is not read for tools |
-| Companies | companies **you named** in a comment or criterion ("people from Tata Motors, Mahindra") — never the hiring company itself |
-| Places | the mandate's location plus places in your comments |
-| Avoid | sentences such as "avoid anyone from Bosch" / "not from consulting firms" go here, never to the keywords |
+| Titles | the mandate title as written, then its other wordings: the role without its qualifier ("Engineering Head"), the level spelled other ways ("Head of Engineering", "Head Engineering"), neighbouring titles ("VP Engineering", "Director Engineering"), the function's chief title ("Chief Engineer"), the JD's own heading ("Chief Engineer — Power Electronics") and the field the job is named after ("Head of Power Electronics") |
+| Skills & tools | the JD's sections (essential first, preferred last): technical concepts, standards ("IEC 62368"), tools; the field named in the title comes first and is marked as the field |
+| Industries | sectors the JD names ("Data centre", "Telecom", "Battery energy storage"), with their spellings ("data center", "datacenter") |
+| Education & certifications | degrees, and the discipline of a degree ("M.Tech", "Electrical engineering") — not offered as skills |
+| Companies | companies **you named** in a mandate comment or criterion — never the hiring company or its group |
+| Places | the mandate's location (in its modern spelling) plus places in your comments |
+| Avoid | "avoid anyone from Bosch", "not from consulting firms" → here, never in the keywords |
 
-**Using it:** each keyword is a button — click to leave it out (it stays out of both outputs) and again to put it back. A gold outline = essential, dashed = a plus, a green dot = from a comment (hover for the reason). **Copy search** gives a Boolean string — `("VP Procurement" OR …) AND (Strategic sourcing OR …) AND (Automotive) AND (Pune OR Chennai) NOT (Bosch)` — for LinkedIn, Naukri and similar; **Copy all keywords** gives one line per group; **Search my Talent Pool** opens your own pool on the first title (the pool searches names, companies, designations and locations, so skills are for the outside portals).
-
-**Limits (honest):** it is a vocabulary-and-pattern reader, not a language model — a skill the vocabulary and phrase patterns do not recognise (and that is not capitalised as a tool name) can be missed, and a role phrase can occasionally appear as a "skill"; switch such chips off. Comments are read sentence by sentence; a sentence containing *no / not / never / without* is ignored for keywords unless it says "not mandatory" (then it is a plus) or "avoid / exclude / not from" (then it goes to Avoid). Viewing the card writes nothing; the JD text is read from the saved copy or from the file on your device.
-Code: `src/domain/keywords.ts` (pure, tested: `keywords.test.ts`) · `src/features/mandates/KeywordCard.tsx`.
+**Not keywords, by design:** the hiring company's name, generic words ("approach", "validation", "capability", "marketing" in an engineering role), sentence fragments, recruiter shorthand (HM, CTC, TAT) and **notes you wrote about individual candidates** ("sent a WhatsApp to…") — only comments written on the mandate itself are read.
+**Using it:** click a keyword to leave it out (it stays out of both outputs). Gold = essential, dashed = a plus, a green dot = from a comment (hover for why, and for the other wordings that are searched together with it). **Copy search** gives a Boolean string — `("Engineering Head" OR "Head of Engineering" …) AND ("Power electronics" OR "Power conversion" …) AND (EMC OR Rectifier OR UPS …) AND ("Data centre" OR "Data center" …) AND (Bengaluru OR Chennai)` — for LinkedIn, Naukri and similar; **Copy all keywords** gives one line per group; **Search my Talent Pool** opens your own pool on the first title (the pool searches names, companies, designations and locations; skills are for the outside portals).
+**Limits (honest):** deterministic, not a language model — a concept the glossary does not know is found only if the JD repeats it or lists it. Add it to `src/domain/scoring/glossary.ts` (one line) and it is known to the card and the screening. Viewing the card writes nothing.
+Code: `src/domain/keywords.ts` (tests `keywords.test.ts`) · `src/domain/scoring/{jd,glossary,match}.ts` · `src/features/mandates/KeywordCard.tsx`.
 
 ## Day mode
 A sun / moon button in the top bar switches between **Night** (the existing forest-green look, unchanged and still the default) and **Day** (golden and green on warm ivory: cream page with a faint gold and green glow, white panels, deep-forest text, deep-gold headings and numbers, green for what you can press, bright gold buttons with dark text).

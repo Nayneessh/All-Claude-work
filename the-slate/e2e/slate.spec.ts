@@ -454,6 +454,8 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   const vik = rows.filter({ hasText: `${TM} Vikram` }); await vik.getByRole('button', { name: /Update status of/ }).click(); await expect(dlg).toContainText(`Update status — ${TM} Vikram`);
   await dlg.getByLabel('New status').selectOption({ label: 'Rejected' }); await expect(dlg.getByRole('button', { name: 'Record change' })).toBeDisabled(); await dlg.getByLabel(/Rejection reason/).selectOption('Client rejection'); await dlg.getByLabel('Comment', { exact: true }).fill('Not senior enough'); await dlg.getByRole('button', { name: 'Record change' }).click();
   await expect(page.getByText('Status recorded')).toBeVisible(); await expect(vik.getByText('rejected', { exact: true })).toBeVisible(); expect(page.url()).toBe(url);
+  // ranking by fit takes the decision into account: the candidate who was just turned down drops to the bottom, whatever the score
+  await expect(rows.last()).toContainText(`${TM} Vikram`); await expect(vik).toContainText('Client rejection');
   const vid = (await db.from('candidates').select('id').like('name', `${TM} Vikram`).single()).data!.id;
   expect((await db.from('candidate_mandates').select('status').eq('candidate_id', vid).eq('mandate_id', mid).single()).data!.status).toBe('rejected');
   expect((await db.from('candidate_status_history').select('reason').eq('candidate_id', vid).eq('to_stage', 'rejected')).data![0].reason).toBe('Client rejection');
@@ -486,13 +488,62 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   await rajiv.click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-moved')).toContainText('Notice period'); await expect(page.getByText('Can join in 30 days').first()).toBeVisible();
 });
 
+test('level comes from the job title: the dashboard "Hiring level" box reads the titles, the Mandates page and Settings no longer have a level to pick — and nothing stored is changed', async ({ page }) => {
+  const db = await dbClient();
+  // a mandate with a stored level that disagrees with its title: the title wins on screen, the stored value stays in the database
+  const { data: mid } = await db.rpc('slate_save_mandate', { p: { title: 'VP - Lvl Probe', company: `${T} LvlCo`, location: 'Pune', level: 'CXO / C-suite' } });
+  const { data: m1 } = await db.from('mandates').select('level').eq('id', mid).single(); expect(m1!.level).toBe('CXO / C-suite');
+  await seedDashboard(db); await page.goto('/'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
+  const box = page.locator('.viz-card', { has: page.getByRole('heading', { name: 'Hiring level' }) }); await expect(box).toContainText('read from the job title');
+  await expect(box).toContainText('VP'); await expect(box).not.toContainText('CXO / C-suite'); await expect(box).not.toContainText('SVP / VP');
+  await page.goto('/mandates'); await expect(page.getByRole('combobox', { name: 'Hiring level' })).toHaveCount(0); await expect(page.getByRole('combobox', { name: 'Company' })).toBeVisible();
+  await page.goto('/settings'); await page.getByRole('tab', { name: /Lists/ }).click(); await expect(page.getByRole('button', { name: 'Hiring levels' })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Recruitment stages' })).toBeVisible();
+  const { data: m2 } = await db.from('mandates').select('level').eq('id', mid).single(); expect(m2!.level, 'the stored value is untouched').toBe('CXO / C-suite');
+});
+
+test('dashboard: upcoming joiners (left) and what stands out (right) share the first row — the joining tracker is no longer at the bottom', async ({ page }) => {
+  await seedDashboard(await dbClient()); await page.goto('/'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible();
+  const joiners = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /Upcoming joining tracker/ }) }); const stands = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /What stands out/ }) });
+  await expect(joiners).toHaveCount(1); await expect(stands).toHaveCount(1);
+  const a = (await joiners.boundingBox())!, b = (await stands.boundingBox())!;
+  expect(a.x, 'joiners on the left').toBeLessThan(b.x); expect(Math.abs(a.y - b.y), 'same row').toBeLessThan(6); expect(a.y, 'right under the period bar, near the top').toBeLessThan(420);
+  const tiles = (await page.locator('.stat-tiles').boundingBox())!; expect(a.y + a.height, 'above the headline numbers').toBeLessThanOrEqual(tiles.y + 2);
+  await page.goto('/?tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible();
+  const j2 = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /Upcoming joiners/ }) }); const s2 = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /What stands out/ }) });
+  await expect(j2).toHaveCount(1); const c = (await j2.boundingBox())!, d = (await s2.boundingBox())!; expect(c.x).toBeLessThan(d.x); expect(Math.abs(c.y - d.y)).toBeLessThan(6);
+});
+
+test('candidate: the agency that submitted the profile is typed in the form, saved as the source (so the agency report counts it), shown on the profile, and can be cleared', async ({ page }) => {
+  const db = await dbClient(); const ag = `${T} Search Partners`; await db.from('agencies').insert({ name: ag, kind: 'agency' });
+  await page.goto('/talent'); await page.getByRole('button', { name: /Add candidate|New candidate/ }).first().click(); const dlg = page.getByRole('dialog'); await dlg.getByRole('tab', { name: /Candidate form/ }).click().catch(() => undefined);
+  const nm = `${TA} Agency Person`; await dlg.getByLabel('Candidate name').fill(nm); await expect(dlg.getByLabel('Submitted by agency (optional)')).toHaveAttribute('placeholder', new RegExp(ag)); /* your agencies have loaded */ await dlg.getByLabel('Submitted by agency (optional)').fill(ag.toLowerCase());
+  await dlg.getByRole('button', { name: /Confirm & add candidate|Save/ }).click(); await expect(page.getByText('Candidate added')).toBeVisible();
+  const { data: c1 } = await db.from('candidates').select('id,source').eq('name', nm).single(); expect(c1!.source, 'saved with the spelling of your Agencies list').toBe(ag);
+  await page.goto(`/talent/${c1!.id}`); await expect(page.locator('.chip', { hasText: `Agency: ${ag}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(dlg.getByLabel('Submitted by agency (optional)')).toHaveValue(ag);
+  await dlg.getByLabel('Submitted by agency (optional)').fill(''); await dlg.getByRole('button', { name: /Save|Update/ }).click(); await expect(page.getByText('Candidate updated')).toBeVisible();
+  const { data: c2 } = await db.from('candidates').select('source').eq('id', c1!.id).single(); expect(c2!.source ?? '', 'clearing the box clears the agency').toBe('');
+});
+
+test('candidate checklist: a step can be added (with a due date), ticked and removed — it belongs to one of the candidate’s mandates', async ({ page }) => {
+  const db = await dbClient(); const mid = await mkMandate(db, `Checklist Mandate ${T}`); const solo = await mkCandidate(db, `${TA} NoMandate`); const cid = await mkCandidate(db, `${TA} WithMandate`, mid);
+  await page.goto(`/talent/${solo}`); await page.getByRole('tab', { name: /Checklist/ }).click(); await expect(page.getByText(/belongs to a mandate/)).toBeVisible(); await expect(page.getByLabel('New checklist step')).toHaveCount(0);
+  await page.goto(`/talent/${cid}`); await page.getByRole('tab', { name: /Checklist/ }).click(); await expect(page.getByText('No checklist steps yet')).toBeVisible();
+  await page.getByLabel('New checklist step').fill('Collect two references'); await page.getByLabel('Due date of the new step').fill(today); await page.getByRole('button', { name: 'Add step' }).click(); await expect(page.getByText('Step added to the checklist')).toBeVisible();
+  const row = page.locator('.row', { hasText: 'Collect two references' }); await expect(row).toBeVisible(); await expect(row).toContainText('Added by you');
+  const { data: st } = await db.from('steps').select('scope,is_adhoc,status,due_date,mandate_id,candidate_id').eq('title', 'Collect two references').single(); expect(st).toMatchObject({ scope: 'candidate', is_adhoc: true, status: 'todo', due_date: today, mandate_id: mid, candidate_id: cid });
+  await row.getByRole('checkbox').click(); await expect(row.getByRole('checkbox')).toBeChecked(); expect((await db.from('steps').select('status').eq('title', 'Collect two references').single()).data!.status).toBe('done');
+  await row.getByRole('button', { name: /Remove the step/ }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click(); await expect(page.getByText('Step removed')).toBeVisible(); expect((await db.from('steps').select('id').eq('title', 'Collect two references')).data).toHaveLength(0);
+});
+
 test('mandate page: suggested search keywords come from the JD and the criteria, and change by themselves when a comment is added — a copyable Boolean string, chips that switch off, nothing saved', async ({ page }) => {
   test.setTimeout(150_000);
   const db = await dbClient();
   const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} KwCo`, location: 'Mumbai', level: 'CXO / C-suite' } }); expect(error).toBeNull();
+  const cid = await mkCandidate(db, `${TA} KwNote`, mid); await db.from('comments').insert({ mandate_id: mid, candidate_id: cid, body: 'Sent a WhatsApp message to the candidate; avoid Ford.' }); // a note about a person: never a keyword
   const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]');
   const card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'Suggested search keywords' }) });
-  await page.goto(`/mandates/${mid}`); await expect(card).toBeVisible();
+  await page.goto(`/mandates/${mid}`); await expect(card).toBeVisible(); await expect(card).not.toContainText('WhatsApp'); await expect(card).not.toContainText('Ford');
   // before any JD: the title (and its other spellings) and the place are already there, and it says what to do next
   await expect(card.locator('.kw').filter({ hasText: /^CFO$/ })).toHaveCount(1); await expect(card.locator('.kw').filter({ hasText: /^Mumbai$/ })).toHaveCount(1); await expect(card).toContainText('Upload the job description');
   // upload the JD → skills and tools appear without a reload

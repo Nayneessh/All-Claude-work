@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
-import { ALL_RECRUITMENT_KEYS, useConfig, useMandates } from '../../data/hooks';
+import { ALL_RECRUITMENT_KEYS, useAgencies, useConfig, useMandates } from '../../data/hooks';
+import { canonicalAgency } from '../../domain/agencyName';
 import { fmtBytes } from '../../lib/format';
 import { friendlyError } from '../../lib/supabase';
 import { Chip, Field, Icon, Select, TextInput } from '../../ui/kit';
@@ -39,7 +40,7 @@ const MISSING_LABEL: Record<string, string> = { name: 'name', phone: 'phone', em
 export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /** the mandate the CVs are for (e.g. when started from a mandate page) */ presetMandateId?: string; onClose: () => void }) {
   const { user } = useAuth(); const cfg = useConfig(); const mandates = useMandates(); const toast = useToast(); const qc = useQueryClient();
   const [items, setItems] = useState<Item[]>(() => files.map((file, i) => ({ key: `${i}-${file.name}-${file.size}`, file, state: 'queued', form: blank(), missing: [], dupOk: false, errors: {}, saving: false, skipped: false })));
-  const [mandateId, setMandateId] = useState(presetMandateId ?? ''); const [source, setSource] = useState(''); const [savingAll, setSavingAll] = useState(false);
+  const [mandateId, setMandateId] = useState(presetMandateId ?? ''); const [source, setSource] = useState(''); const [agency, setAgency] = useState(''); const allAgencies = useAgencies().data ?? []; const agencyNames = allAgencies.map((a) => a.name); const suggestNames = allAgencies.filter((a) => a.active).map((a) => a.name); const [savingAll, setSavingAll] = useState(false);
   const patch = (key: string, p: Partial<Item> | ((it: Item) => Partial<Item>)) => setItems((cur) => cur.map((it) => (it.key === key ? { ...it, ...(typeof p === 'function' ? p(it) : p) } : it)));
   const mountedRef = useRef(true);
 
@@ -85,7 +86,7 @@ export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /**
     patch(key, { saving: true, failure: undefined });
     try {
       const f = it.form;
-      const id = (await api.saveCandidate({ name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: source || undefined,
+      const id = (await api.saveCandidate({ name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: canonicalAgency(agency, agencyNames) || source || undefined,
         current_location: f.current_location, mandate_id: mandateId || undefined } as never)) as string;
       let cvStored = true; let fit: number | undefined; try { const fid = await api.uploadCv(id, mandateId || null, user!.id, it.file, it.text); if (mandateId && it.text) fit = (await scoreAfterCv(id, { id: fid, text: it.text }, [mandateId])) ?? undefined; } catch { cvStored = false; }
       patch(key, { saving: false, saved: { id, cvStored, fit } }); return 'saved';
@@ -115,6 +116,7 @@ export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /**
         <div className="form-grid bulk-shared">
           <Field label="Add all of them to a mandate (optional)" hint="Leave empty to put them in the Talent Pool only."><MandatePicker value={mandateId} onChange={setMandateId} mandates={mandates.data ?? []} /></Field>
           <Field label="Source for all (optional)"><Select value={source} onChange={(e) => setSource(e.target.value)} options={sources} placeholder="Not set" /></Field>
+          <Field label="Submitted by agency, for all (optional)" hint="If one agency sent all of these, type its name — it is saved as the source and wins over the source above."><TextInput list="agency-names-bulk" value={agency} onChange={(e) => setAgency(e.target.value)} maxLength={120} autoComplete="off" /><datalist id="agency-names-bulk">{suggestNames.map((n) => <option key={n} value={n} />)}</datalist></Field>
         </div>
         <div className="stack bulk-list" aria-label="CVs to review">
           {items.map((it, idx) => {

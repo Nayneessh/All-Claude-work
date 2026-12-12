@@ -18,7 +18,7 @@ const LISTS: { kind: Parameters<typeof ConfigEditor>[0]['kind']; label: string; 
   { kind: 'pipeline_stage', label: 'Recruitment stages', noun: 'Stage', help: 'Order = the funnel order. “Type” decides what a stage means (selected, offered, joined, rejected, dropped…). Rejected and Dropped always require a reason.' },
   { kind: 'rejection_reason', label: 'Rejection reasons', noun: 'Reason', help: 'Used when a candidate is turned down (interview, client, internal…).' },
   { kind: 'drop_reason', label: 'Drop reasons', noun: 'Reason', help: 'Used when a candidate steps back (withdrew, accepted another offer, unresponsive…).' },
-  { kind: 'hiring_level', label: 'Hiring levels', noun: 'Level' }, { kind: 'task_category', label: 'Task categories', noun: 'Category' },
+  { kind: 'task_category', label: 'Task categories', noun: 'Category' },
 ];
 
 export default function SettingsPage() {

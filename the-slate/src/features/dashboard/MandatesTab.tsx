@@ -5,10 +5,10 @@ import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket,
   type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey } from '../../domain/dash';
 import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
-import { Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, Trend, Treemap, ChartCard, TipBody, TipRow, tipProps, type BarRow, type TreeItem } from '../../ui/viz';
+import { Columns, Delta, Donut, Funnel, Heat, HBars, StatTile, Trend, Treemap, ChartCard, TipBody, TipRow, tipProps, type BarRow, type TreeItem } from '../../ui/viz';
 import { urgencyChip } from '../mandates/MandateCard';
 import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
-import { JoinersTable } from './Joiners';
+import { TopRow } from './TopRow';
 import type { DashCtx } from './useDash';
 
 const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
@@ -70,7 +70,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
 
 
   const mandateTip = (mc: (typeof attention)[number]['mc'], reasons: string[]) => { const m = mc.m, c = mc.clock; return (
-    <TipBody title={m.title} def={[m.company_name, m.location, m.level].filter(Boolean).join(' · ') || undefined}>
+    <TipBody title={m.title} def={[m.company_name, m.location].filter(Boolean).join(' · ') || undefined}>
       <TipRow value={m.urgency} label="priority" /><TipRow value={STATE_META.find((x) => x.key === c.state)?.label ?? c.state} label="status" />
       <TipRow value={fmtDateShort(m.received_on ?? m.created_at.slice(0, 10))} label="received" />{m.started_on && <TipRow value={fmtDateShort(m.started_on)} label="work started" />}
       {m.target_close && <TipRow value={fmtDateShort(m.target_close)} label="target close" sub={c.overdueDays > 0 ? `${c.overdueDays} d over` : c.daysToClose !== null ? `in ${c.daysToClose} d` : undefined} />}
@@ -115,7 +115,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const toRows = (rows: NamedStackRow[]): BarRow[] => rows.map((r) => ({ key: r.key, label: r.label, value: r.value, items: r.items, stack: r.stack }));
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
+      <TopRow joiners={joiners} stageLabel={stageLabel} insights={insights} onInsight={onInsight} vs={vs} joinersTitle="Upcoming joining tracker" />
 
       <div className="stat-tiles" aria-label="Headline numbers">
         <StatTile label="Total mandates" value={total} tone="gold" delta={<Delta c={{ cur: total, prev: totalStart, delta: total - totalStart, pct: totalStart ? Math.round(((total - totalStart) / totalStart) * 100) : null }} neutral vs={vs} />} spark={totalSpark} split={Math.floor(totalSpark.length / 2)} sparkLabels={totalLabels} sub={`${kp.active} active · ${kp.onHold} on hold · ${kp.closed} closed`} tip={tipTotal} />
@@ -140,7 +140,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
           <Donut data={mixState} centerLabel="mandates" itemsLabel="Roles" active={filter.state ?? null} onPick={(k) => pick('state', k)} ariaLabel="Mandates by health" /></ChartCard></div>
         <div className="c4"><ChartCard title="Priority × health" sub="how urgent work is progressing" empty={mixUrg.every((r) => r.total === 0)} emptyText="No mandates yet." table={{ head: ['Priority', ...STATE_META.map((s) => s.label)], rows: mixUrg.map((r) => [r.urgency, ...STATE_META.map((s) => r[s.key])]) }}>
           <HBars legend={stateLegend} itemsLabel="Roles" active={filter.urgency ?? null} onPick={(k) => pick('urgency', k)} labelWidth={72} rows={mixUrg.map((r) => ({ key: r.urgency, label: r.urgency, value: r.total, items: r.items, stack: STATE_META.map((s) => ({ key: s.key, label: s.label, value: r[s.key], color: s.color, items: r.segItems[s.key] })) }))} /></ChartCard></div>
-        <div className="c4"><ChartCard title="Hiring level" sub="seniority of the roles" empty={levels.length === 0} emptyText="No mandates yet." table={{ head: ['Level', 'Mandates'], rows: levels.map((l) => [l.label, l.value]) }}>
+        <div className="c4"><ChartCard title="Hiring level" sub="read from the job title" empty={levels.length === 0} emptyText="No mandates yet." table={{ head: ['Level', 'Mandates'], rows: levels.map((l) => [l.label, l.value]) }}>
           <HBars legend={stateLegend} itemsLabel="Roles" active={filter.level ?? null} onPick={(k) => k !== '__other' && pick('level', k)} labelWidth={96} rows={toRows(levels)} /></ChartCard></div>
 
         <div className="c7"><ChartCard title="Where the work is" sub="tile size = how many · colour = how long they have been open (darker → older)" empty={treeItems.length === 0} emptyText="No mandates with a location yet."
@@ -188,7 +188,6 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
               <tr key={mc.m.id} className="click" tabIndex={0} onClick={() => drill(`/mandates/${mc.m.id}`)} {...tipProps(() => mandateTip(mc, reasons))}><td><b>{mc.m.title}</b><div className="tiny gold">{mc.m.company_name}</div></td><td>{urgencyChip(mc.m.urgency)}</td>
                 <td className="small">{reasons.map((r) => <div key={r}>• {r}</div>)}</td><td className="num">{mc.clock.daysOpen}</td><td className="num">{mc.clock.idleDays}d</td><td className="num">{mc.m.candidate_total}</td></tr>))}</tbody></table></div>}
       </Section>
-      <Section title="Upcoming joining tracker" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joinings" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} /></Section>
     </div>
   );
 }

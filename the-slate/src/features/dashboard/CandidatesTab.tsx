@@ -4,10 +4,9 @@ import { ACTIVITY_GROUPS, candidateStats, funnelSteps, rejectDropStats, summariz
 import { activityGrid, candidateInsights, candidateLocationStats, candidateNames, candidateStatusMix, computeFunnel, countBy, countByBucket, eventDays, eventNames, foldTop, locKey, normKey, scoped, sourceStats, without, funnelLeak,
   type DashFilter, type Insight, type NameItem, type RangeKey } from '../../domain/dash';
 import { fmtDateShort } from '../../lib/time';
-import { Icon, Section } from '../../ui/kit';
-import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, InsightCards, StatTile, TipBody, TipRow, tipProps, Trend } from '../../ui/viz';
+import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, StatTile, TipBody, TipRow, Trend } from '../../ui/viz';
 import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
-import { JoinersTable } from './Joiners';
+import { TopRow } from './TopRow';
 import type { DashCtx } from './useDash';
 
 const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
@@ -78,7 +77,7 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
 
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <Section title={<><Icon n="spark" /> What stands out</>} sub={`plain-English findings from the numbers below · last ${vs}`}><InsightCards items={insights} onOpen={onInsight} /></Section>
+      <TopRow joiners={joiners} stageLabel={stageLabel} insights={insights} onInsight={onInsight} vs={vs} joinersTitle="Upcoming joiners" />
       <div className="stat-tiles" aria-label="Headline numbers">
         <StatTile label="Candidates" value={people} tone="gold" sub={`${full.pipeline.length} pipeline entr${full.pipeline.length === 1 ? 'y' : 'ies'}`} tip={tipPeople} />
         <StatTile label="Added" value={added.cmp.cur} tone="blue" delta={<Delta c={added.cmp} vs={vs} />} spark={added.spark} split={added.split} sub={`vs ${added.cmp.prev} in the previous ${vs}`} tip={<PeriodTip title="Candidates added" def="Candidates attached to a mandate in the period." cmp={added.cmp} today={today} days={days} />} sparkLabels={added.labels} />
@@ -137,8 +136,6 @@ export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter
           <HBars labelWidth={120} color="var(--viz-3)" rows={candActs.map((g) => ({ key: g.key, label: g.label, value: g.n }))} /></ChartCard></div>
       </div>
 
-      <GroupTitle title="Act on it" />
-      <Section title="Upcoming joiners" sub="next 30 days" actions={<span className="chip gold" tabIndex={0} {...tipProps(() => <TipBody title="Upcoming joiners" def="Selected or offered candidates with a joining date in the next 30 days (or just passed, not yet joined)."><TipRow value={joiners.length} label="candidates" /></TipBody>)}>{joiners.length}</span>}><JoinersTable rows={joiners} stageLabel={stageLabel} /></Section>
     </div>
   );
 }

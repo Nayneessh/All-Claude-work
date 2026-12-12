@@ -32,6 +32,12 @@ The mandate page has **Upload CVs** (top, and in the empty table). It works exac
 ## Changing a candidate's status without leaving the mandate
 Every row of the mandate's candidate table has **Update status**. It opens the same stage dialog as the profile (stage, a reason if rejecting or dropping, optional note), writes the same history, and the table refreshes in place. The profile is still one click away.
 
+## Which agency submitted a candidate (12 Dec 2026)
+In the candidate form, under *Source*, there is **Submitted by agency (optional)** — type the agency's name (your Agencies list is offered as suggestions). It is saved as the candidate's **source**, which is exactly how the dashboard's *Agency-wise delivery* already attributes candidates to agencies, so it counts there too, and the profile shows a purple **Agency: <name>** chip — the check you need when the invoice arrives. A name that matches your Agencies list (ignoring case and punctuation) is saved with that list's spelling; a new name is kept as typed. Leave it empty for candidates you found yourself; empty it on an existing candidate and the agency is cleared. The many-CV queue has **Submitted by agency, for all** for a batch from one agency. No database change: nothing new is stored.
+
+## Checklist on a candidate (12 Dec 2026)
+Profile → **Checklist**: type a step ("Collect two references"), optionally a due date, press **Add step**. Tick it when done; remove a step you added (with a confirmation). A step belongs to one of the candidate's mandates (that is how the checklist is stored): with several mandates you pick which; a candidate on no mandate yet is asked to be added to one first.
+
 ## Delete
 Select mode (**Select** → tick cards → **Delete N**) and the per-profile **Delete** are described in `docs/DELETE.md`.
 

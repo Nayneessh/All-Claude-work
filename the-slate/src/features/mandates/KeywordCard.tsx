@@ -38,7 +38,8 @@ export function KeywordCard({ mandateId, title, location, company, jdDoc, criter
   const comments = useQuery({ queryKey: ['mandate-detail', 'kw-comments', mandateId], queryFn: () => api.comments({ mandateId }) });
   const jd = useQuery({ queryKey: ['mandate-detail', 'kw-jd', jdDoc?.id ?? 'none'], queryFn: () => (jdDoc ? jdText(jdDoc) : Promise.resolve(null)), staleTime: 5 * 60_000 });
   const [off, setOff] = useState<Set<string>>(new Set()); // keywords the recruiter switched off — new suggestions arrive switched on
-  const bodies = useMemo(() => (comments.data ?? []).map((c) => c.body), [comments.data]);
+  // only what is written about the mandate itself — notes on individual candidates ("sent a WhatsApp to …") are not search keywords
+  const bodies = useMemo(() => (comments.data ?? []).filter((c) => !c.candidate_id).map((c) => c.body), [comments.data]);
   const critKey = criteria.map((c) => `${c.text}~${c.importance}`).join('|');
   const set = useMemo(() => suggestKeywords({ title, location, company, jdText: jd.data ?? null, comments: bodies, criteria }), // eslint-disable-line react-hooks/exhaustive-deps
     [title, location, company, jd.data, bodies, critKey]);

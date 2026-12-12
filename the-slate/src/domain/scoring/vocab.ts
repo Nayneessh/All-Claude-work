@@ -15,7 +15,7 @@ financial modelling|financial modeling|valuation model|dcf
 p&l ownership|p&l|profit and loss|profit & loss|pnl|bottom line ownership
 treasury|cash management|cash flow management|liquidity management|working capital
 cost control|cost optimisation|cost optimization|cost reduction|cost management|cost saving
-costing|cost accounting|standard costing|product costing
+cost accounting|standard costing|product costing|job costing|costing and pricing
 statutory audit|internal audit|audit|auditing|internal controls|ifc|sox
 taxation|direct tax|indirect tax|gst|income tax|transfer pricing|tax planning
 accounting|financial accounting|general ledger|book keeping|bookkeeping|accounts payable|accounts receivable
@@ -43,7 +43,7 @@ data science|data scientist|predictive modelling|predictive analytics|data minin
 data analytics|data analysis|business analytics|analytics|business intelligence|bi
 data engineering|etl|data pipelines|data warehouse|data warehousing|data lake|big data|hadoop|spark|kafka|airflow|dbt|snowflake|databricks|bigquery|redshift
 java|spring boot|spring|j2ee|hibernate
-javascript|typescript|node.js|nodejs|react|reactjs|angular|vue|vuejs|html|css|frontend|front end
+javascript|typescript|node.js|nodejs|react|reactjs|angular|vue|vuejs|html|css|frontend development|front end development
 c#|.net|dotnet|asp.net|c++|golang|go lang|rust|kotlin|swift|php|ruby|scala
 mobile app development|android|ios|react native|flutter
 cloud|aws|amazon web services|azure|microsoft azure|gcp|google cloud|cloud migration|cloud architecture
@@ -61,7 +61,7 @@ crm|salesforce|hubspot|zoho crm|microsoft dynamics|customer relationship managem
 business development|new business|business acquisition|client acquisition|lead generation|prospecting|new client acquisition
 sales|sales management|sales strategy|sales operations|revenue growth|revenue generation|top line|sales leadership
 key account management|key accounts|account management|strategic accounts|client relationship management|client management
-channel sales|channel management|distributor management|dealer network|distribution|general trade|modern trade|trade marketing|channel partners
+channel sales|channel management|distributor management|dealer network|distribution network|general trade|modern trade|trade marketing|channel partners
 b2b sales|enterprise sales|institutional sales|corporate sales|solution selling|consultative selling
 b2c|retail sales|direct sales|inside sales|field sales|telesales
 pricing|pricing strategy|revenue management|yield management|commercial strategy
@@ -86,7 +86,7 @@ business process|business process re-engineering|bpr|business process outsourcin
 facilities management|facility management|admin|administration|real estate management|property management
 construction|project execution|site management|civil engineering|structural engineering|mep|epc|contracts and billing|quantity surveying|tendering|estimation|bidding
 real estate|property development|leasing|land acquisition|sales and leasing|rera
-architecture|interior design|landscape|urban planning
+architectural design|architectural practice|interior design|landscape|urban planning|building design
 human resources|hr|hr strategy|hr operations|hr business partner|hrbp|people strategy|people management|people operations
 talent acquisition|recruitment|recruiting|hiring|campus hiring|lateral hiring|executive search|headhunting|sourcing candidates|talent sourcing|talent attraction
 talent management|succession planning|talent development|performance management|performance appraisal|competency framework|leadership development|high potential
@@ -118,10 +118,10 @@ insurance|life insurance|general insurance|health insurance|actuarial|claims|ban
 lending|loans|mortgage|home loans|vehicle finance|nbfc|microfinance|personal loans|sme lending|working capital loans
 payments|digital payments|fintech|upi|payment gateway|cards|merchant acquiring
 telecom|telecommunications|5g|network rollout|rf|ran|tower
-power|renewable energy|solar|wind|energy|power plant|transmission|distribution utility|oil and gas|oil & gas|upstream|downstream|refinery
+power generation|power sector|renewable energy|solar|wind energy|power plant|transmission|distribution utility|oil and gas|oil & gas|upstream|downstream|refinery
 mining|metals|steel|cement|chemicals|petrochemicals|fertiliser|fertilizer|agri|agriculture|agribusiness|food processing
 automotive|auto components|oem|tier 1|ev|electric vehicles|aftermarket|spare parts
-aviation|airline|airport operations|shipping|maritime|ports|port operations
+aviation|airline|airport operations|shipping industry|maritime|ports|port operations
 hospitality|hotel operations|food and beverage|f&b|front office|revenue management|restaurant operations|cloud kitchen
 education|edtech|curriculum|academic|school operations|admissions|teaching|higher education|university
 media|advertising|media planning|media buying|content|publishing|broadcast|ott|film|creative direction|copywriting|journalism
@@ -149,9 +149,9 @@ steel|metals|metal|aluminium|aluminum|mining|minerals|iron and steel|foundry|for
 cement|building materials|ceramics|tiles|glass|paper|packaging
 textiles|textile|garments|apparel manufacturing|yarn|fabric|spinning
 oil and gas|oil & gas|petroleum|refining|lng|upstream|midstream|downstream|city gas
-power|energy|renewable|renewables|solar|wind|thermal power|hydro|utilities|transmission|power distribution
+power sector|power generation|energy sector|renewable|renewables|solar|wind energy|thermal power|hydro|utilities|transmission|power distribution
 construction|real estate|realty|housing|property|developer|infrastructure development|roads|highways|urban infrastructure
-logistics|supply chain|transportation|freight forwarding|courier|express|warehousing|3pl|shipping|ports|aviation|airlines|railways
+logistics|supply chain|transportation|freight forwarding|courier|express|warehousing|3pl|shipping industry|shipping line|ports|aviation|airlines|railways
 telecom|telecommunications|telco|towers|isp|broadband
 it services|information technology|software services|it consulting|system integrator|saas|software|software products|internet|technology|bpo|kpo|shared services|gcc|global capability centre|global capability center
 consulting|management consulting|advisory|professional services|audit firm|big four|big 4|law firm

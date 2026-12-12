@@ -345,3 +345,7 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 .kw-c { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--lime); }
 .kw-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; border: 1px solid var(--gold-line); background: var(--gold-bg); } .kw-key.nice { border-style: dashed; border-color: var(--line-2); background: transparent; }
 .kw-bool summary { cursor: pointer; } .kw-code { display: block; margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--line); font: 12px/1.5 var(--mono); color: var(--text); white-space: pre-wrap; word-break: break-word; user-select: all; }
+
+/* ---------- dashboard: joiners (left) and what stands out (right), side by side at the top; each card fills its half ---------- */
+.top-pair > div { display: flex; } .top-pair > div > section { flex: 1; min-width: 0; }
+.top-pair .insights { grid-template-columns: 1fr; } @media (min-width: 1500px) { .top-pair .insights { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

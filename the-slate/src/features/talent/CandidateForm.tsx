@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../data/api';
 import { parseCandidate } from '../../data/nlClient';
-import { ALL_RECRUITMENT_KEYS, useAction, useConfig, useDraft, useMandates, useToday } from '../../data/hooks';
+import { ALL_RECRUITMENT_KEYS, useAction, useAgencies, useConfig, useDraft, useMandates, useToday } from '../../data/hooks';
 import type { Candidate, MandateRow } from '../../domain/types';
 import type { CandidateInput } from '../../domain/nl/candidateParser';
 import type { ParseResult } from '../../domain/nl/common';
@@ -17,8 +17,9 @@ import { fmtBytes } from '../../lib/format';
 import { friendlyError } from '../../lib/supabase';
 import { useToast } from '../../ui/Toast';
 import { scoreAfterCv } from '../fit/scoring';
+import { agencyOfSource, canonicalAgency } from '../../domain/agencyName';
 
-export type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no' };
+export type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no'; /** the agency that submitted this candidate (for billing); saved as the candidate's source */ agency?: string };
 export const blank = (mandate = ''): Form => ({ name: '', current_company: '', designation: '', phone: '', phone2: '', email: '', email2: '', source: '', current_ctc: '', expected_ctc: '', additional_benefits: '', notice_period: '', current_location: '', relocate: '', mandate_id: mandate, notes: '' });
 const fromCand = (c: Candidate): Form => ({ id: c.id, name: c.name, current_company: c.current_company ?? '', designation: c.designation ?? '', phone: c.phone ?? '', phone2: c.phone2 ?? '', email: c.email ?? '', email2: c.email2 ?? '', source: c.source ?? '', current_ctc: c.current_ctc ?? '',
   expected_ctc: c.expected_ctc ?? '', additional_benefits: c.additional_benefits ?? '', notice_period: c.notice_period ?? '', current_location: c.current_location ?? '', relocate: c.open_to_relocate === null ? '' : c.open_to_relocate ? 'yes' : 'no', mandate_id: '', notes: c.notes ?? '' });
@@ -73,6 +74,10 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
   const sources = cfg.labels('source');
   const srcOptions = f.source && !sources.includes(f.source) ? [f.source, ...sources] : sources;
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { const n = { ...f, [k]: v }; setF(n); if (!cv) setDraft(n); setDirty(true); setDup(null); setDupOk(false); if (errors[k as string]) setErrors({ ...errors, [k as string]: '' }); };
+  // the agency that submitted this candidate: saved as the candidate's source (that is how the dashboard already attributes candidates to agencies)
+  const allAgencies = useAgencies().data ?? []; const agencyNames = allAgencies.map((a) => a.name); const suggestNames = allAgencies.filter((a) => a.active).map((a) => a.name); const agencyText = f.agency ?? agencyOfSource(f.source, agencyNames) ?? '';
+  const setMany = (p: Partial<Form>) => { const n = { ...f, ...p }; setF(n); if (!cv) setDraft(n); setDirty(true); setDup(null); setDupOk(false); };
+  const sourceToSave = agencyText.trim() ? canonicalAgency(agencyText, agencyNames) : agencyOfSource(f.source, agencyNames) ? '' : f.source;
   const flag = (k: string) => (parse && parse.ambiguous[k]) || (parse && parse.inferred.includes(k) ? 'Inferred — please confirm' : undefined);
   const miss = (k: string) => !!parse && parse.missing.includes(k) && !(f as unknown as Record<string, unknown>)[k];
   const openMandates = (mandates.data ?? []);
@@ -104,7 +109,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
     if (!editing && !dupOk && (f.email.trim() || f.email2.trim() || f.phone.trim() || f.phone2.trim())) {
       const hit = await findDuplicate(); if (hit) { setDup(hit); return; }
     }
-    const id = await run(() => api.saveCandidate({ id: f.id, name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: f.source, current_ctc: f.current_ctc,
+    const id = await run(() => api.saveCandidate({ id: f.id, name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: sourceToSave, current_ctc: f.current_ctc,
       expected_ctc: f.expected_ctc, additional_benefits: f.additional_benefits, notice_period: f.notice_period, current_location: f.current_location, open_to_relocate: f.relocate === '' ? null : f.relocate === 'yes', mandate_id: f.mandate_id || undefined, notes: f.notes } as never),
       { success: editing ? 'Candidate updated' : 'Candidate added', invalidate: ALL_RECRUITMENT_KEYS });
     if (id) {
@@ -144,7 +149,8 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
             <Field label="Email ID" error={errors.email} missing={miss('email')}><TextInput type="email" value={f.email} onChange={(e) => set('email', e.target.value)} maxLength={160} /></Field>
             <Field label="Second phone (optional)" error={errors.phone2} flag={flag('phone2')} hint="A second number for the same person — office, home or another mobile"><TextInput type="tel" inputMode="tel" value={f.phone2} onChange={(e) => set('phone2', e.target.value)} maxLength={24} /></Field>
             <Field label="Second email (optional)" error={errors.email2} flag={flag('email2')} hint="Personal or work address, if they have both"><TextInput type="email" value={f.email2} onChange={(e) => set('email2', e.target.value)} maxLength={160} /></Field>
-            <Field label="Source" flag={flag('source')} missing={miss('source')}><Select value={f.source} onChange={(e) => set('source', e.target.value)} options={srcOptions} placeholder="Select…" /></Field>
+            <Field label="Source" flag={flag('source')} missing={miss('source')}><Select value={f.source} onChange={(e) => setMany({ source: e.target.value, ...(agencyText && e.target.value.toLowerCase() !== 'agency' && !agencyOfSource(e.target.value, agencyNames) ? { agency: '' } : {}) })} options={srcOptions} placeholder="Select…" /></Field>
+            <Field label="Submitted by agency (optional)" hint="If an agency sent you this profile, type its name — it is saved as the source, so you can tell who submitted whom when you check the bill. Leave empty if you found the candidate yourself."><TextInput list="agency-names" value={agencyText} onChange={(e) => setMany({ agency: e.target.value })} maxLength={120} placeholder={suggestNames.length ? `e.g. ${suggestNames[0]}` : 'Agency name'} autoComplete="off" /><datalist id="agency-names">{suggestNames.map((n) => <option key={n} value={n} />)}</datalist></Field>
             <Field label="Current location" flag={flag('current_location')} missing={miss('current_location')}><TextInput value={f.current_location} onChange={(e) => set('current_location', e.target.value)} maxLength={120} /></Field>
             <Field label="Current CTC" missing={miss('current_ctc')}><TextInput value={f.current_ctc} onChange={(e) => set('current_ctc', e.target.value)} maxLength={80} placeholder="e.g. 65 lakhs" /></Field>
             <Field label="Expected CTC" missing={miss('expected_ctc')}><TextInput value={f.expected_ctc} onChange={(e) => set('expected_ctc', e.target.value)} maxLength={80} placeholder="e.g. 80 lakhs" /></Field>

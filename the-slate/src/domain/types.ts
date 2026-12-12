@@ -55,7 +55,7 @@ export interface Agency { id: string; name: string; kind: 'agency' | 'consultant
 export interface MandateAgency { id: string; mandate_id: string; agency_id: string; shared_at: string | null }
 export interface MandateDocument { id: string; mandate_id: string; kind: 'jd' | 'other'; file_name: string; path: string; size: number | null; mime: string; is_current: boolean; replaced_at: string | null; created_at: string }
 export interface Comment { id: string; mandate_id: string | null; candidate_id: string | null; body: string; created_at: string }
-export interface Step { id: string; scope: 'mandate' | 'candidate'; mandate_id: string; candidate_id: string | null; seq: number; phase: string | null; title: string; hint: string | null; status: 'todo' | 'waiting' | 'done' | 'skipped'; due_date: DateStr | null; follow_up_date: DateStr | null; note: string | null; completed_at: string | null }
+export interface Step { id: string; scope: 'mandate' | 'candidate'; mandate_id: string; candidate_id: string | null; seq: number; phase: string | null; title: string; hint: string | null; status: 'todo' | 'waiting' | 'done' | 'skipped'; due_date: DateStr | null; follow_up_date: DateStr | null; note: string | null; completed_at: string | null; /** a step you added yourself (not from the standard workflow) */ is_adhoc?: boolean }
 export interface CandidateFile { id: string; candidate_id: string; mandate_id: string | null; kind: 'cv' | 'other'; file_name: string; path: string; size: number | null; mime: string | null; created_at: string }
 
 // ---- The Slate

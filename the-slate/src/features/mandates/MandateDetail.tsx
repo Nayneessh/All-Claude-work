@@ -19,6 +19,7 @@ import { FitBadge, FitDrawer } from '../fit/FitReport';
 import { fitState, inputsKey, scoreMany } from '../fit/scoring';
 import { CriteriaDialog, importanceLabel } from './CriteriaDialog';
 import { KeywordCard } from './KeywordCard';
+import { rankRows, standingOf } from '../../domain/rankOrder';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
@@ -77,7 +78,7 @@ export default function MandateDetail() {
   const fitReady = !!scores.data && !!docs.data && !!criteria.data && !!allFindings.data && (cands.length === 0 || !!cvIds.data); // until all three are in, show nothing about fit rather than a wrong flash
   const fitRows = cands.map((c) => ({ c, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m, { criteria: criteria.data ?? [], findings: findingsBy.get(c.candidate_id) ?? [] })) }));
   const todo = fitReady ? fitRows.filter((r) => r.state === 'unscored' || r.state === 'stale') : []; const staleN = todo.filter((r) => r.state === 'stale').length; const noCvN = fitReady ? fitRows.filter((r) => r.state === 'no_cv').length : 0;
-  const ranked = byFit && fitRows.some((r) => r.score); const shown = ranked ? [...fitRows].sort((a, b) => (b.score?.score ?? -1) - (a.score?.score ?? -1)) : fitRows;
+  const ranked = byFit && fitRows.some((r) => r.score); const shown = ranked ? rankRows(fitRows, (r) => ({ status: r.c.status, closedReason: r.c.closed_reason, score: r.score?.score })) : fitRows; // still in the process first, then those who left on their own, then those turned down — each by fit
   /** Scores the given candidates against the current JD, one after another, on this device. */
   async function scoreAll(rows: typeof fitRows) {
     if (!rows.length) return; setScoring({ done: 0, total: rows.length });
@@ -172,7 +173,7 @@ export default function MandateDetail() {
                   ? <div className="fit-banner small" role="status"><span className="spinner" /> Scoring CVs against the job description… {scoring.done} of {scoring.total}</div>
                   : !current ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow">Upload the job description to rank these candidates by how well their CVs fit it.</span><button className="btn sm" onClick={() => fileRef.current?.click()}>Upload JD</button></div>
                   : todo.length > 0 ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow"><b>{todo.length}</b> candidate{todo.length === 1 ? '' : 's'} {staleN === todo.length ? 'have a fit score that is out of date' : 'have a CV that is not scored against the job description yet'}. The score is calculated on your device.</span><button className="btn sm primary" onClick={() => scoreAll(todo)}>Score now</button></div>
-                  : <div className="row wrap small muted"><span className="grow">{fitRows.some((r) => r.score) ? `Ranked by fit with “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.` : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
+                  : <div className="row wrap small muted"><span className="grow">{fitRows.some((r) => r.score) ? `Ranked by fit with “${current.file_name}” — people still in the process first, then those who left on their own, then those turned down${noCvN ? ` · ${noCvN} without a CV` : ''}.` : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
                 {ranked && <div className="row"><button className="btn xs" onClick={() => setByFit(false)}>Show in the order added</button></div>}
                 {!ranked && fitRows.some((r) => r.score) && <div className="row"><button className="btn xs" onClick={() => setByFit(true)}>Rank by fit</button></div>}
                 {cands.length === 0 ? <Empty title="No candidates yet"><div className="row wrap" style={{ justifyContent: 'center' }}><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button><button className="btn" onClick={intake.choose}><Icon n="upload" size={15} /> Upload CVs</button></div></Empty> :
@@ -181,7 +182,7 @@ export default function MandateDetail() {
                       <tr key={c.association_id} className="click" onClick={() => nav(`/talent/${c.candidate_id}`)}>
                         <td><b>{ranked && score ? <span className="muted tiny">#{i + 1} </span> : null}{c.name}</b></td>
                         <td><FitBadge score={score?.score} band={score?.band} state={fitReady ? state : undefined} onClick={score ? () => setFitOpen({ candidateId: c.candidate_id, who: c.name, stale: state === 'stale' }) : undefined} /></td><td className="small dim hide-sm">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
-                        <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip> <button className="btn xs" onClick={(e) => { e.stopPropagation(); setStageRow(c); }} aria-label={`Update status of ${c.name}`} title="Change this candidate's stage or status here — no need to open the profile">Update status</button></td>
+                        <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip>{(c.status === 'rejected' || c.status === 'dropped') && c.closed_reason && <div className="tiny muted" style={{ marginTop: 2, maxWidth: 190 }}>{c.closed_reason.replace(/^Other:\s*/, '')}{standingOf(c.status, c.closed_reason) === 'left' ? ' — still a fit on paper' : ''}</div>} <button className="btn xs" onClick={(e) => { e.stopPropagation(); setStageRow(c); }} aria-label={`Update status of ${c.name}`} title="Change this candidate's stage or status here — no need to open the profile">Update status</button></td>
                         <td className="small hide-sm">{c.source ?? '—'}</td><td className="small muted hide-sm">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td>
                         <td><button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button></td></tr>))}</tbody></table></div>}
               </div>)}

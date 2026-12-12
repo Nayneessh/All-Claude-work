@@ -2,7 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
-import { ALL_RECRUITMENT_KEYS, useAction, useConfig, useMandates, useSettings } from '../../data/hooks';
+import { ALL_RECRUITMENT_KEYS, useAction, useAgencies, useConfig, useMandates, useSettings } from '../../data/hooks';
+import { agencyOfSource } from '../../domain/agencyName';
+import { CandidateChecklist } from './CandidateChecklist';
 import type { PipelineRow, StatusHistory } from '../../domain/types';
 import { fmtDate, fmtDateTime, fmtDateShort } from '../../lib/time';
 import { initials, maskEmail, maskMoney, maskPhone } from '../../lib/format';
@@ -27,7 +29,7 @@ const ROUND_STATUS = ['scheduled', 'done', 'cleared', 'rejected', 'hold', 'resch
 const tone = (s: string) => (s === 'joined' ? 'gold' : s === 'offered' || s === 'selected' ? 'green' : s === 'rejected' || s === 'dropped' ? 'red' : s === 'on_hold' ? 'info' : undefined);
 
 export default function CandidateProfile() {
-  const { id } = useParams(); const nav = useNavigate(); const { settings } = useSettings(); const cfg = useConfig(); const { user } = useAuth(); const mandates = useMandates();
+  const { id } = useParams(); const nav = useNavigate(); const { settings } = useSettings(); const cfg = useConfig(); const { user } = useAuth(); const mandates = useMandates(); const agencies = useAgencies();
   const { run, busy } = useAction(); const qc = useQueryClient(); const confirm = useConfirm(); const toast = useToast();
   const [del, setDel] = useState<DeleteSpec | null>(null);
   const cand = useQuery({ queryKey: ['candidate', id], queryFn: () => api.candidate(id!), enabled: !!id });
@@ -96,7 +98,7 @@ export default function CandidateProfile() {
       <div className="card pad row gap-l wrap">
         <div className="avatar lg">{initials(c.name)}</div>
         <div className="grow" style={{ minWidth: 220 }}><h1>{c.name}</h1><div className="dim">{[c.designation, c.current_company].filter(Boolean).join(' · ') || 'Role not recorded'}</div>
-          <div className="row wrap gap-s" style={{ marginTop: 6 }}>{primary ? <Chip tone={tone(primary.status)}>{stageLabel(primary.stage)}</Chip> : <Chip>Talent pool only</Chip>}{c.source && <Chip>{c.source}</Chip>}{c.open_to_relocate !== null && <Chip tone={c.open_to_relocate ? 'green' : undefined}>{c.open_to_relocate ? 'Open to relocate' : 'Not relocating'}</Chip>}</div></div>
+          <div className="row wrap gap-s" style={{ marginTop: 6 }}>{primary ? <Chip tone={tone(primary.status)}>{stageLabel(primary.stage)}</Chip> : <Chip>Talent pool only</Chip>}{c.source && (agencyOfSource(c.source, (agencies.data ?? []).map((a) => a.name)) ? <Chip tone="purple" title="The agency that submitted this profile">Agency: {c.source}</Chip> : <Chip>{c.source}</Chip>)}{c.open_to_relocate !== null && <Chip tone={c.open_to_relocate ? 'green' : undefined}>{c.open_to_relocate ? 'Open to relocate' : 'Not relocating'}</Chip>}</div></div>
         <dl className="kv contact-kv" style={{ minWidth: 280 }}><dt>Phone</dt><dd><PhoneContact number={c.phone} name={c.name} masked={masked} /></dd>{c.phone2 && <><dt>Second phone</dt><dd><PhoneContact number={c.phone2} name={c.name} masked={masked} /></dd></>}
           <dt>Email</dt><dd><EmailContact email={c.email} name={c.name} masked={masked} /></dd>{c.email2 && <><dt>Second email</dt><dd><EmailContact email={c.email2} name={c.name} masked={masked} /></dd></>}<dt>Location</dt><dd>{c.current_location ?? '—'}</dd><dt>Notice</dt><dd>{c.notice_period ?? '—'}</dd>
           <dt>Current CTC</dt><dd>{show(c.current_ctc, 'money')}</dd><dt>Expected CTC</dt><dd className="gold">{show(c.expected_ctc, 'money')}</dd>{c.additional_benefits && <><dt>Benefits</dt><dd>{c.additional_benefits}</dd></>}</dl>
@@ -142,7 +144,7 @@ export default function CandidateProfile() {
           <div className="stack"><div className="row"><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={15} /> Upload CV</button><span className="small muted">PDF or Word, max 10 MB, stored privately</span></div>
             {(files.data ?? []).length === 0 ? <Empty title="No documents" /> : (files.data ?? []).map((d) => <div key={d.id} className="row card pad"><Icon n="file" /><div className="grow"><div className="bold trunc">{d.file_name}</div><div className="tiny muted">{fmtDateTime(d.created_at, settings.timezone)}</div></div>
               <button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path), '_blank', 'noopener'))}>View</button><button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path, d.file_name), '_blank', 'noopener'))}><Icon n="download" size={14} /></button><button className="btn sm danger-ghost" onClick={() => removeCv(d)} aria-label={`Delete ${d.file_name}`} title="Delete this CV"><Icon n="trash" size={14} /></button></div>)}</div>)}
-        {tab === 'checklist' && ((steps.data ?? []).length === 0 ? <Empty title="No checklist steps for this candidate" /> : <div className="stack-s">{steps.data!.map((s) => <div key={s.id} className="row"><input type="checkbox" className="cb" checked={s.status === 'done'} onChange={(e) => run(() => api.setStep(s.id, { status: e.target.checked ? 'done' : 'todo' }), { invalidate: refresh })} aria-label={s.title} /><span style={{ textDecoration: s.status === 'done' ? 'line-through' : 'none' }}>{s.title}</span>{s.phase && <span className="tiny muted">{s.phase}</span>}</div>)}</div>)}
+        {tab === 'checklist' && <CandidateChecklist candidateId={c.id} steps={steps.data ?? []} rows={rows} invalidate={refresh} onAddToMandate={() => setAssoc(true)} />}
       </div>
 
       {edit && <CandidateForm candidate={c} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}

@@ -1,14 +1,16 @@
 import { analyseCv, type CvProfile } from './cv';
 import { analyseJd, levelOf, type JdProfile, type JdTerm } from './jd';
-import { countEntry } from './match';
+import { countEntry, neighboursIn } from './match';
 import { criterionTerm, IMPORTANCE_WEIGHT, type Criterion } from './criteria';
 import { describeNote, prepareNotes, readingText, relocationStance, stanceForTerm, STANCE_FACTOR, type TermLike } from './notes';
 import { readTenure, type TenureRead } from './profile';
 import { prepare } from './text';
 import { FUNCTIONS, LEVEL_LABEL, REGIONS } from './vocab';
+import { MORE_FUNCTIONS } from './glossary';
+import { domainYears } from './domainYears';
 
 /** Bump when the scoring rules change: a stored score from an older engine is shown as out of date and can be recomputed. */
-export const ENGINE = 'fit-3';
+export const ENGINE = 'fit-4';
 
 /**
  * What the recruiter found out after speaking to the candidate, in their own words. The words are what counts: the engine reads them like a second CV
@@ -28,7 +30,7 @@ export interface FitInput {
   /** the recruiter's own findings from the screening call */
   findings?: Finding[];
   /** `expMin` / `expMax`: the years of experience asked for on the mandate form (either may be empty). The old "hiring level" field is gone: the level is read from the title. */
-  mandate: { title: string; location?: string | null; expMin?: number | null; expMax?: number | null; workMode?: string | null; budget?: string | null };
+  mandate: { title: string; /** the hiring company: its name (and its group's) is never read as a skill */ company?: string | null; location?: string | null; expMin?: number | null; expMax?: number | null; workMode?: string | null; budget?: string | null };
   candidate: { name?: string; designation?: string | null; current_company?: string | null; current_location?: string | null; current_ctc?: string | null; expected_ctc?: string | null; notice_period?: string | null; open_to_relocate?: boolean | null };
   now?: Date;
 }
@@ -65,7 +67,7 @@ const kw = (k: string) => { let r = fnCache.get(k); if (!r) { r = new RegExp(`(?
 /** Which functions of work a job title belongs to ("Head – Finance" → finance). */
 export function functionsOf(title: string): Set<string> {
   const t = ` ${title.toLowerCase().replace(/[–—-]/g, ' ')} `; const out = new Set<string>();
-  for (const [fn, words] of Object.entries(FUNCTIONS)) if (words.some((w) => kw(w).test(t))) out.add(fn);
+  for (const [fn, words] of Object.entries({ ...FUNCTIONS, ...MORE_FUNCTIONS })) if (words.some((w) => kw(w).test(t))) out.add(fn);
   return out;
 }
 const overlap = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x));
@@ -88,6 +90,8 @@ function sameMarket(a: string, b: string): boolean {
 }
 
 const hasTerm = (cv: CvProfile, t: JdTerm) => countEntry(cv.prepared, t) > 0;
+const LEAD_REQ = /\b(?:lead(?:ing)?|build(?:ing)?(?: and lead)?|manag(?:e|ing)|head(?:ing)?|direct(?:ing)?)\b[^.\n]{0,50}\b(?:team|teams|organi[sz]ation|function|department|engineers)\b|people management|team leadership/i;
+const LEAD_EV = /\b(?:led|leading|lead|managed|managing|headed|heading|built|building|set up|grew|directed)\b[^.\n]{0,50}\b(?:team|teams|organi[sz]ation|function|department|group|engineers|members|people|reports)\b|\bhead of\b|\bteam of \d+|\b\d+\s*(?:engineers|members|people|reports)\b/i;
 
 // ------------------------------------------------------------------------------------------------ the score
 /**
@@ -108,7 +112,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 
 /** `deltas`: how many points each finding moved the score (worked out by the caller by leaving each one out), so the report can show them. */
 function build(input: FitInput, findings: Finding[], deltas: Map<string, number> | undefined): FitResult {
-  const now = input.now ?? new Date(); const jd = analyseJd(input.jdText, input.mandate.title); const cv = analyseCv(input.cvText, now);
+  const now = input.now ?? new Date(); const jd = analyseJd(input.jdText, input.mandate.title, { company: input.mandate.company }); const cv = analyseCv(input.cvText, now);
   // what the recruiter wrote after the call, read like a second CV: the same things are looked for, a "no" or "limited" in the sentence counts, and the call is newer than the profile
   const callNotes = prepareNotes(findings); const relocate = relocationStance(findings);
   const cand = relocate && input.candidate.open_to_relocate !== (relocate === 'yes') ? { ...input.candidate, open_to_relocate: relocate === 'yes' } : input.candidate;
@@ -120,13 +124,15 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   // 1 ── skills & knowledge
   const skills = jd.skills; const totalW = skills.reduce((n, t) => n + t.weight, 0);
   // what the call notes say about a skill overrides what the CV says (has it · partly · does not); where the notes are silent, the CV decides
-  const factorOf = (t: JdTerm) => callOf(t) ?? (hasTerm(cv, t) ? 1 : 0); const fromCall = skills.some((t) => callOf(t) !== null);
-  const hits = skills.filter((t) => factorOf(t) > 0); const miss = skills.filter((t) => factorOf(t) === 0);
+  // a concept the CV never names but whose neighbours it shows (rectifiers, UPS, SMPS → power electronics) earns part credit
+  const relatedCredit = (t: JdTerm): number => { if (t.kind !== 'skill' || t.family === undefined || hasTerm(cv, t)) return 0; const n = neighboursIn(cv.prepared, t.family, t.entry ?? t.label); return n >= 3 ? 0.75 : n >= 2 ? 0.55 : 0; };
+  const factorOf = (t: JdTerm) => callOf(t) ?? (hasTerm(cv, t) ? 1 : relatedCredit(t)); const fromCall = skills.some((t) => callOf(t) !== null);
+  const hits = skills.filter((t) => factorOf(t) > 0 && (callOf(t) !== null || hasTerm(cv, t))); const implied = skills.filter((t) => factorOf(t) > 0 && !hits.includes(t)); const miss = skills.filter((t) => factorOf(t) === 0);
   const matchedW = skills.reduce((n, t) => n + t.weight * factorOf(t), 0); const rawR = totalW > 0 ? matchedW / totalW : 0;
   const skillRatio = skills.length >= 3 ? clamp(rawR / 0.9) : null;
-  comps.push({ key: 'skills', ratio: skillRatio, detail: skills.length >= 3 ? `${hits.length} of ${skills.length} things the JD asks for are in the CV${fromCall ? ' or in your call notes' : ''} (${Math.round(rawR * 100)}% by importance).` : 'The job description names too few specific skills to compare.' });
-  const mustMiss = miss.filter((t) => t.must && !t.soft); const respMiss = miss.filter((t) => !t.must && t.resp && !t.soft); const matchedNames = hits.sort((a, b) => b.weight - a.weight).map((t) => t.label);
-  const missNames = [...mustMiss, ...respMiss, ...miss.filter((t) => !mustMiss.includes(t) && !respMiss.includes(t))].map((t) => t.label);
+  comps.push({ key: 'skills', ratio: skillRatio, detail: skills.length >= 3 ? `${hits.length} of ${skills.length} things the JD asks for are in the CV${fromCall ? ' or in your call notes' : ''}${implied.length ? `, and ${implied.length} more are implied by related experience (${list(implied.map((t) => t.label), 3)})` : ''} (${Math.round(rawR * 100)}% by importance).` : 'The job description names too few specific skills to compare.' });
+  const mustMiss = miss.filter((t) => t.must && !t.soft); const respMiss = miss.filter((t) => !t.must && t.resp && !t.soft); const uniq = (xs: string[]) => xs.filter((x, i) => xs.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i); const matchedNames = uniq(hits.sort((a, b) => b.weight - a.weight).map((t) => t.label));
+  const missNames = uniq([...mustMiss, ...respMiss, ...miss.filter((t) => !mustMiss.includes(t) && !respMiss.includes(t))].map((t) => t.label));
   // the same lists as the CV alone gives them — the questions and probes are built from these, so an answered gap keeps its question (and its answer) on screen
   const missBase = skills.filter((t) => !hasTerm(cv, t)); const mustMissBase = missBase.filter((t) => t.must && !t.soft); const respMissBase = missBase.filter((t) => !t.must && t.resp && !t.soft);
   const askAbout = [...mustMissBase, ...respMissBase.slice(0, Math.max(0, 3 - mustMissBase.length))];
@@ -137,9 +143,12 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   const candFns = functionsOf(cvTitle ?? ''); const pastFns = functionsOf(cv.titles.join(' | '));
   let roleRatio: number | null = null; let roleDetail = 'No job title could be read from the CV or the candidate record.';
   if (cvTitle || cv.titles.length) {
-    const sameNow = overlap(reqFns, candFns).length > 0; const samePast = overlap(reqFns, pastFns).length > 0;
+    // the field the job title names ('Power electronics') counts as much as the function: 'Head Power Electronics' is an engineering head's kind of work
+    const titleTerms = skills.filter((t) => t.inTitle && !t.soft); const nowP = prepare(cvTitle ?? ''); const pastP = prepare(cv.titles.join(' | '));
+    const fieldNow = titleTerms.filter((t) => countEntry(nowP, t) > 0); const fieldPast = titleTerms.filter((t) => countEntry(pastP, t) > 0);
+    const sameNow = overlap(reqFns, candFns).length > 0 || fieldNow.length > 0; const samePast = overlap(reqFns, pastFns).length > 0 || fieldPast.length > 0;
     if (reqFns.size === 0) { const a = new Set(prepare(`${input.mandate.title} ${jd.title}`).stems); const b = new Set(prepare(cvTitle ?? cv.titles.join(' ')).stems); const j = [...a].filter((x) => b.has(x)).length / Math.max(1, Math.min(a.size, b.size)); roleRatio = clamp(0.35 + j * 0.65); roleDetail = `Titles compared word by word: “${cvTitle ?? cv.titles[0]}” against “${input.mandate.title}”.`; }
-    else if (sameNow) { roleRatio = 1; roleDetail = `“${cvTitle}” is in the same line of work (${list([...overlap(reqFns, candFns)])}) as “${input.mandate.title}”.`; }
+    else if (sameNow) { roleRatio = 1; roleDetail = fieldNow.length ? `“${cvTitle}” is in the same field (${list(fieldNow.map((t) => t.label))}) as “${input.mandate.title}”.` : `“${cvTitle}” is in the same line of work (${list([...overlap(reqFns, candFns)])}) as “${input.mandate.title}”.`; }
     else if (samePast) { roleRatio = 0.65; roleDetail = `Past titles are in the same function (${list([...overlap(reqFns, pastFns)])}), the current one “${cvTitle ?? '—'}” is not.`; }
     else { roleRatio = skillRatio !== null && skillRatio >= 0.75 ? 0.4 : 0.12; roleDetail = `“${cvTitle ?? cv.titles[0]}” is a different function from “${input.mandate.title}”.`; }
   }
@@ -156,6 +165,14 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   else if (y === null) { expRatio = 0.5; expDetail = `${askedBy} ${rmin}${rmax ? `–${rmax}` : '+'} years; the CV has no dates or statement to count them from.`; }
   else if (y >= rmin) { const over = rmax !== null ? y - rmax : y - rmin * 1.6; expRatio = rmax !== null && y > rmax + 8 ? 0.55 : over > 3 && rmax !== null ? 0.8 : 1; expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''}.`; }
   else { expRatio = clamp(1 - ((rmin - y) / rmin) * 1.25); expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''} (${round1(rmin - y)} short).`; }
+  // the years that count are the ones in the field the job is about ("15 years of power electronics"), not every year of a long career
+  const coreTerms = skills.filter((x) => !x.soft && x.kind === 'skill' && x.inTitle).slice(0, 4); // only a field the job title itself names ("Power electronics"); a long list of skills says nothing about which years matter
+  const dom0 = rmin !== null && y !== null && coreTerms.length ? domainYears(input.cvText, coreTerms, now) : null; const dom = dom0 && y !== null ? { ...dom0, years: Math.min(dom0.years, y) } : dom0; const fieldName = list(coreTerms.map((t) => t.label), 2);
+  if (dom && expRatio !== null && rmin !== null) {
+    const domRatio = clamp(dom.years / Math.max(1, rmin)); const blended = domRatio >= 0.85 ? expRatio : Math.min(expRatio, 0.4 * expRatio + 0.6 * domRatio + 0.05);
+    if (blended < expRatio - 0.02) expDetail += ` But only about ${dom.years} of those years were in ${fieldName} work (${dom.jobs} of ${dom.of} jobs).`; else if (dom.years >= rmin) expDetail += ` About ${dom.years} of them in ${fieldName} work.`;
+    expRatio = blended;
+  }
   if (expRatio !== null && relevance < 1) { expRatio *= relevance; if (relevance < 0.6) expDetail += ' Counted for little because the work is of a different kind.'; }
   comps.push({ key: 'experience', ratio: expRatio, detail: expDetail });
 
@@ -167,6 +184,9 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
     const d = candLvl - reqLvl; senRatio = d === 0 ? 1 : d === -1 ? 0.7 : d === 1 ? 0.8 : d === -2 ? 0.35 : d === 2 ? 0.6 : d <= -3 ? 0 : 0.3;
     senDetail = `The role sits at ${LEVEL_LABEL[reqLvl]}; the candidate's current title reads as ${LEVEL_LABEL[candLvl]}.`;
   }
+  // a job that is about building and leading a team needs someone who has led one
+  const leadReq = LEAD_REQ.test(input.jdText) && (reqLvl ?? 0) >= 5; const leadEv = cv.hasTeamSize || LEAD_EV.test(input.cvText); const noLead = senRatio !== null && leadReq && !leadEv;
+  if (noLead) { senRatio = (senRatio as number) * 0.75; senDetail += ' The JD asks for someone who leads a team; the CV shows no team that they led.'; }
   if (senRatio !== null && relevance < 1) senRatio *= relevance;
   comps.push({ key: 'seniority', ratio: senRatio, detail: senDetail });
 
@@ -226,6 +246,7 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   const ro = get('role'); if (roleRatio !== null) add(roleRatio >= 0.65 ? 'plus' : 'minus', roleRatio >= 1 ? 'Same kind of work today' : roleRatio >= 0.65 ? 'Same function earlier in the career' : 'Different kind of role', ro.detail, roleRatio >= 0.65 ? ro.points : ro.weight - ro.points);
   const ex = get('experience'); if (expRatio !== null) add(expRatio >= 0.8 ? 'plus' : 'minus', y !== null ? (expRatio >= 0.8 ? `${y} years of experience — enough for this role` : y >= (rmin ?? 0) ? `${y} years — more than the role is built for` : `Only ${y} years against ${rmin}+ asked`) : 'Experience could not be counted', ex.detail, expRatio >= 0.8 ? ex.points : ex.weight - ex.points);
   const se = get('seniority'); if (senRatio !== null) add(senRatio >= 0.7 ? 'plus' : 'minus', senRatio >= 1 ? 'Seniority matches' : senRatio >= 0.7 ? 'Seniority is close' : candLvl! < reqLvl! ? 'Currently at a lower level than the role' : 'Currently at a higher level than the role', se.detail, senRatio >= 0.7 ? se.points : se.weight - se.points);
+  if (noLead) add('minus', 'No sign of leading a team', 'The job is about building and leading an organisation; the CV does not show a team they led or how large it was. Ask for the largest team they have led.', 2);
   const id = get('industry'); if (indRatio !== null) add(indRatio >= 0.7 ? 'plus' : 'minus', indRatio >= 0.7 ? `Has worked in ${list(indHits.map((t) => t.label), 3)}` : `No sign of ${list(ind.filter((t) => !indHits.includes(t)).map((t) => t.label), 3)} experience`, id.detail, indRatio >= 0.7 ? id.points : id.weight - id.points);
   const ed = get('education'); if (eduRatio !== null) add(eduRatio >= 1 ? 'plus' : 'minus', eduRatio >= 1 ? `Has the required qualification (${list(degHits.map((t) => t.label), 2)})` : `Required qualification not shown (${list(mustDeg.map((t) => t.label), 2)})`, ed.detail, eduRatio >= 1 ? ed.points : ed.weight - ed.points);
   const lo = get('location'); if (locRatio !== null) add(locRatio >= 0.7 ? 'plus' : 'minus', locRatio >= 1 ? `Already in ${mLoc || 'the right city'}` : locRatio >= 0.7 ? 'Elsewhere, but willing to move' : 'Location is a problem', lo.detail, locRatio >= 0.7 ? lo.points : lo.weight - lo.points);

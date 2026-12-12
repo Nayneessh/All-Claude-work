@@ -1,78 +1,104 @@
-import { DEGREE_ENTRIES, INDUSTRY_ENTRIES, SKILL_ENTRIES, bestAlias, countEntry, isGenericDegree } from './scoring/match';
-import { isStop, lines as splitLines, normalise, prepare, pretty, stems, tokenize } from './scoring/text';
+import { analyseJd, type JdTerm } from './scoring/jd';
+import { aliasesOf, isConceptWording } from './scoring/match';
+import { pretty } from './scoring/text';
 import { citiesIn } from './cv/places';
 import { isKnownCompany } from './cv/companies';
 import { sameCompany } from './cv/experience';
 
 /**
- * Probable search keywords for a mandate, read from the job description, the mandate's own title / location, the hiring manager's extra
- * criteria and the recruiter's comments. Pure and deterministic — nothing leaves the device, nothing is invented: every keyword is either
- * a word the text uses, a well-known spelling of a title the text uses, or a city / employer the text names.
+ * Probable search keywords for a mandate. They are the same things the CV screening looks for: the job description is read by the screening's own reader (sections, concepts,
+ * standards, tools — see scoring/jd.ts and glossary.ts), so what the recruiter is told to search for is what a good CV will be scored on. The hiring manager's extra criteria and the
+ * mandate's own comments are read the same way. Pure and deterministic: nothing leaves the device, and every keyword is a concept the text names, a well-known wording of it,
+ * a spelling of a title the mandate uses, or a city / employer the recruiter named.
  */
 export type KwGroup = 'title' | 'skill' | 'industry' | 'degree' | 'employer' | 'place';
 export type KwFrom = 'title' | 'jd' | 'criteria' | 'comment';
 export type KwStrength = 'must' | 'core' | 'nice';
-export interface Keyword { text: string; group: KwGroup; from: KwFrom; strength: KwStrength; /** why it was suggested, in a few words (shown on hover) */ why: string }
+export interface Keyword {
+  text: string; group: KwGroup; from: KwFrom; strength: KwStrength; /** why it was suggested, in a few words (shown on hover) */ why: string;
+  /** other wordings of the same thing ("data center", "datacenter") — searched together with it */ alts?: string[];
+  /** the field the job itself is named after ("power electronics" in "Chief Engineer — Power Electronics") */ field?: boolean;
+}
 export interface KeywordInput {
   title: string; location?: string | null; company?: string | null; jdText?: string | null;
-  comments?: string[]; criteria?: { text: string; importance: string }[];
+  /** comments written about the MANDATE (not notes about individual candidates) */ comments?: string[]; criteria?: { text: string; importance: string }[];
 }
 export interface KeywordSet { titles: Keyword[]; skills: Keyword[]; industries: Keyword[]; degrees: Keyword[]; employers: Keyword[]; places: Keyword[]; avoid: Keyword[]; /** how many comments were read */ commentsRead: number; hasJd: boolean }
 
-const MAX = { titles: 8, skills: 14, industries: 4, degrees: 3, employers: 8, places: 5, avoid: 8 };
+const MAX = { titles: 14, skills: 14, industries: 4, degrees: 3, employers: 8, places: 5, avoid: 8 };
 /** Short capitals that appear in recruiters' notes but are not skills. */
-const NOISE = new Set(['HM', 'SPOC', 'ASAP', 'FYI', 'NP', 'TAT', 'LWD', 'ECTC', 'CCTC', 'CTC', 'JD', 'CV', 'EOD', 'TBD', 'OK', 'PM', 'AM', 'FTE', 'CEO\'S', 'MD\'S', 'RM', 'TA', 'POC', 'BD', 'ETA']);
+const NOISE = new Set(['HM', 'SPOC', 'ASAP', 'FYI', 'NP', 'TAT', 'LWD', 'ECTC', 'CCTC', 'CTC', 'JD', 'CV', 'EOD', 'TBD', 'OK', 'PM', 'AM', 'FTE', 'RM', 'TA', 'POC', 'BD', 'ETA', 'LPA', 'NOC', 'WFH']);
 const clean = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s\-–—:;,.]+|[\s\-–—:;,.]+$/g, '').trim();
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
 
 // ------------------------------------------------------------------------------------------------ titles
-interface Form { re: RegExp; forms: string[] }
-/** Spellings of one seniority, and the titles that sit beside it. Level groups follow the scoring ladder. */
-const SAME: Form[] = [
-  { re: /^(?:vice president|vp)$/i, forms: ['Vice President', 'VP'] }, { re: /^(?:assistant vice president|associate vice president|avp)$/i, forms: ['Assistant Vice President', 'AVP'] },
-  { re: /^(?:senior vice president|svp)$/i, forms: ['Senior Vice President', 'SVP'] }, { re: /^(?:general manager|gm)$/i, forms: ['General Manager', 'GM'] },
-  { re: /^(?:deputy general manager|dgm)$/i, forms: ['Deputy General Manager', 'DGM'] }, { re: /^(?:assistant general manager|agm)$/i, forms: ['Assistant General Manager', 'AGM'] },
-  { re: /^(?:senior manager|sr\.? manager)$/i, forms: ['Senior Manager', 'Sr Manager'] }, { re: /^head(?: of)?$/i, forms: ['Head', 'Head of'] },
+/** Spellings of one seniority, and the titles that sit beside it. */
+const SAME: { re: RegExp; forms: string[] }[] = [
+  { re: /^(?:vice president|vp)$/i, forms: ['VP', 'Vice President'] }, { re: /^(?:assistant vice president|associate vice president|avp)$/i, forms: ['AVP', 'Assistant Vice President'] },
+  { re: /^(?:senior vice president|svp)$/i, forms: ['SVP', 'Senior Vice President'] }, { re: /^(?:general manager|gm)$/i, forms: ['General Manager', 'GM'] },
+  { re: /^(?:deputy general manager|dgm)$/i, forms: ['DGM', 'Deputy General Manager'] }, { re: /^(?:assistant general manager|agm)$/i, forms: ['AGM', 'Assistant General Manager'] },
+  { re: /^(?:senior manager|sr\.? manager)$/i, forms: ['Senior Manager', 'Sr Manager'] }, { re: /^head(?: of)?$/i, forms: ['Head', 'Head of'] }, { re: /^director$/i, forms: ['Director'] },
 ];
-const PEERS: Record<string, string[]> = {
-  '7': ['Vice President', 'Head', 'Director'], '6': ['Assistant Vice President', 'Deputy General Manager', 'Associate Director'],
-  '5': ['Senior Manager', 'Assistant General Manager'], '8': ['Senior Vice President', 'Senior Director'],
-};
+const PEERS: Record<string, string[]> = { '7': ['VP', 'Head', 'Director'], '6': ['AVP', 'DGM', 'Associate Director'], '5': ['Senior Manager', 'AGM'], '8': ['SVP', 'Senior Director'] };
 const LEVEL_OF_FORM: [RegExp, string][] = [
   [/^(?:vice president|vp|head(?: of)?|director|general manager|gm)$/i, '7'], [/^(?:assistant vice president|associate vice president|avp|deputy general manager|dgm|associate director)$/i, '6'],
-  [/^(?:senior manager|sr\.? manager|assistant general manager|agm)$/i, '5'], [/^(?:senior vice president|svp|senior director)$/i, '8'],
+  [/^(?:senior manager|sr\.? manager|assistant general manager|agm)$/i, '5'], [/^(?:senior vice president|svp)$/i, '8'],
 ];
-const LEAD_LEVEL = /^(senior vice president|svp|assistant vice president|associate vice president|avp|vice president|vp|deputy general manager|dgm|assistant general manager|agm|general manager|gm|senior director|associate director|director|head of|head|senior manager|sr\.? manager)\b[\s,:|/\-–—]*(?:of\s+)?(.+)$/i;
+/** A bare level is not a title to search for. */
+const LEVEL_ONLY = /^(?:vice[\s-]?president|vp|svp|avp|head(?: of)?|director|gm|general manager|dgm|agm|manager|senior manager|chief|president|associate director)$/i;
+const LEAD_LEVEL = /^(senior vice president|svp|assistant vice president|associate vice president|avp|vice president|vp|deputy general manager|dgm|assistant general manager|agm|general manager|gm|senior director|associate director|director|head of|head|senior manager|sr\.? manager|chief)\b[\s,:|/\-–—]*(?:of\s+)?(.+)$/i;
 const TRAIL_LEVEL = /^(.+?)[\s,|/\-–—]+(vice president|vp|head|director|general manager|gm)$/i;
 const FUNCTIONS: string[][] = [
   ['Procurement', 'Purchase', 'Sourcing'], ['Supply Chain', 'SCM', 'Logistics'], ['HR', 'Human Resources', 'People'], ['Talent Acquisition', 'Recruitment'],
-  ['Sales', 'Business Development'], ['IT', 'Information Technology'], ['Manufacturing', 'Operations'], ['Finance', 'Finance & Accounts'],
+  ['Sales', 'Business Development'], ['IT', 'Information Technology'], ['Manufacturing', 'Operations'], ['Finance', 'Finance & Accounts'], ['Marketing', 'Brand'],
 ];
+/** The "chief" title of a function: the senior hire in engineering is often called a Chief Engineer. */
+const CHIEF_OF: Record<string, string[]> = {
+  engineering: ['Chief Engineer'], technology: ['CTO'], 'r&d': ['Chief Scientist', 'Head R&D'], finance: ['CFO'], hr: ['CHRO'], 'human resources': ['CHRO'], marketing: ['CMO'], operations: ['COO'], manufacturing: ['Head Manufacturing', 'Plant Head'],
+  procurement: ['CPO'], 'supply chain': ['Chief Supply Chain Officer'], sales: ['Chief Revenue Officer', 'CRO'], 'information technology': ['CIO'], it: ['CIO'],
+};
+/** What a title reading "Chief Engineer" is also called. */
+const CHIEF_ALSO: Record<string, string[]> = { 'chief engineer': ['Head of Engineering', 'Engineering Head', 'VP Engineering', 'Director Engineering'], 'chief technology officer': ['CTO', 'VP Technology', 'Head of Technology'] };
 const OFFICER: [RegExp, string[]][] = [
-  [/^(?:cfo|chief financial officer)$/i, ['CFO', 'Chief Financial Officer']], [/^(?:chro|chief human resources? officer|chief people officer)$/i, ['CHRO', 'Chief Human Resources Officer', 'Chief People Officer']],
-  [/^(?:cto|chief technology officer)$/i, ['CTO', 'Chief Technology Officer']], [/^(?:cio|chief information officer)$/i, ['CIO', 'Chief Information Officer']],
-  [/^(?:coo|chief operating officer|chief operations officer)$/i, ['COO', 'Chief Operating Officer']], [/^(?:cmo|chief marketing officer)$/i, ['CMO', 'Chief Marketing Officer']],
-  [/^(?:cpo|chief procurement officer)$/i, ['CPO', 'Chief Procurement Officer']],
+  [/^(?:cfo|chief financial officer)$/i, ['CFO', 'Chief Financial Officer', 'Finance Head', 'VP Finance']], [/^(?:chro|chief human resources? officer|chief people officer)$/i, ['CHRO', 'Chief Human Resources Officer', 'Chief People Officer', 'HR Head']],
+  [/^(?:cto|chief technology officer)$/i, ['CTO', 'Chief Technology Officer', 'VP Technology', 'Head of Engineering']], [/^(?:cio|chief information officer)$/i, ['CIO', 'Chief Information Officer', 'Head IT']],
+  [/^(?:coo|chief operating officer|chief operations officer)$/i, ['COO', 'Chief Operating Officer', 'Head of Operations']], [/^(?:cmo|chief marketing officer)$/i, ['CMO', 'Chief Marketing Officer', 'Head of Marketing']],
+  [/^(?:cpo|chief procurement officer)$/i, ['CPO', 'Chief Procurement Officer', 'Head of Procurement']],
 ];
 
-/** The role as written, then its usual spellings and (a little further down the list) titles of the same level. */
-export function titleVariants(raw: string): string[] {
-  const title = clean(raw.replace(/\([^)]*\)/g, ' ')); if (!title) return [];
-  const out: string[] = [clean(raw)];
-  const add = (s: string) => { const t = clean(s); if (t && !out.some((o) => key(o) === key(t))) out.push(t); };
-  for (const [re, forms] of OFFICER) if (re.test(title)) { forms.forEach(add); return out.slice(0, MAX.titles); }
-  let level = '', fn = '';
-  const lead = title.match(LEAD_LEVEL); const trail = !lead ? title.match(TRAIL_LEVEL) : null;
-  if (lead) { level = lead[1]; fn = lead[2]; } else if (trail) { level = trail[2]; fn = trail[1]; }
-  if (!level) { const sr = title.match(/^(?:senior|sr\.?)\s+(.{3,60})$/i); if (sr) { add(`Sr ${sr[1]}`); add(`Senior ${sr[1]}`); add(sr[1]); return out.slice(0, MAX.titles); } }
-  fn = clean(fn); if (!level || !fn || fn.split(/\s+/).length > 5) return out.slice(0, MAX.titles);
-  const same = SAME.find((s) => s.re.test(level))?.forms ?? [level.replace(/^./, (c) => c.toUpperCase())];
-  const group = PEERS[LEVEL_OF_FORM.find(([re]) => re.test(level))?.[1] ?? ''] ?? [];
-  const fns = [fn]; const hit = FUNCTIONS.find((g) => g.some((x) => key(x) === key(fn)));
-  if (hit) for (const x of hit) if (key(x) !== key(fn)) fns.push(x);
-  for (const l of same.slice(0, 3)) add(`${l} ${fn}`);                       // the same level, spelled the other ways
-  for (const l of group.filter((x) => x !== 'General Manager').slice(0, 4)) add(`${l} ${fn}`); // neighbouring titles of the same level
-  for (const f of fns.slice(1, 3)) add(`${same[0]} ${f}`);                  // the function under its other names
+/**
+ * The role as titled, and the other ways the same job is titled: the level spelled other ways ("Head of Engineering", "Engineering Head", "VP Engineering"), the same level in other
+ * words, the function's "chief" title, and the field the job is named after ("Head of Power Electronics"). The part after a dash ("— Data Centre") is a qualifier, so the role is also offered without it.
+ */
+export function titleVariants(raw: string, ctx: { fields?: string[] } = {}): string[] {
+  const out: string[] = []; const add = (s: string) => { const t = clean(s); if (t && !LEVEL_ONLY.test(t) && !out.some((o) => key(o) === key(t))) out.push(t); };
+  const clipped = clean(raw.replace(/\([^)]*\)/g, ' ')); if (!clipped) return [];
+  add(raw);
+  const [roleRaw, ...rest] = clipped.split(/\s[-–—]\s|\s*[,|]\s*/); const role = clean(roleRaw); const qual = clean(rest.join(' '));
+  add(role);
+  for (const [re, forms] of OFFICER) if (re.test(role)) { forms.forEach(add); return out.slice(0, MAX.titles); }
+  const also = CHIEF_ALSO[role.toLowerCase()]; if (also) also.forEach(add);
+  let level = ''; let fn = ''; let leadForm = false;
+  const lead = role.match(LEAD_LEVEL); const trail = !lead ? role.match(TRAIL_LEVEL) : null;
+  if (lead && lead[1].toLowerCase() !== 'chief') { level = lead[1]; fn = lead[2]; leadForm = true; } else if (trail) { level = trail[2]; fn = trail[1]; }
+  fn = clean(fn);
+  if (!level) { const sr = role.match(/^(?:senior|sr\.?)\s+(.{3,60})$/i); if (sr) { add(`Sr ${sr[1]}`); add(`Senior ${sr[1]}`); add(sr[1]); } }
+  if (level && fn && fn.split(/\s+/).length <= 5) {
+    const same = SAME.find((s) => s.re.test(level))?.forms ?? [level.replace(/^./, (c) => c.toUpperCase())]; const short = same[0];
+    const group = (PEERS[LEVEL_OF_FORM.find(([re]) => re.test(level))?.[1] ?? ''] ?? []).filter((x) => key(x) !== key(short));
+    // the same level, spelled the other ways
+    for (const l of same.slice(0, 3)) { add(`${l} ${fn}`); if (/^(?:head|director|vp|vice president)$/i.test(l)) add(`${fn} ${l}`); }
+    if (!leadForm) add(`${short} of ${fn}`);
+    // neighbouring titles of the same level
+    for (const p of group.slice(0, 3)) add(`${p} ${fn}`);
+    // the function's own "chief" title
+    for (const c of CHIEF_OF[fn.toLowerCase()] ?? []) add(c);
+    // the function under its other names
+    const alt = FUNCTIONS.find((g) => g.some((x) => key(x) === key(fn)))?.filter((x) => key(x) !== key(fn)).slice(0, 2) ?? []; for (const f of alt) add(`${short} ${f}`);
+    // the field the job is named after
+    for (const f of (ctx.fields ?? []).slice(0, 2).map(titleCase)) if (key(f) !== key(fn) && !key(fn).includes(key(f))) { add(`${short} ${f}`); add(`${short} of ${f}`); }
+    if (qual && !(ctx.fields ?? []).some((f) => key(f) === key(qual))) add(`${short} ${qual}`);
+  } else if (CHIEF_OF[role.toLowerCase()]) CHIEF_OF[role.toLowerCase()].forEach(add);
   return out.slice(0, MAX.titles);
 }
 
@@ -91,118 +117,75 @@ export function employersIn(text: string): string[] {
   for (const m of text.matchAll(/\b[A-Z][A-Za-z0-9&'’-]*(?:\s+(?:&\s+)?[A-Z][A-Za-z0-9&'’-]*){0,4}/g)) {
     const w = m[0].split(/\s+/); let i = 0;
     while (i < w.length) {
-      let took = 0; for (let n = Math.min(4, w.length - i); n >= 1; n--) { const cand = w.slice(i, i + n).join(' ').replace(/[.,]$/, ''); if (isKnownCompany(cand)) { if (!out.some((o) => key(o) === key(cand))) out.push(cand); took = n; break; } }
+      let took = 0; for (let n = Math.min(4, w.length - i); n >= 1; n--) { const cand = w.slice(i, i + n).join(' ').replace(/[.,]$/, ''); if (isKnownCompany(cand) && !(cand === cand.toUpperCase() && isConceptWording(cand))) { if (!out.some((o) => key(o) === key(cand))) out.push(cand); took = n; break; } }
       i += took || 1;
     }
   }
   return out;
 }
 
-// ------------------------------------------------------------------------------------------------ reading a text for terms
-interface Hit { text: string; group: KwGroup; strength: KwStrength }
-const H_ABOUT = /^(?:about (?:us|the company|the organi[sz]ation|our company|[a-z&\s]{2,30})|who we are|our company|company (?:profile|overview)|benefits|what we offer|perks|why join|equal opportunity|how to apply|diversity)\b/i;
-const H_NICE = /^(?:preferred|good to have|nice to have|desirable|bonus|added advantage|plus points?)\b/i;
-const H_MUST = /^(?:requirements?|qualifications?|skills?(?: required| and experience| & experience)?|key skills|required skills|must haves?|essentials?|what you(?:'ll| will)? bring|what we(?:'re| are) looking for|who you are|you have)\b/i;
-const H_ANY = /^(?:key )?(?:responsibilit|duties|accountabilit|deliverables|scope|the role|your role|role (?:and|&) responsibilit|what you(?:'ll| will) do|job (?:description|summary)|role summary)/i;
-const VERB = /\b(?:lead(?:ing)?|own(?:ing)?|drive|driving|manage|managing|build(?:ing)?|develop(?:ing)?|implement(?:ing)?|oversee(?:ing)?|handle|handling|spearhead(?:ing)?|establish(?:ing)?|run(?:ning)?|deliver(?:ing)?|design(?:ing)?|execut(?:e|ing)|negotiat(?:e|ing)|streamlin(?:e|ing)|optimi[sz](?:e|ing)|defin(?:e|ing)|formulat(?:e|ing)|champion(?:ing)?|creat(?:e|ing)|strengthen(?:ing)?|improv(?:e|ing)|plan(?:ning)?|responsible for|accountable for|set(?:ting)? up|experience (?:in|of|with)|expertise (?:in|of|with)|knowledge of|exposure to|proficiency in|background in|hands[- ]on (?:in|with)|skilled in|understanding of|command (?:of|over)|worked (?:on|with|in)|familiar(?:ity)? with|handled|handling|exposure (?:in|to)|knows?|good at)\s+/gi;
-const PREP = /\s+(?:for|across|in|to|with|of|at|through|using|from|by|on|within|into|that|which|while|as|so|who|where|when|such|like|including|especially|particularly|based|related|oriented|driven)\s+/i;
-const LEADWORDS = new Set('the our an a all overall end-to-end end to strong good proven extensive deep solid sound hands-on hands on working practical thorough in-depth demonstrated excellent prior significant relevant key core day-to-day day to day complete full entire new existing various multiple company business wide global regional'.split(' '));
-const GENERIC1 = new Set('team teams people organisation organization business function functions strategy strategic project projects initiative initiatives process processes operations operation stakeholders stakeholder vendors vendor customers customer company companies results performance policy policies systems system budget budgets plant plants goals objectives targets growth culture quality department departments environment standards best practices practice management leadership'.split(' '));
-const ACRO_SKIP = new Set(['CFO', 'CEO', 'CTO', 'COO', 'CIO', 'CHRO', 'CMO', 'CPO', 'VP', 'SVP', 'AVP', 'GM', 'DGM', 'AGM', 'MD', 'HOD', 'AS', 'IS', 'IT\'S', 'OR', 'IN', 'ON', 'AT', 'TO', 'OF', 'NO', 'SO', 'WE', 'THE', 'AND', 'FOR', 'YOU', 'ALL', 'USA', 'UK', 'US', 'UAE', 'INR', 'USD', 'LPA', 'PDF', 'EOE', 'MR', 'MRS', 'MS', 'DR', 'IST', 'PST', 'GST', 'VAT', 'KPI', 'KPIS', 'KRA', 'LLP', 'PVT', 'LTD', 'INC', 'EXP', 'MIN', 'MAX', 'ETC', 'ASAP', 'WFH', 'WFO', 'HRBP', 'MBA', 'PGDM', 'BE', 'BTECH', 'MTECH', 'CA', 'CFA', 'CMA']);
-const DEGREE_SHOW: Record<string, string> = { btech: 'B.Tech', mtech: 'M.Tech', be: 'B.E.', me: 'M.E.', mba: 'MBA', pgdm: 'PGDM', ca: 'CA', cma: 'CMA', cfa: 'CFA', icwa: 'ICWA', bcom: 'B.Com', mcom: 'M.Com', bsc: 'B.Sc', msc: 'M.Sc' };
-const DEGREEISH = /\b(?:b\.?\s?e|b\.?\s?tech|m\.?\s?tech|mba|pgdm|degree|graduate|bachelor|master|diploma|qualification)\b/i;
-
-
-const TWO = new Set(['HR', 'IT', 'AI', 'ML', 'BI', 'QA', 'QC', 'PR', 'UX', 'UI', 'BD', 'SQ', 'R&D']);
-let aliasSet: Set<string> | null = null;
-/** Every wording the scoring vocabulary knows, lower-cased — a capital word that is one of these is handled by the vocabulary, not mined. */
-function vocabAliases(): Set<string> { if (!aliasSet) { aliasSet = new Set(); for (const e of [...SKILL_ENTRIES, ...INDUSTRY_ENTRIES, ...DEGREE_ENTRIES]) for (const a of e.aliases) aliasSet.add(a.text.toLowerCase()); } return aliasSet; }
-const NOT_TOOLS = new Set('the a an our this that these those we you your i it its is are as and or in on at to of for from with by india indian english hindi hybrid remote onsite office full part time monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december lpa inr usd ctc strong good excellent experience knowledge'.split(' '));
-/** Tools and systems named in a list: "using Spark, Kafka and Airflow", "AWS (S3, Glue, Redshift)", "in Tableau or Power BI". */
-function mineTools(line: string): string[] {
-  const out: string[] = []; const item = (x: string) => { const t = x.replace(/^[\s(]+|[\s).,;:]+$/g, '').trim(); if (t.length < 2 || t.length > 24 || !/^[A-Z]/.test(t) || NOT_TOOLS.has(t.toLowerCase()) || t.split(/\s+/).every((w) => NOT_TOOLS.has(w.toLowerCase())) || citiesIn(t).length || isKnownCompany(t) || /^\d/.test(t)) return; if (!out.some((o) => key(o) === key(t))) out.push(t); };
-  const CAP = '[A-Z][A-Za-z0-9+#.]*(?:\\s[A-Z][A-Za-z0-9+#.]*)?';
-  for (const m of line.matchAll(new RegExp(`\\b(?:using|with|via|through|on|in|such as|like|including|e\\.g\\.?|stack|tools?|technologies)\\s*:?\\s+(${CAP}(?:\\s*(?:,|/|\\bor\\b|\\band\\b|&)\\s*${CAP})*)`, 'g'))) for (const x of m[1].split(/\s*(?:,|\/|\bor\b|\band\b|&)\s*/)) item(x);
-  for (const m of line.matchAll(/\(([^()]{3,80})\)/g)) { const parts = m[1].split(/\s*,\s*/); if (parts.length >= 2 && parts.every((x) => /^[A-Z][A-Za-z0-9+#.]*(?:\s[A-Z][A-Za-z0-9+#.]*)?$/.test(x.trim()))) parts.forEach(item); }
-  return out;
-}
-
-/** "negotiation of long-term agreements" → "negotiation"; "strategic sourcing and category management" → two phrases. */
-function minePhrases(line: string, single = false): string[] {
-  const out: string[] = []; const found = [...line.matchAll(VERB)]; if (!found.length) return out;
-  const m = found[0]; const rest = line.slice((m.index ?? 0) + m[0].length).replace(/\([^)]*\)/g, ' ').split(/[.;:]/)[0];
-  for (const piece of rest.split(/,|\band\b|&|\s\/\s|\bor\b/i)) {
-    const cut = piece.split(PREP)[0]; const toks = tokenize(normalise(cut)).filter((t) => !/^\d+$/.test(t));
-    while (toks.length && (LEADWORDS.has(toks[0]) || isStop(toks[0]))) toks.shift(); while (toks.length && isStop(toks[toks.length - 1])) toks.pop();
-    if (toks.some((t) => /^\d/.test(t))) continue;
-    if (single && toks.length === 1 && toks[0].length >= 5 && !GENERIC1.has(toks[0]) && !isStop(toks[0])) { out.push(toks[0]); continue; }
-    if (toks.length < 2 || toks.length > 3 || toks.every((t) => isStop(t) || GENERIC1.has(t)) || toks.some((t) => t.length < 2) || toks.join(' ').length < 6) continue;
-    if (toks.length === 2 && GENERIC1.has(toks[1]) && toks[1] !== 'management') continue; // "operational excellence" stays, "vendor team" does not
-    out.push(toks.join(' '));
-  }
-  return out;
-}
-
-/** Everything a text asks for, line by line. `fixed` forces one strength (a criterion or a comment sentence already classified). */
-function mine(text: string, fixed?: KwStrength, vocabOnly = false): Hit[] {
-  const hits: Hit[] = []; let section: 'other' | 'must' | 'nice' | 'about' = 'other';
-  for (const raw of splitLines(text)) {
-    const bare = raw.replace(/^[\s*•·▪■●○◦>\-–—\d.)]+/, '').replace(/[:：]\s*$/, '').trim(); if (!bare) continue;
-    const heading = bare.length <= 60 && (/[:：]\s*$/.test(raw) || (bare.split(/\s+/).length <= 5 && !/[.;,]/.test(bare)));
-    if (heading && !fixed) { if (H_ABOUT.test(bare)) { section = 'about'; continue; } if (H_NICE.test(bare)) { section = 'nice'; continue; } if (H_MUST.test(bare)) { section = 'must'; continue; } if (H_ANY.test(bare)) { section = 'other'; continue; } }
-    if (section === 'about' && !fixed) continue;
-    const strength: KwStrength = fixed ?? (OPTIONAL.test(raw) || section === 'nice' ? 'nice' : MUSTY.test(raw) || section === 'must' ? 'must' : 'core');
-    const lineStart = hits.length; const p = prepare(raw); const degreeLine = DEGREEISH.test(raw);
-    for (const e of SKILL_ENTRIES) if (!e.soft && countEntry(p, e) > 0) hits.push({ text: pretty(bestAlias(p, e)), group: 'skill', strength });
-    if (!degreeLine && !vocabOnly) for (const e of INDUSTRY_ENTRIES) if (countEntry(p, e) > 0) hits.push({ text: pretty(bestAlias(p, e)), group: 'industry', strength });
-    if (!vocabOnly) for (const e of DEGREE_ENTRIES) if (!isGenericDegree(e.label) && countEntry(p, e) > 0) { const lab = pretty(bestAlias(p, e)); hits.push({ text: DEGREE_SHOW[lab.toLowerCase()] ?? lab, group: 'degree', strength: strength === 'must' ? 'must' : 'nice' }); }
-    if (vocabOnly) continue;
-    for (const ph of minePhrases(raw, !!fixed)) hits.push({ text: pretty(ph), group: /\b(?:industry|industries|sector|sectors)$/.test(ph) ? 'industry' : 'skill', strength });
-    if (!degreeLine) for (const t of mineTools(raw)) hits.push({ text: t, group: 'skill', strength });
-    if (raw.replace(/[^A-Za-z]/g, '') !== raw.replace(/[^A-Za-z]/g, '').toUpperCase())
-      for (const a of raw.matchAll(/(?<![A-Za-z0-9])([A-Z][A-Z0-9&/]{1,7})(?![A-Za-z0-9a-z])/g)) { const w = a[1]; if (!ACRO_SKIP.has(w) && !NOISE.has(w) && !/^\d+$/.test(w) && !(w.length === 2 && !TWO.has(w)) && !vocabAliases().has(w.toLowerCase())) hits.push({ text: w, group: 'skill', strength }); }
-    // within one line: an industry word that is part of a skill ("Power" in "Power BI"), and an acronym that is part of a longer hit ("BI" in "Power BI"), are not separate keywords
-    const mine1 = hits.slice(lineStart); const words = (t: string) => ` ${stems(tokenize(normalise(t))).join(' ')} `;
-    for (let i = hits.length - 1; i >= lineStart; i--) {
-      const h = hits[i]; const others = mine1.filter((o) => o !== h && key(o.text) !== key(h.text));
-      if ((h.group === 'industry' && others.some((o) => o.group === 'skill' && words(o.text).includes(words(h.text)))) || (h.group === 'skill' && !/\s/.test(h.text) && others.some((o) => o.group === 'skill' && /\s/.test(o.text) && words(o.text).includes(words(h.text)))) || (h.group === 'skill' && /^[A-Z0-9&/]{2,8}$/.test(h.text) && others.some((o) => o.text.length > h.text.length && words(o.text).includes(words(h.text))))) hits.splice(i, 1);
-    }
-  }
-  return hits;
-}
-
 // ------------------------------------------------------------------------------------------------ the suggester
+const WHY: Record<KwFrom, (strength: KwStrength, inTitle: boolean) => string> = {
+  title: () => 'In the job title', criteria: () => 'From the hiring manager’s criteria', comment: () => 'From your comments',
+  jd: (s, inTitle) => (inTitle ? 'The field the job is named after' : s === 'must' ? 'Asked for as essential in the job description' : s === 'nice' ? 'Marked as a plus in the job description' : 'Mentioned in the job description'),
+};
+const SHOW: Record<string, string> = { sic: 'SiC', gan: 'GaN', mtech: 'M.Tech', btech: 'B.Tech', phd: 'PhD', mba: 'MBA', be: 'B.E.', me: 'M.E.', pgdm: 'PGDM', bcom: 'B.Com', mcom: 'M.Com', bsc: 'B.Sc', msc: 'M.Sc', ca: 'CA', cma: 'CMA', cfa: 'CFA', '800vdc': '800VDC', '48vdc': '48VDC' };
+const nice = (label: string) => { const t = label.replace(/\s+/g, ' ').trim(); if (SHOW[t.toLowerCase()]) return SHOW[t.toLowerCase()]; return pretty(t).replace(/\bDC DC\b/gi, 'DC-DC').replace(/\bAC DC\b/gi, 'AC-DC').replace(/\bSIC\b/g, 'SiC').replace(/\bGAN\b/g, 'GaN'); };
+const titleCase = (s: string) => s.replace(/\b([a-z])([a-z]*)\b/g, (m, a: string, r: string) => (/^(?:of|and|for|the|in|&)$/.test(m) ? m : a.toUpperCase() + r));
+const GENERIC_ISH = new Set(['analytics', 'management', 'planning', 'design', 'control', 'quality', 'operations', 'strategy', 'process', 'development', 'reporting', 'compliance', 'sales', 'marketing', 'finance', 'audit', 'risk', 'testing', 'training', 'engineering']);
+/** Industry words too broad to search on. */
+const BROAD_INDUSTRY = new Set(['engineering', 'manufacturing', 'technology', 'services', 'infrastructure', 'consulting']);
+
 export function suggestKeywords(input: KeywordInput): KeywordSet {
   const comments = (input.comments ?? []).map((c) => c.trim()).filter(Boolean);
-  const jd = (input.jdText ?? '').trim(); const hasJd = jd.length >= 40;
-  const all = new Map<string, Keyword & { n: number; at: number }>(); const avoid = new Map<string, Keyword & { n: number; at: number }>();
+  const jd = (input.jdText ?? '').trim(); const hasJd = jd.length >= 40; const company = (input.company ?? '').trim();
+  const all = new Map<string, Keyword & { n: number; at: number; w: number }>(); const avoid = new Map<string, Keyword & { n: number; at: number; w: number }>();
   const rank: Record<KwStrength, number> = { must: 0, core: 1, nice: 2 }; let seq = 0;
-  const put = (m: typeof all, k: Keyword) => {
+  const put = (m: typeof all, k: Keyword, w = 1) => {
     const id = m === avoid ? key(k.text) : `${k.group}:${key(k.text)}`; const cur = m.get(id);
-    if (!cur) m.set(id, { ...k, n: 1, at: seq++ });
-    else { cur.n++; if (rank[k.strength] < rank[cur.strength]) { cur.strength = k.strength; cur.why = k.why; if (cur.from !== 'jd') cur.from = k.from; } }
+    if (!cur) m.set(id, { ...k, n: 1, at: seq++, w });
+    else { cur.n++; cur.w = Math.max(cur.w, w); if (rank[k.strength] < rank[cur.strength]) { cur.strength = k.strength; cur.why = k.why; if (cur.from !== 'jd') cur.from = k.from; } if (k.field) cur.field = true; if (k.alts && !cur.alts) cur.alts = k.alts; }
   };
-  const WHY: Record<KwFrom, (h: Hit) => string> = {
-    title: () => 'In the job title', criteria: () => 'From the hiring manager’s criteria', comment: () => 'From your comments',
-    jd: (h) => (h.strength === 'must' ? 'Asked for as essential in the job description' : h.strength === 'nice' ? 'Marked as a plus in the job description' : 'Mentioned in the job description'),
+  const fromTerm = (t: JdTerm, from: KwFrom, strength: KwStrength): Keyword | null => {
+    if (t.soft || NOISE.has(t.label.toUpperCase()) || t.label.length < 2) return null;
+    // the discipline of a degree ("Mechanical engineering", "Electrical engineering") is an education keyword, not a skill
+    const discipline = t.kind === 'skill' && /^(?:mechanical|electrical|civil|chemical|electronics|instrumentation|computer|electronics and communication|production|industrial) (?:engineering|science)$/i.test(t.label);
+    const group: KwGroup = discipline ? 'degree' : t.kind === 'skill' ? 'skill' : t.kind === 'industry' ? 'industry' : 'degree';
+    if (discipline) strength = 'nice';
+    // a sector's other wordings are spelling variants only ("data centre" / "data center" / "datacenter"), not its neighbours
+    const lw = key(t.label).split(' '); const shares = (a: string) => { const aw = key(a).split(' '); return a.replace(/\s/g, '').toLowerCase() === t.label.replace(/\s/g, '').toLowerCase() || (aw.length === lw.length && aw.filter((w) => lw.includes(w)).length >= aw.length - 1 && aw.length > 1); };
+    const alts = t.entry ? aliasesOf(t.kind, t.entry).map((a) => nice(a)).filter((a, i, arr) => arr.findIndex((b) => key(b) === key(a)) === i && key(a) !== key(t.label) && (t.kind === 'skill' || shares(a))).slice(0, 3) : [];
+    if (t.kind === 'industry' && BROAD_INDUSTRY.has(key(t.label))) return null;
+    return { text: nice(t.label), group, from, strength, why: WHY[from](strength, !!t.inTitle), alts: alts.length ? alts : undefined, field: t.inTitle && t.kind === 'skill' ? true : undefined };
   };
-  const readText = (text: string, from: KwFrom, strength?: KwStrength, vocabOnly = false) => { for (const h of mine(text, strength, vocabOnly)) if (h.text.length >= 2 && !NOISE.has(h.text.toUpperCase())) put(all, { text: h.text, group: h.group, from, strength: h.strength, why: WHY[from](h) }); };
+  const strengthOf = (t: JdTerm, topW: number): KwStrength => (t.nice && !t.must ? 'nice' : t.inTitle || (t.must && t.weight >= 0.55 * topW) ? 'must' : 'core');
+  const readJd = (text: string, from: KwFrom, force?: KwStrength) => {
+    const p = analyseJd(text, from === 'jd' ? input.title : '', { company, noTitle: from !== 'jd' });
+    const topW = Math.max(1, ...p.skills.map((t) => t.weight));
+    for (const t of [...p.skills, ...p.industries, ...p.degrees]) { const st = force ?? strengthOf(t, topW); const k = fromTerm(t, from, t.kind === 'degree' && st === 'core' ? 'nice' : st); if (k) put(all, k, t.weight); }
+    return p;
+  };
 
-  // 1. titles: the mandate's own title first (and what it says), then the job description's heading if it is a different, title-like line
-  const titles = titleVariants(input.title);
-  const jdFirst = hasJd ? splitLines(jd)[0] ?? '' : ''; const jdTitle = (jdFirst.match(/^(?:job title|position|role|designation)\s*[:\-–]\s*(.{3,90})$/i)?.[1] ?? (jdFirst.length <= 70 && jdFirst.split(/\s+/).length <= 8 && !/[.:;!?]$/.test(jdFirst) && LEAD_LEVEL.test(jdFirst) ? jdFirst : '')).trim();
+  // 1. the job description — read by the screening's own reader
+  const prof = hasJd ? readJd(jd, 'jd') : null;
+  const fields = [...all.values()].filter((k) => k.field).map((k) => k.text);
+
+  // 2. titles: the role as titled, its other wordings, the JD's own heading
+  const jdFirst = hasJd ? (jd.split(/\n/).map((l) => l.trim()).find(Boolean) ?? '') : '';
+  const jdTitle = prof?.title && prof.title !== input.title && prof.title.split(/\s+/).length <= 9 && !/[.:;!?]$/.test(prof.title) ? prof.title : (jdFirst.length <= 70 && jdFirst.split(/\s+/).length <= 8 && !/[.:;!?]$/.test(jdFirst) && /(?:head|director|chief|vp|president|manager|engineer|lead|officer)/i.test(jdFirst) ? jdFirst : '');
+  const mine = titleVariants(input.title); const withFields = titleVariants(input.title, { fields });
+  const titles = mine.slice(0, 8);
   if (jdTitle && key(jdTitle) !== key(input.title)) for (const v of titleVariants(jdTitle).slice(0, 3)) if (!titles.some((t) => key(t) === key(v))) titles.push(v);
-  titles.slice(0, MAX.titles).forEach((t, i) => put(all, { text: t, group: 'title', from: 'title', strength: i === 0 ? 'must' : 'core', why: i === 0 ? 'The role as titled' : 'Another way this role is titled' }));
-  readText(input.title.replace(/\([^)]*\)/g, ' '), 'title', 'must', true); // what the title itself says ("Procurement")
-
-  // 2. the job description
-  if (hasJd) readText(jd, 'jd');
+  for (const v of withFields) if (!titles.some((t) => key(t) === key(v))) titles.push(v);
+  titles.slice(0, MAX.titles).forEach((t, i) => put(all, { text: t, group: 'title', from: 'title', strength: i === 0 ? 'must' : 'core', why: i === 0 ? 'The role as titled' : 'Another way this role is titled' }, 10 - i * 0.1));
+  // what the title itself names ("Data Centre") when there is no JD to read
+  if (!hasJd) readJd(input.title.replace(/\([^)]*\)/g, ' '), 'title', 'must');
 
   // 3. the hiring manager's extra criteria (each one is a deliberate ask)
   for (const c of input.criteria ?? []) {
     const text = clean(c.text); if (!text) continue; const strength: KwStrength = c.importance === 'must' ? 'must' : c.importance === 'nice' ? 'nice' : 'core';
-    const before = all.size; readText(text, 'criteria', strength);
-    if (all.size === before && text.split(/\s+/).length <= 5 && !/[.!?;]/.test(text) && !AVOID.test(text)) put(all, { text, group: 'skill', from: 'criteria', strength, why: 'From the hiring manager’s criteria' });
+    const before = all.size; readJd(text, 'criteria', strength);
+    if (all.size === before && text.split(/\s+/).length <= 5 && !/[.!?;]/.test(text) && !AVOID.test(text)) put(all, { text, group: 'skill', from: 'criteria', strength, why: 'From the hiring manager’s criteria' }, 2);
   }
 
   // 4. comments, sentence by sentence — what to look for, what is only a plus, and what to avoid
@@ -210,15 +193,14 @@ export function suggestKeywords(input: KeywordInput): KeywordSet {
   for (const c of comments) for (const s of sentencesOf(c)) {
     if (AVOID.test(s)) avoidS.push(s); else if (OPTIONAL.test(s)) optional.push(s); else if (NEGATED.test(s)) continue; else if (MUSTY.test(s)) musts.push(s); else wanted.push(s);
   }
-  if (musts.length) readText(musts.join('\n'), 'comment', 'must');
-  if (wanted.length) readText(wanted.join('\n'), 'comment', 'core');
-  if (optional.length) readText(optional.join('\n'), 'comment', 'nice');
+  if (musts.length) readJd(musts.join('\n'), 'comment', 'must');
+  if (wanted.length) readJd(wanted.join('\n'), 'comment', 'core');
+  if (optional.length) readJd(optional.join('\n'), 'comment', 'nice');
   const avoidText = avoidS.join('\n');
-  for (const h of mine(avoidText, 'core')) if (h.group !== 'degree' && !NOISE.has(h.text.toUpperCase())) put(avoid, { text: h.text, group: h.group, from: 'comment', strength: 'core', why: 'You noted to avoid this' });
+  if (avoidText) { const p = analyseJd(avoidText, '', { company, noTitle: true }); for (const t of [...p.skills, ...p.industries]) if (!t.soft && !NOISE.has(t.label.toUpperCase())) put(avoid, { text: nice(t.label), group: t.kind === 'industry' ? 'industry' : 'skill', from: 'comment', strength: 'core', why: 'You noted to avoid this' }); }
 
   // 5. employers: named in a comment or criterion (never the hiring company itself); named in an avoid-sentence → avoid
-  const own = (input.company ?? '').trim();
-  const notOwn = (e: string) => !own || !sameCompany(e, own);
+  const notOwn = (e: string) => !company || !sameCompany(e, company);
   const fromComments = [...musts, ...wanted, ...optional].join('\n'); const fromCriteria = (input.criteria ?? []).map((c) => c.text).join('\n');
   for (const e of employersIn(`${fromComments}\n${fromCriteria}`)) if (notOwn(e)) put(all, { text: e, group: 'employer', from: 'comment', strength: 'core', why: 'A company you named' });
   for (const e of employersIn(avoidText)) put(avoid, { text: e, group: 'employer', from: 'comment', strength: 'core', why: 'A company you noted to avoid' });
@@ -231,36 +213,41 @@ export function suggestKeywords(input: KeywordInput): KeywordSet {
   if (!places.length && hasJd) for (const c of citiesIn(jd).slice(0, 2)) addPlace(c, 'The location in the job description', 'jd');
   const avoidPlaces = new Set(citiesIn(avoidText)); const skipPlace = (k: Keyword) => k.group === 'place' && avoidPlaces.has(k.text);
 
-  // a skill found only in "industry" wording, or twice under two groups, is listed once; a skill that is also the title's function is not repeated as a "skill"
-  const industryKeys = new Set([...all.values()].filter((k) => k.group === 'industry').map((k) => key(k.text.replace(/\s+(?:industry|industries|sector)$/i, ''))));
-  for (const [id, k] of all) if (k.group === 'skill' && industryKeys.has(key(k.text.replace(/\s+(?:industry|industries|sector)$/i, '')))) all.delete(id);
-  for (const [id, k] of all) if (k.group === 'industry' && /\s(?:industry|industries|sector)$/i.test(k.text)) { const t = k.text.replace(/\s+(?:industry|industries|sector)$/i, ''); all.delete(id); put(all, { ...k, text: pretty(t.toLowerCase()) }); }
-
-  // "financial planning" next to "financial planning and analysis": the longer one says it
+  // tidy: a skill that is also a sector is listed once (as the sector); a shorter wording next to a longer one of the same thing says nothing more
+  const industryKeys = new Set([...all.values()].filter((k) => k.group === 'industry').map((k) => key(k.text)));
+  for (const [id, k] of all) if (k.group === 'skill' && industryKeys.has(key(k.text))) all.delete(id);
   const skillKeys = [...all.entries()].filter(([, k]) => k.group === 'skill').map(([id, k]) => ({ id, k: ` ${key(k.text)} ` }));
   for (const a of skillKeys) if (a.k.trim().split(' ').length >= 2 && skillKeys.some((b) => b !== a && b.k.length > a.k.length && b.k.includes(a.k))) all.delete(a.id);
+  // a one-word skill that is part of a longer one ("BI" in "Power BI", "Analytics" in "Spend analytics") adds nothing
+  for (const a of skillKeys) { const w = a.k.trim(); if (!w.includes(' ') && (w.length <= 2 || GENERIC_ISH.has(w)) && skillKeys.some((b) => b !== a && b.k.includes(a.k))) all.delete(a.id); }
+  // an industry that is also in the title's field is the field, not "an industry"
+  for (const [id, k] of all) if (k.group === 'industry' && [...all.values()].some((o) => o.group === 'skill' && o.field && key(o.text) === key(k.text))) all.delete(id);
 
-  // order: must → core → nice, then the ones the text says most, then the order they were found in
-  const by = (g: KwGroup, max: number): Keyword[] => [...all.values()].filter((k) => k.group === g && !skipPlace(k)).sort((a, b) => rank[a.strength] - rank[b.strength] || (g === 'title' || g === 'place' ? 0 : b.n - a.n) || a.at - b.at).slice(0, max).map(({ n: _n, at: _a, ...k }) => { void _n; void _a; return k; });
+  // order: must → core → nice, then the heavier first (the JD's own weights), then the order found
+  const by = (g: KwGroup, max: number): Keyword[] => [...all.values()].filter((k) => k.group === g && !skipPlace(k)).sort((a, b) => rank[a.strength] - rank[b.strength] || (g === 'title' || g === 'place' || g === 'employer' ? 0 : b.w - a.w || b.n - a.n) || a.at - b.at).slice(0, max).map(({ n: _n, at: _a, w: _w, ...k }) => { void _n; void _a; void _w; return k; });
   return {
     titles: by('title', MAX.titles), skills: by('skill', MAX.skills), industries: by('industry', MAX.industries), degrees: by('degree', MAX.degrees), employers: by('employer', MAX.employers), places: by('place', MAX.places),
-    avoid: [...avoid.values()].slice(0, MAX.avoid).map(({ n: _n, at: _a, ...k }) => { void _n; void _a; return k; }), commentsRead: comments.length, hasJd,
+    avoid: [...avoid.values()].slice(0, MAX.avoid).map(({ n: _n, at: _a, w: _w, ...k }) => { void _n; void _a; void _w; return k; }), commentsRead: comments.length, hasJd,
   };
 }
 
 // ------------------------------------------------------------------------------------------------ output
 export const idOf = (k: Keyword): string => `${k.group}:${key(k.text)}`;
 const q = (t: string) => (/[\s&]/.test(t) ? `"${t.replace(/"/g, '')}"` : t);
-const orGroup = (list: Keyword[]) => (list.length ? `(${list.map((k) => q(k.text)).join(' OR ')})` : '');
+/** One OR-group: each keyword with its other wordings ("data centre" OR "data center" OR datacenter). */
+const orGroup = (list: Keyword[], withAlts = true, cap = 12) => {
+  const terms: string[] = []; for (const k of list) for (const t of [k.text, ...(withAlts ? k.alts ?? [] : [])]) if (!terms.some((x) => key(x) === key(t))) terms.push(t);
+  return terms.length ? `(${terms.slice(0, cap).map(q).join(' OR ')})` : '';
+};
 /**
- * A Boolean search string for LinkedIn, Naukri and the like: any of the titles AND any of the main skills AND (industry) AND (place), NOT the things to avoid.
- * Employers go in as one more OR-group only when the recruiter has named some. Keywords switched off (`off`) are left out.
+ * A Boolean search string for LinkedIn, Naukri and the like: any of the titles AND the field the job is about AND any of the main skills AND (sector) AND (place), NOT the things to avoid.
+ * Each keyword is searched with its other wordings. Employers go in as one more OR-group only when the recruiter has named some. Keywords switched off (`off`) are left out.
  */
 export function booleanString(set: KeywordSet, off: Set<string> = new Set()): string {
   const on = (l: Keyword[]) => l.filter((k) => !off.has(idOf(k)));
-  const titles = on(set.titles).slice(0, 6); const skills = on(set.skills).filter((k) => k.strength !== 'nice').slice(0, 5);
-  const parts = [orGroup(titles), orGroup(skills), orGroup(on(set.industries).slice(0, 3)), orGroup(on(set.employers).slice(0, 8)), orGroup(on(set.places).slice(0, 4))].filter(Boolean);
-  const not = on(set.avoid).slice(0, 6); const tail = not.length ? ` NOT ${orGroup(not)}` : '';
+  const titles = on(set.titles).slice(0, 8); const skills = on(set.skills).filter((k) => k.strength !== 'nice'); const field = skills.filter((k) => k.field).slice(0, 2); const rest = skills.filter((k) => !k.field).slice(0, 6);
+  const parts = [orGroup(titles, false), orGroup(field), orGroup(rest, false), orGroup(on(set.industries).slice(0, 3)), orGroup(on(set.employers).slice(0, 8), false), orGroup(on(set.places).slice(0, 4), false)].filter(Boolean);
+  const not = on(set.avoid).slice(0, 6); const tail = not.length ? ` NOT ${orGroup(not, false)}` : '';
   return parts.join(' AND ') + tail;
 }
 /** Every switched-on keyword, one comma-separated line per group — for pasting into a portal's keyword box. */

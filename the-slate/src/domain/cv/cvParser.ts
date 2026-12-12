@@ -42,6 +42,8 @@ const SKILL_WORD = /\b(?:management|strategy|strategic|negotiation|sourcing|proc
 
 // ------------------------------------------------------------------------------------------------ small helpers
 const cleanLine = (s: string) => s.replace(/[•▪●◦➢✓✔·▪●•◦➢✓]/g, '-').replace(/\t+| {3,}/g, ' | ').replace(/(?:\s*\|\s*){2,}/g, ' | ').replace(/\s+/g, ' ').trim();
+/** A CV's text as the reader sees it: one cleaned line per entry, empty and rule lines dropped. */
+export const cvLines = (rawText: string): string[] => rawText.split(/\n+/).map(cleanLine).filter((l) => l && !/^[|\-–—\s]+$/.test(l));
 const trimEdge = (s: string) => s.replace(/^[\s,;:.|\-–—@/]+|[\s,;:.|\-–—@/]+$/g, '').replace(/\s+/g, ' ');
 const wordsOf = (s: string) => s.split(/\s+/).filter(Boolean);
 const titleCase = (s: string) => s.replace(/\p{L}[\p{L}'’.-]*/gu, (w) => (w.length > 1 && w === w.toUpperCase() ? w.charAt(0) + w.slice(1).toLowerCase() : w));

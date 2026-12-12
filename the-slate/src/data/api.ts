@@ -1,6 +1,7 @@
 import { supabase, must, friendlyError } from '../lib/supabase';
 import { jdStore, cvStore, safeName, docMime } from '../lib/storage';
 import { mergeSettings } from '../lib/settings';
+import { levelLabel } from '../domain/titleLevel';
 import type { Activity, Agency, AppNotification, Candidate, CandidateFile, Comment, ConfigKind, ConfigOption, MandateAgency, MandateDocument, MandateRow, PipelineRow,
   FitScoreFull, FitScoreRow, MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
 import type { MandateInput } from '../domain/nl/mandateParser';
@@ -20,10 +21,12 @@ async function all<T>(build: (from: number, to: number) => PromiseLike<{ data: T
   }
 }
 
+const titled = (m: MandateRow): MandateRow => ({ ...m, level: levelLabel(m.title) });
 export const api = {
   // ---------------------------------------------------------------- mandates
-  mandates: () => all<MandateRow>((a, b) => supabase.from('v_mandate_overview').select('*').order('created_at', { ascending: false }).range(a, b)),
-  mandate: async (id: string) => (await must(supabase.from('v_mandate_overview').select('*').eq('id', id).maybeSingle())) as MandateRow | null,
+  // the level is read from the job title (no separate hiring level any more); the stored value is left alone in the database
+  mandates: async () => (await all<MandateRow>((a, b) => supabase.from('v_mandate_overview').select('*').order('created_at', { ascending: false }).range(a, b))).map(titled),
+  mandate: async (id: string) => { const r = (await must(supabase.from('v_mandate_overview').select('*').eq('id', id).maybeSingle())) as MandateRow | null; return r ? titled(r) : null; },
   saveMandate: async (input: Partial<MandateInput> & { id?: string }) => (await must(supabase.rpc('slate_save_mandate', { p: input }))) as string,
   setMandateStatus: async (id: string, status: 'active' | 'on_hold' | 'closed' | 'cancelled', note: string | null) => {
     const now = new Date().toISOString();
@@ -132,10 +135,13 @@ export const api = {
   },
   addComment: async (c: { mandateId: string | null; candidateId?: string | null; body: string }) => { await must(supabase.from('comments').insert({ mandate_id: c.mandateId, candidate_id: c.candidateId ?? null, body: c.body.trim() }).select('id').single()); },
   steps: (f: { mandateId?: string; candidateId?: string }) => {
-    let q = supabase.from('steps').select('id,scope,mandate_id,candidate_id,seq,phase,title,hint,status,due_date,follow_up_date,note,completed_at').order('seq');
+    let q = supabase.from('steps').select('id,scope,mandate_id,candidate_id,seq,phase,title,hint,status,due_date,follow_up_date,note,completed_at,is_adhoc').order('seq');
     if (f.candidateId) q = q.eq('candidate_id', f.candidateId); else if (f.mandateId) q = q.eq('mandate_id', f.mandateId).eq('scope', 'mandate');
     return must(q) as Promise<Step[]>;
   },
+  /** A checklist step the recruiter adds to a candidate (it belongs to one of the candidate's mandates). */
+  addStep: async (a: { mandateId: string; candidateId: string; title: string; dueDate?: string | null; seq: number }) => { await must(supabase.from('steps').insert({ scope: 'candidate', mandate_id: a.mandateId, candidate_id: a.candidateId, seq: a.seq, phase: 'Added by you', title: a.title.trim(), is_adhoc: true, status: 'todo', due_date: a.dueDate || null }).select('id').single()); },
+  deleteStep: async (id: string) => { await must(supabase.from('steps').delete().eq('id', id).select('id').single()); },
   setStep: async (id: string, patch: { status?: Step['status']; due_date?: string | null; note?: string | null }) => {
     const p: Record<string, unknown> = { ...patch };
     if (patch.status) p.completed_at = patch.status === 'done' ? new Date().toISOString() : null;
