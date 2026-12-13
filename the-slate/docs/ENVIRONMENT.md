@@ -36,7 +36,7 @@
 | Component | Identifier |
 |---|---|
 | Supabase project | `hiring-copilot` · ref `ebwfqgcxxwwselvfxcdc` · region ap-south-1 · **Free plan** |
-| Vercel project | `hiring-copilot` (team `nayneessnh6`) · domains `the-slate-project-nayneessh6.vercel.app` (main, from 13 Dec 2026), `hiring-copilot-nayneessnh6.vercel.app`, `hiring-copilot-seven.vercel.app` |
+| Vercel project | `hiring-copilot` (team `nayneessnh6`) · domains `the-slate-project-nayneessh6.vercel.app` (main, from 13 Dec 2026); `hiring-copilot-nayneessnh6.vercel.app` and `hiring-copilot-seven.vercel.app` redirect to it. End-to-end runs against production must use the new address |
 | GitHub | `Nayneessh/All-Claude-work`, folder `the-slate/`, branch `claude/kind-carson-0izo71` |
 | Edge functions | `notify`, `backup`, `slate-parse`, `send-reminders` (all `verify_jwt=false`, self-authenticating) |
 | Cron jobs | `slate-notify-5min`, `slate-backup-daily` (20:30 UTC = 02:00 IST), legacy `send-reminders-5min` |
