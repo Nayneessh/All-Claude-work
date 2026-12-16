@@ -1,8 +1,34 @@
 import { addDays, dow, fromMin, toMin, type DateStr, type TimeStr } from '../lib/time';
-import type { Repeat } from './types';
+import { DIFFICULTIES, type Difficulty, type Repeat } from './types';
 import { parseDatePhrase } from './nl/common';
 
-export interface QuickTask { title: string; start_date: DateStr; due_time: TimeStr | null; repeat: Repeat; rec_days: number[] | null; est_minutes: number | null; reminder_time: TimeStr | null; hints: string[] }
+export interface QuickTask { title: string; start_date: DateStr; due_time: TimeStr | null; repeat: Repeat; rec_days: number[] | null; est_minutes: number | null; reminder_time: TimeStr | null; /** easy / moderate / focus / extra focus written in the line; null when none was */ difficulty: Difficulty | null; hints: string[] }
+
+// ---- the effort word: "easy", "moderate", "focus" or "extra focus" at the start or the end of the line ("Focus: draft the note", "Call Rahul 4pm easy", "(extra focus) Review CVs")
+const EFFORT = '(extra[\\s_-]*focus|focus|easy|moderate)';
+const EFFORT_OF = (w: string): Difficulty => (/extra/i.test(w) ? 'extra_focus' : (w.toLowerCase() as Difficulty));
+/** "Focus group", "focus on pipeline" … are task wording, not an effort level — unless the word is set apart by a colon, dash, comma or brackets. */
+const FOCUS_NOUN = /^(on|group|groups|area|areas|time|session|sessions|point|points|keyword|keywords|mode|block|blocks)\b/i;
+const LINK_WORD = /(?:^|\s)(?:for|on|with|my|the|of|to|a|an|and|in|at|it|your|our|their)$/i;
+const SEP = '[:\\-–—,|]';
+const hasText = (s: string) => /[\p{L}\p{N}]/u.test(s);
+/** Reads the effort word off one line (dates and times already removed). Nothing is read when the word would leave no task behind. */
+export function readEffort(line: string): { rest: string; difficulty: Difficulty } | null {
+  const s = line.replace(/\s+/g, ' ').trim();
+  const lead = s.match(new RegExp(`^([\\[(])?\\s*${EFFORT}\\s*([\\])])?(\\s*${SEP}+\\s*|\\s+)(.+)$`, 'i'));
+  if (lead) {
+    const set = !!lead[1] || !!lead[3] || /\S/.test(lead[4]); // brackets or punctuation around the word
+    const rest = lead[5].trim();
+    if (hasText(rest) && (set || !/^focus$/i.test(lead[2]) || !FOCUS_NOUN.test(rest))) return { rest, difficulty: EFFORT_OF(lead[2]) };
+  }
+  const tail = s.match(new RegExp(`^(.+?)(\\s*${SEP}+\\s*[(\\[]?\\s*|\\s*[(\\[]\\s*|\\s+)${EFFORT}\\s*[)\\]]?\\s*[.!]?$`, 'i'));
+  if (tail) {
+    const set = /[^\s]/.test(tail[2]); // a separator or an opening bracket before the word
+    const rest = tail[1].trim().replace(/[\s,;:\-–—|(\[]+$/, '');
+    if (hasText(rest) && (set || !LINK_WORD.test(rest))) return { rest, difficulty: EFFORT_OF(tail[3]) };
+  }
+  return null;
+}
 const WD: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 const WD_RE = '(sun|mon|tue|wed|thu|fri|sat)[a-z]*';
 
@@ -43,6 +69,9 @@ export function parseQuickTask(raw: string, today: DateStr, opts: { deadlineLead
   let reminder: TimeStr | null = null;
   if (time) { reminder = deadline ? fromMin(Math.max(0, toMin(time) - (opts.deadlineLeadMin ?? 30))) : time; hints.push(deadline ? `due ${time}, reminder ${reminder}` : `at ${time}`); }
 
+  // effort word (after the dates and times are out, so "Call Rahul easy tomorrow 4pm" and "Focus: Call Rahul 4pm" both work)
+  let difficulty: Difficulty | null = null;
+  { const e = readEffort(t); if (e) { t = ` ${e.rest} `; difficulty = e.difficulty; const d = DIFFICULTIES.find((x) => x.value === e.difficulty)!; hints.push(`${d.label.toLowerCase()} · ${d.points} points`); } }
   const title = t.replace(/\s+/g, ' ').replace(/\s+([.,;!?])/g, '$1').replace(/^[\s,;:.\-–]+|[\s,;:.\-–]+$/g, '').replace(/\b(?:on|at|by|for|every)$/i, '').trim();
-  return { title: title || raw.trim().replace(/[.]+$/, ''), start_date: date, due_time: time, repeat, rec_days: rec, est_minutes: est, reminder_time: reminder, hints };
+  return { title: title || raw.trim().replace(/[.]+$/, ''), start_date: date, due_time: time, repeat, rec_days: rec, est_minutes: est, reminder_time: reminder, difficulty, hints };
 }

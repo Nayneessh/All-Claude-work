@@ -4,7 +4,7 @@ import { parseQuickTask, type QuickTask } from './quickTask';
 /**
  * Turns a pasted list into separate tasks. Handles lists copied from Word, Notion, Excel, e-mail, WhatsApp or a notebook:
  * bullets (- * • ▪ ◦ ☐), numbering (1.  2)  (3)), markdown / Word checkboxes ([ ] [x] ☐ ☑) are removed; empty lines and headings ("Monday's list:") are skipped.
- * Each line then goes through the same reader as the quick-add box, so "Call Rahul tomorrow 4pm" keeps its date and time.
+ * Each line then goes through the same reader as the quick-add box, so "Call Rahul tomorrow 4pm" keeps its date and time, and an effort word ("easy", "moderate", "focus", "extra focus") at the start or end of the line sets the task's difficulty and points.
  */
 /** \r\n, \r, \n and the Unicode line / paragraph separators that some editors put into pasted text */
 const LINE_BREAK = new RegExp(`\\r\\n|\\r|\\n|[${String.fromCharCode(0x2028)}${String.fromCharCode(0x2029)}]`);
@@ -35,7 +35,7 @@ export function planTasks(text: string, today: DateStr): TaskPlan {
     if (tasks.length >= MAX_PASTED_TASKS) { skipped.push({ line, why: 'too many' }); continue; }
     const q = parseQuickTask(line, today); const title = q.title.trim();
     // the reader falls back to the whole line when nothing is left after removing the date/time words — such a line has no task in it ("tomorrow 4pm")
-    const scheduled = q.start_date !== today || !!q.due_time || q.repeat !== 'once' || q.est_minutes !== null;
+    const scheduled = q.start_date !== today || !!q.due_time || q.repeat !== 'once' || q.est_minutes !== null || q.difficulty !== null;
     if (!title || (scheduled && title.toLowerCase().replace(/[.]+$/, '') === line.toLowerCase().replace(/[.]+$/, '') && line.split(' ').length <= 3)) { skipped.push({ line, why: 'no title' }); continue; }
     tasks.push({ ...q, title: title.slice(0, MAX_TITLE), line, truncated: title.length > MAX_TITLE });
   }

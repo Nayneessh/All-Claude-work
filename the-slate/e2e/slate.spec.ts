@@ -95,6 +95,30 @@ test('mandate: create with every field, consultant, JD; appears as a card with c
   expect(data!.consultants).toEqual([`${T} Search Partners`]); expect(data!.jd_file_name).toBe('jd-v1.pdf'); expect(data!.last_activity_at).toBeTruthy();
 });
 
+test('mandate: the priority changes with one click — Low, Medium, High, Critical — and nothing but the priority changes', async ({ page }) => {
+  const db = await dbClient(); const row = async () => (await db.from('v_mandate_overview').select('id,urgency,status,positions,location,started_on,target_close,last_activity_at,candidate_total').like('title', `${T}%`).single()).data!;
+  const before = await row(); expect(before.urgency).toBe('Critical');
+  await openMenu(page, 'Mandates'); await page.getByRole('button', { name: new RegExp(`${T} Chief Financial Officer`) }).first().click();
+  const group = page.getByRole('radiogroup', { name: 'Priority' }); await expect(group).toBeVisible();
+  await expect(group.getByRole('radio')).toHaveCount(4); await expect(group.getByRole('radio', { name: 'Critical' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: 'Change status' })).toBeVisible(); // the status button is untouched
+  for (const level of ['Low', 'Medium', 'High', 'Critical'] as const) {
+    await group.getByRole('radio', { name: level }).click();
+    await expect(group.getByRole('radio', { name: level })).toHaveAttribute('aria-checked', 'true'); await expect(page.getByText(`Priority set to ${level}`).first()).toBeVisible();
+    await expect.poll(async () => (await row()).urgency).toBe(level);
+    if (level === 'Low') { const low = await row(); expect({ ...low, urgency: before.urgency }, 'only the priority changed — not the status, dates, positions or the idle clock').toEqual(before); }
+  }
+  await page.reload(); await expect(page.getByRole('radiogroup', { name: 'Priority' }).getByRole('radio', { name: 'Critical' })).toHaveAttribute('aria-checked', 'true'); // it is stored, not just shown
+  // the list, the filter and the edit form agree with it
+  await group.getByRole('radio', { name: 'High' }).click(); await expect(page.getByText('Priority set to High').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click(); await expect(page.getByLabel('Urgency')).toHaveValue('High'); await page.keyboard.press('Escape');
+  await openMenu(page, 'Mandates'); await expect(page.getByRole('button', { name: new RegExp(`${T} Chief Financial Officer`) }).first()).toContainText('High');
+  await page.screenshot({ path: 'test-results/shots/mandate-priority.png', fullPage: false });
+  // put it back — the next tests rely on this mandate being Critical (its card band)
+  await page.getByRole('button', { name: new RegExp(`${T} Chief Financial Officer`) }).first().click(); await page.getByRole('radiogroup', { name: 'Priority' }).getByRole('radio', { name: 'Critical' }).click();
+  await expect.poll(async () => (await row()).urgency).toBe('Critical');
+});
+
 test('mandate: opening a card right after typing in search still opens it, even when the next page loads slowly', async ({ page }) => {
   // Regression: the debounced search→URL sync used to fire while the (slow) detail page was loading and dragged the user back to the list.
   await page.route(/MandateDetail-[^/]*\.js/, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
@@ -932,6 +956,31 @@ test('The Slate: pasting a list opens "Add many tasks" — Enter turns every lin
   await dlg.getByLabel('Tasks, one per line').fill(`${T} Typed one`); await dlg.getByLabel('Tasks, one per line').press('Shift+Enter'); await dlg.getByLabel('Tasks, one per line').pressSequentially(`${T} Typed two`);
   await expect(dlg.getByRole('status')).toContainText('2 tasks will be added'); await dlg.getByRole('button', { name: 'Add 2 tasks' }).click(); await expect(page.getByText('Added 2 tasks')).toBeVisible();
   expect((await db.from('slate_tasks').select('id').like('title', `${T} Typed %`)).data).toHaveLength(2);
+});
+
+test('The Slate: easy / moderate / focus / extra focus written in a line sets the effort — colour and points — for a pasted list and for quick add', async ({ page }) => {
+  const db = await dbClient(); await openMenu(page, 'The Slate'); await expect(page.getByLabel('Add a task')).toBeVisible();
+  const list = [`Easy: ${T} Eff A tomorrow at 8 PM`, `Moderate - ${T} Eff B`, `${T} Eff C at 4pm focus`, `(extra focus) ${T} Eff D`, `Focus group with ${T} Eff F`].join('\n');
+  await pasteInto(page, 'input[aria-label="Add a task"]', list);
+  const dlg = page.getByRole('dialog', { name: 'Add many tasks' }); await expect(dlg).toBeVisible(); const prev = dlg.getByLabel('Preview');
+  await expect(prev.locator('.many-row')).toHaveCount(5);
+  const chip = (n: string) => prev.locator('.many-row').filter({ hasText: `Eff ${n}` }).locator('.effort-chip');
+  await expect(chip('A')).toHaveText(/Easy · 5/); await expect(chip('B')).toHaveText(/Moderate · 10/); await expect(chip('C')).toHaveText(/Focus · 20/); await expect(chip('D')).toHaveText(/Extra Focus · 30/);
+  await expect(chip('F'), 'a "Focus group" is a meeting, not an effort level').toHaveCount(0);
+  await expect(prev.locator('.many-row').filter({ hasText: 'Eff A' })).not.toContainText('Easy:'); // the word is taken out of the title
+  await page.waitForTimeout(700); /* after the dialog's fade-in has finished */
+  expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the preview, with its coloured effort chips, is readable').toEqual([]);
+  await page.screenshot({ path: 'test-results/shots/slate-effort-words.png', fullPage: false });
+  await dlg.getByLabel('Tasks, one per line').press('Enter'); await expect(page.getByText('Added 5 tasks')).toBeVisible(); await expect(dlg).toHaveCount(0);
+  const { data: rows } = await db.from('slate_tasks').select('title,difficulty,xp,due_time').like('title', `%${T} Eff %`).order('title');
+  expect(rows!.map((r) => [r.title, r.difficulty, r.xp])).toEqual([[`${T} Eff A`, 'easy', 5], [`${T} Eff B`, 'moderate', 10], [`${T} Eff C`, 'focus', 20], [`${T} Eff D`, 'extra_focus', 30], [`Focus group with ${T} Eff F`, 'moderate', 10]]);
+  expect(rows![0].due_time).toBe('20:00:00'); expect(rows![2].due_time).toBe('16:00:00');
+  // coloured by effort in the list (today's task: focus = amber), and the same words work in the quick-add box
+  const c = page.locator('.task').filter({ hasText: `${T} Eff C` }); await expect(c).toBeVisible(); await expect(c.locator('i.diff')).toHaveCSS('background-color', 'rgb(232, 169, 58)'); await expect(c).toContainText('focus');
+  await page.getByLabel('Add a task').fill(`Extra focus: ${T} Eff Q`); await page.getByLabel('Add a task').press('Enter'); await expect(page.getByText(/Extra Focus \(30 points\)/)).toBeVisible();
+  const { data: q } = await db.from('slate_tasks').select('title,difficulty,xp').eq('title', `${T} Eff Q`).single(); expect(q).toMatchObject({ difficulty: 'extra_focus', xp: 30 });
+  // ticking it done earns its points: the dashboard's points follow the level, not a flat number
+  await page.locator('.task').filter({ hasText: `${T} Eff Q` }).getByRole('checkbox').click(); await expect.poll(async () => (await db.from('slate_done').select('task_id')).data?.length ?? 0).toBeGreaterThan(0);
 });
 
 test('The Slate: opens on your tasks — the dashboard slides in from the right only when asked', async ({ page }) => {

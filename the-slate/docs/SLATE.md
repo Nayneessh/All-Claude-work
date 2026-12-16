@@ -9,6 +9,19 @@
 ## Adding many tasks at once
 **Paste a list** into the quick-add box (or press **Paste a list**) and the *Add many tasks* dialog opens with **one task per line**, previewed live. Bullets, numbers and checkboxes (`1.`, `2)`, `-`, `•`, `- [ ]`) are removed; blank lines and headings with no task are skipped (and counted). Times and dates in a line are understood as in quick-add (*"Call Rahul tomorrow at 4 PM"*). **Enter** (or **Add N tasks**) creates them all in one request; **Shift+Enter** is a new line. Up to 200 per paste; titles are cut at 200 characters. A single pasted line is just a normal quick-add. Code: `src/domain/taskList.ts` (+23 tests), `AddManyTasks.tsx`.
 
+### Effort words — easy · moderate · focus · extra focus (13 Dec 2026)
+Write the effort **at the start or the end of a line** (or in brackets), in a pasted list and in the quick-add box alike. It sets the task's difficulty, so the task is coloured by it (easy green · moderate blue · focus amber · extra focus red) and earns its points when ticked done: **5 · 10 · 20 · 30**. The word is taken out of the title, and the preview shows it as a coloured chip (*Focus · 20*) before you add.
+
+| You write | You get |
+|---|---|
+| `Easy: Send the JD to Infinx 4 PM` | "Send the JD to Infinx", easy, 4 PM, 5 points |
+| `Moderate - Review 3 CVs tomorrow 11am` | moderate, tomorrow 11:00, 10 points |
+| `Map the market extra focus` · `(extra focus) Map the market` | extra focus, 30 points |
+| `Call Rahul 4pm focus` | focus, 4 PM, 20 points |
+| no word | moderate, 10 points — exactly as before |
+
+Capital letters, `extra-focus` and `extra_focus` all work. Words that are part of the task are **not** read as an effort: *Focus group with Infinx*, *Focus on the pipeline*, *Block time for focus*, *Take it easy*, *Review the focus areas* — unless you set the word apart with a colon, dash, comma or brackets (`Focus: on the pipeline`). A line that is only the word (or the word and a date) stays a task called "Focus". The stored points (`xp`) are set from the level, the same as the detailed form does. Code: `readEffort` in `src/domain/quickTask.ts` (+8 tests), `taskList.ts`, `AddManyTasks.tsx`.
+
 ## Ticking a task done
 | Where | How |
 |---|---|

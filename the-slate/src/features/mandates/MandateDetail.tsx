@@ -25,7 +25,8 @@ import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
 import { useCvIntake } from '../talent/CvIntake';
 import { MandateForm } from './MandateForm';
-import { bandStyle, stateChip, urgencyChip } from './MandateCard';
+import { bandStyle, stateChip } from './MandateCard';
+import { PriorityPicker } from './PriorityPicker';
 
 type Tab = 'candidates' | 'workflow' | 'activity' | 'comments';
 
@@ -141,7 +142,8 @@ export default function MandateDetail() {
           <span className="tag">{BAND_META[band.primary].label}</span>
         </div>
         {band.secondary.length > 0 && <div className="band-sub">{band.secondary.map((s) => <i key={s} style={{ ['--c' as string]: `var(${BAND_META[s].colorVar})` }} title={BAND_META[s].hint} />)}</div>}
-        <div className="row wrap" style={{ padding: '10px 20px', gap: 8 }}>{stateChip(clock, m)}{urgencyChip(m.urgency)}{band.secondary.map((s) => <Chip key={s}>{BAND_META[s].label}</Chip>)}{m.waiting_on && <Chip tone="amber">Waiting on {m.waiting_on}</Chip>}{m.status_note && <span className="small muted">“{m.status_note}”</span>}</div>
+        <div className="row wrap" style={{ padding: '10px 20px', gap: 8 }}>{stateChip(clock, m)}{band.secondary.map((s) => <Chip key={s}>{BAND_META[s].label}</Chip>)}{m.waiting_on && <Chip tone="amber">Waiting on {m.waiting_on}</Chip>}{m.status_note && <span className="small muted">“{m.status_note}”</span>}</div>
+        <div style={{ padding: '0 20px 12px' }}><PriorityPicker id={m.id} value={m.urgency} /></div>
       </div>
 
       {clock.state !== 'closed' && clock.alerts.length > 0 && (

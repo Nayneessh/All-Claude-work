@@ -5,7 +5,7 @@ import { useAction, useSettings } from '../../data/hooks';
 import { parseQuickTask } from '../../domain/quickTask';
 import { slateStats } from '../../domain/slateStats';
 import { looksLikeList } from '../../domain/taskList';
-import type { Task } from '../../domain/types';
+import { DIFFICULTIES, type Task } from '../../domain/types';
 import type { DateStr } from '../../lib/time';
 import { fmtTime } from '../../lib/time';
 import { Icon, Loading, ErrorBox, Seg } from '../../ui/kit';
@@ -37,8 +37,8 @@ export default function SlatePage() {
     const v = text.trim(); if (!v) return;
     const q = parseQuickTask(v, d.today);
     const ok = await run(() => api.saveTask({ title: q.title, start_date: q.start_date, due_time: q.due_time, repeat: q.repeat, rec_days: q.rec_days, est_minutes: q.est_minutes ?? 30, reminder_time: q.reminder_time,
-      followup_minutes: q.reminder_time ? settings.defaultFollowupMinutes : null } as never), { invalidate: [['slate']] });
-    if (ok) { setText(''); toast.ok(`Added “${q.title}”${q.due_time ? ` · ${fmtTime(q.due_time)}` : ''}${q.start_date !== d.today ? ` · ${q.start_date}` : ''}${q.repeat !== 'once' ? ' · repeats' : ''}`); }
+      difficulty: q.difficulty ?? 'moderate', xp: DIFFICULTIES.find((x) => x.value === (q.difficulty ?? 'moderate'))?.points ?? 10, followup_minutes: q.reminder_time ? settings.defaultFollowupMinutes : null } as never), { invalidate: [['slate']] });
+    if (ok) { setText(''); toast.ok(`Added “${q.title}”${q.due_time ? ` · ${fmtTime(q.due_time)}` : ''}${q.start_date !== d.today ? ` · ${q.start_date}` : ''}${q.repeat !== 'once' ? ' · repeats' : ''}${q.difficulty ? ` · ${DIFFICULTIES.find((x) => x.value === q.difficulty)?.label} (${DIFFICULTIES.find((x) => x.value === q.difficulty)?.points} points)` : ''}`); }
   }
   const edit = (task: Task, occ?: OccRef) => setForm({ task, occ });
   return (

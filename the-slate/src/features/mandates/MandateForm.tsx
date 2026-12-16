@@ -97,7 +97,7 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
             <Field label="Reporting to" flag={flag('reporting_to')} missing={miss('reporting_to')}><TextInput value={f.reporting_to} onChange={(e) => set('reporting_to', e.target.value)} maxLength={120} /></Field>
             <Field label="Span of control" missing={miss('span')} hint="Team size / reportees"><TextInput value={f.span} onChange={(e) => set('span', e.target.value)} maxLength={80} /></Field>
             <Field label="Budget" flag={flag('budget')} missing={miss('budget')}><TextInput value={f.budget} onChange={(e) => set('budget', e.target.value)} maxLength={80} placeholder="e.g. 80 lakhs" /></Field>
-            <Field label="Urgency" flag={flag('urgency')}><Select value={f.urgency} onChange={(e) => set('urgency', e.target.value as Urgency)} options={URGENCIES} /></Field>
+            <Field label="Priority (urgency)" flag={flag('urgency')}><Select value={f.urgency} onChange={(e) => set('urgency', e.target.value as Urgency)} options={URGENCIES} /></Field>
             <Field label="Mandate received date"><TextInput type="date" value={f.received_on} onChange={(e) => set('received_on', e.target.value)} /></Field>
             <Field label="Work start date" hint="Starts the 30-day activity clock" flag={flag('started_on')} missing={miss('started_on')}><TextInput type="date" value={f.started_on} onChange={(e) => set('started_on', e.target.value)} /></Field>
             <Field label="Target close date" error={errors.target_close} flag={flag('target_close')} missing={miss('target_close')}><TextInput type="date" value={f.target_close} onChange={(e) => set('target_close', e.target.value)} /></Field>

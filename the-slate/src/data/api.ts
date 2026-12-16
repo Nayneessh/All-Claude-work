@@ -28,6 +28,8 @@ export const api = {
   mandates: async () => (await all<MandateRow>((a, b) => supabase.from('v_mandate_overview').select('*').order('created_at', { ascending: false }).range(a, b))).map(titled),
   mandate: async (id: string) => { const r = (await must(supabase.from('v_mandate_overview').select('*').eq('id', id).maybeSingle())) as MandateRow | null; return r ? titled(r) : null; },
   saveMandate: async (input: Partial<MandateInput> & { id?: string }) => (await must(supabase.rpc('slate_save_mandate', { p: input }))) as string,
+  /** Changes only the priority (stored as `urgency`: Low / Medium / High / Critical). Nothing else on the mandate is touched, and it is not counted as activity (the idle clock is not reset). */
+  setMandateUrgency: async (id: string, urgency: 'Low' | 'Medium' | 'High' | 'Critical') => { await must(supabase.from('mandates').update({ urgency }).eq('id', id).select('id').single()); },
   setMandateStatus: async (id: string, status: 'active' | 'on_hold' | 'closed' | 'cancelled', note: string | null) => {
     const now = new Date().toISOString();
     const patch: Record<string, unknown> = { status, status_note: note, status_changed_at: now };

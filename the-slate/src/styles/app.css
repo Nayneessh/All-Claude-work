@@ -349,3 +349,5 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 /* ---------- dashboard: joiners (left) and what stands out (right), side by side at the top; each card fills its half ---------- */
 .top-pair > div { display: flex; } .top-pair > div > section { flex: 1; min-width: 0; }
 .top-pair .insights { grid-template-columns: 1fr; } @media (min-width: 1500px) { .top-pair .insights { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* the effort a pasted line was read as (easy / moderate / focus / extra focus), coloured like the task will be */
+.effort-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap; color: var(--text); background: var(--surface-2); border: 1px solid var(--ec, var(--line-2)); height: 22px; }

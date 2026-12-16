@@ -32,3 +32,36 @@ describe('quick task entry', () => {
   });
   it('never returns an empty title', () => { expect(parseQuickTask('tomorrow', TODAY).title).toBe('tomorrow'); });
 });
+
+describe('effort word — easy / moderate / focus / extra focus', () => {
+  const eff = (s: string) => { const t = parseQuickTask(s, TODAY); return [t.title, t.difficulty, t.due_time] as const; };
+  it('in front of the task, with or without a colon or dash', () => {
+    expect(eff('Focus: draft the Infinx note')).toEqual(['draft the Infinx note', 'focus', null]);
+    expect(eff('Extra focus - review the shortlist')).toEqual(['review the shortlist', 'extra_focus', null]);
+    expect(eff('easy call Rahul')).toEqual(['call Rahul', 'easy', null]);
+    expect(eff('Moderate: send the JD')).toEqual(['send the JD', 'moderate', null]);
+    expect(eff('(extra focus) Map the market')).toEqual(['Map the market', 'extra_focus', null]);
+    expect(eff('[Focus] Map the market')).toEqual(['Map the market', 'focus', null]);
+  });
+  it('at the end of the task, and around a time', () => {
+    expect(eff('Review 3 CVs at 4pm focus')).toEqual(['Review 3 CVs', 'focus', '16:00']);
+    expect(eff('Call Rahul 4 pm - easy')).toEqual(['Call Rahul', 'easy', '16:00']);
+    expect(eff('Pipeline review (extra focus)')).toEqual(['Pipeline review', 'extra_focus', null]);
+    expect(eff('Call Rahul easy tomorrow at 10am')).toMatchObject(['Call Rahul', 'easy', '10:00']);
+    expect(eff('Focus: call Rahul tomorrow 4pm')).toEqual(['call Rahul', 'focus', '16:00']);
+  });
+  it('every spelling of the four levels, any case', () => {
+    expect(parseQuickTask('EXTRA FOCUS: a', TODAY).difficulty).toBe('extra_focus'); expect(parseQuickTask('extra-focus: a', TODAY).difficulty).toBe('extra_focus'); expect(parseQuickTask('Extra_Focus: a', TODAY).difficulty).toBe('extra_focus');
+    expect(parseQuickTask('EASY: a', TODAY).difficulty).toBe('easy'); expect(parseQuickTask('Moderate: a', TODAY).difficulty).toBe('moderate'); expect(parseQuickTask('FOCUS: a', TODAY).difficulty).toBe('focus');
+  });
+  it('words that are part of the task are not an effort level', () => {
+    expect(eff('Focus group with Infinx at 3pm')).toEqual(['Focus group with Infinx', null, '15:00']);
+    expect(eff('Focus on the pipeline review')).toEqual(['Focus on the pipeline review', null, null]);
+    expect(eff('Block time for focus')).toEqual(['Block time for focus', null, null]);
+    expect(eff('Take it easy')).toEqual(['Take it easy', null, null]);
+    expect(eff('Review the focus areas')).toEqual(['Review the focus areas', null, null]);
+    expect(eff('Call Rahul')).toEqual(['Call Rahul', null, null]); // no word, nothing changes
+  });
+  it('a line that is only the word keeps it as the title', () => { expect(eff('Focus')).toEqual(['Focus', null, null]); expect(parseQuickTask('Focus tomorrow', TODAY)).toMatchObject({ title: 'Focus', difficulty: null }); });
+  it('the hint names the level and its points', () => { expect(parseQuickTask('Focus: a', TODAY).hints).toContain('focus · 20 points'); expect(parseQuickTask('Extra focus: a', TODAY).hints).toContain('extra focus · 30 points'); });
+});

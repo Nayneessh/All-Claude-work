@@ -44,3 +44,13 @@ tomorrow`;
   it('empty input plans nothing', () => { expect(planTasks('', TODAY)).toEqual({ tasks: [], skipped: [] }); expect(planTasks('  \n \n', TODAY).tasks).toEqual([]); });
   it('what counts as a list', () => { expect(looksLikeList('one\ntwo')).toBe(true); expect(looksLikeList('one only')).toBe(false); expect(looksLikeList('one\n\n-')).toBe(false); expect(looksLikeList('')).toBe(false); });
 });
+
+describe('a pasted list with effort words', () => {
+  const list = ['1. Easy: send the JD to Infinx 4 PM', '2. Moderate - review 3 CVs tomorrow 11am', '- focus Draft the mandate note by Friday', '* Map the market extra focus', '[ ] Call Rahul', 'Focus group with Infinx 3pm', 'Focus'].join('\n');
+  const plan = planTasks(list, TODAY);
+  it('each line gets its own level, the word is taken out of the title, times and dates still read', () => {
+    expect(plan.tasks.map((t) => [t.title, t.difficulty])).toEqual([['send the JD to Infinx', 'easy'], ['review 3 CVs', 'moderate'], ['Draft the mandate note', 'focus'], ['Map the market', 'extra_focus'], ['Call Rahul', null], ['Focus group with Infinx', null], ['Focus', null]]);
+    expect(plan.tasks[0]).toMatchObject({ due_time: '16:00' }); expect(plan.tasks[1]).toMatchObject({ due_time: '11:00' });
+  });
+  it('a lone effort word with a time is just a task called that (like "Standup 9:15"), not an effort level without a task', () => { expect(planTasks('Focus 4pm', TODAY).tasks.map((t) => [t.title, t.difficulty, t.due_time])).toEqual([['Focus', null, '16:00']]); });
+});
