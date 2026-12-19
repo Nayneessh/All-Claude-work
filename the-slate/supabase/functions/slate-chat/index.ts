@@ -4,12 +4,12 @@
 // Without the key it answers 503 and the app falls back to its built-in quick answers. Only a signed-in user may call it.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.19.0';
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { askClaude, upstreamProblem, validateRequest, type ClaudeClient } from './logic.ts';
+import { askClaude, DEFAULT_MODEL, upstreamProblem, validateRequest, type ClaudeClient } from './logic.ts';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-// Claude Opus 5.5 unless SLATE_CHAT_MODEL names another (e.g. claude-sonnet-5-5 or claude-haiku-5-5 for a lower price per question)
-const MODEL = Deno.env.get('SLATE_CHAT_MODEL') || 'claude-opus-5-5';
+// Claude Sonnet 5.5 unless SLATE_CHAT_MODEL names another (claude-opus-5-5 for the most capable, claude-haiku-5-5 for the cheapest)
+const MODEL = Deno.env.get('SLATE_CHAT_MODEL') || DEFAULT_MODEL;
 const hits = new Map<string, number[]>(); // best-effort per-user limit (resets with the isolate): 40 model calls a minute, 600 an hour
 
 Deno.serve(async (req) => {

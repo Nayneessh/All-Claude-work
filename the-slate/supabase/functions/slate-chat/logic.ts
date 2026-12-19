@@ -2,6 +2,8 @@
 // Kept free of Deno and network code so that it is unit-tested (src/domain/chat/edge.test.ts). The tools are only DESCRIBED here — the app runs them on the
 // user's own screen, over the data already loaded, so this function never reads (or writes) any recruitment data.
 
+/** Claude Sonnet 5.5 — chosen for the price of a look-up chat (about half of Opus 5.5). The secret SLATE_CHAT_MODEL overrides it. */
+export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export const MAX_TOKENS = 6000;
 export const MAX_MESSAGES = 60;
 export const MAX_BYTES = 300_000;
@@ -72,8 +74,8 @@ export interface ClaudeClient { beta: { messages: { create(params: Record<string
 export interface Reply { content: unknown[]; stop_reason: string | null; model: string; usage?: unknown }
 const isFallbackProblem = (e: unknown) => { const x = e as { status?: number; message?: string }; return x?.status === 400 && /fallback|beta/i.test(String(x.message ?? '')); };
 
-/** One model turn. Claude Opus 5.5, adaptive thinking (always on, summarised away), low effort: this is a look-up, not an analysis. The server-side refusal fallback is on, as recommended for this model; if the API ever
- *  refuses that parameter the same request is sent once without it, so the chat keeps working. */
+/** One model turn. Adaptive thinking is left to the model (it is on by default and `thinking` is never sent: Claude Sonnet 5.5 and Opus 5.5 reject `disabled`), low effort: this is a look-up, not an analysis. The server-side refusal fallback is on,
+ *  as recommended for these models; if the API ever refuses that parameter the same request is sent once without it, so the chat keeps working. */
 export async function askClaude(client: ClaudeClient, model: string, messages: Msg[], today: string): Promise<Reply> {
   const base: Record<string, unknown> = {
     model, max_tokens: MAX_TOKENS, output_config: { effort: 'low' }, tools: TOOLS, messages,
