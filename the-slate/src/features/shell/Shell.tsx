@@ -11,6 +11,7 @@ import { useIdleLogout, useReminderWatcher } from './watchers';
 import { fmtDateTime } from '../../lib/time';
 import { ENV } from '../../lib/env';
 import { useTheme } from '../../lib/theme';
+import { ChatDock } from '../chat/ChatDock';
 
 export const NAV = [
   { to: '/', label: 'Dashboard', icon: 'dashboard', end: true }, { to: '/mandates', label: 'Mandates', icon: 'mandates' }, { to: '/talent', label: 'Talent Pool', icon: 'talent' },
@@ -79,6 +80,7 @@ export function Shell() {
       </>}
       <DashDockProvider><main className="main" ref={main} tabIndex={-1} style={{ outline: 'none' }}><Outlet /></main></DashDockProvider>
       <TipLayer />
+      <ChatDock />
     </div>
   );
 }

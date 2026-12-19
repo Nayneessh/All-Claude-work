@@ -45,3 +45,18 @@ test('mobile profile: dashboards (with real records) fit the screen with no hori
     await page.screenshot({ path: `test-results/shots/dashboard-mobile${url.includes('candidates') ? '-candidates' : ''}.png`, fullPage: true });
   }
 });
+
+test('mobile profile: the chat button and panel stay inside the screen', async ({ page }) => {
+  await page.route('**/functions/v1/slate-chat', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info' } }) : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ ai: false, model: null }) }));
+  const vp = page.viewportSize()!; const fab = page.getByRole('button', { name: /Open chat/ });
+  for (const url of ['/', '/mandates', '/talent', '/slate']) {
+    await page.goto(url); await expect(fab, url).toBeVisible(); const b = (await fab.boundingBox())!; expect(b.x + b.width, `${url}: inside the screen`).toBeLessThanOrEqual(vp.width); expect(b.y + b.height).toBeLessThanOrEqual(vp.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${url} has no sideways scroll`).toBeLessThanOrEqual(1);
+  }
+  await page.goto('/mandates'); await fab.click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); await expect(box).toBeVisible(); const p = (await box.boundingBox())!;
+  expect(p.x, 'panel left').toBeGreaterThanOrEqual(0); expect(p.x + p.width, 'panel right').toBeLessThanOrEqual(vp.width); expect(p.y, 'panel top').toBeGreaterThanOrEqual(0); expect(p.y + p.height, 'panel bottom').toBeLessThanOrEqual(vp.height);
+  await box.getByLabel('Ask a question').fill('list all open mandates'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.locator('.chat-card').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the open chat adds no sideways scroll').toBeLessThanOrEqual(1);
+  const t = (await box.locator('.chat-card').first().boundingBox())!; expect(t.x + t.width, 'the result stays inside the panel').toBeLessThanOrEqual(vp.width);
+  await page.screenshot({ path: 'test-results/shots/chat-mobile.png' });
+});
