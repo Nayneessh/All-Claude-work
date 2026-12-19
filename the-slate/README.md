@@ -39,6 +39,7 @@ npm run dev                        # http://localhost:5173
 | `docs/CV_READING.md` | how the current company, designation and location are found on a CV, what the amber marks mean, the optional AI double-check |
 | `docs/KEYWORDS_AND_DAY_MODE.md` | the suggested search keywords on a mandate (Boolean string, avoid list) and the day / night theme |
 | `docs/SCORING.md` | the candidate fit score: how it is made, what it reads, extra criteria from the hiring manager, your findings after a call, what it cannot do, privacy |
+| `docs/CHAT.md` | the chat box (bottom right of every page): what you can ask, quick answers without AI, Claude for free-form questions, what is sent, how to switch Claude on, cost, limits |
 | `docs/SCORECARD.md` | the one-page PDF / image scorecard for stakeholders: what is on it, the transcript, what is stored (nothing), limits |
 | `docs/DELETE.md` | deleting anything: what goes, what stays, how to recover |
 | `docs/ARCHITECTURE.md` | how it is built and why |
