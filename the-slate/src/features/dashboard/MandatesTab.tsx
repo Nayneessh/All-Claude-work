@@ -5,6 +5,8 @@ import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket,
   type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey } from '../../domain/dash';
 import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
+import { sortRows, type SortState } from '../../domain/listSort';
+import { SortTh } from '../../ui/ListControls';
 import { Columns, Delta, Donut, Funnel, Heat, HBars, StatTile, Trend, Treemap, ChartCard, TipBody, TipRow, tipProps, type BarRow, type TreeItem } from '../../ui/viz';
 import { urgencyChip } from '../mandates/MandateCard';
 import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
@@ -36,6 +38,7 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
   const received = ev.opened.map((d) => (d > today ? today : d)); const totalAt = (d: string) => received.filter((x) => x <= d).length;
   const winStart = buckets[0].from; const total = full.mcs.length; const totalStart = totalAt(addDays(winStart, -1)); const kp = mandateKpis(full.mcs); const activeN = kp.active;
   const sb2 = bucketsFor(today, days * 2); const totalSpark = sb2.map((b) => totalAt(b.to)); const totalLabels = sb2.map((b) => `Total at the end of ${b.long}`);
+  const [asort, setAsort] = useState<SortState<'mandate' | 'priority' | 'days' | 'idle' | 'candidates'> | null>(null); // click a heading of the attention table to sort it
   const attentionAll = useMemo(() => criticalAttention(full.mcs, { inactivityDays }), [full.mcs, inactivityDays]); const attention = attentionAll.slice(0, 8); // the tile counts them all; the table lists the worst 8
 
 
@@ -183,8 +186,8 @@ export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: 
       <GroupTitle title="Act on it" />
       <Section title={<><Icon n="alert" /> Critical attention</>} sub="open mandates that need you now — worst first">
         {attention.length === 0 ? <div className="banner good">Nothing is stalled, overdue or empty. Every open mandate has recent activity.</div> :
-          <div className="scroll-x"><table className="t"><thead><tr><th>Mandate</th><th>Priority</th><th>Why it needs attention</th><th className="num">Days open</th><th className="num">Idle</th><th className="num">Candidates</th></tr></thead>
-            <tbody>{attention.map(({ mc, reasons }) => (
+          <div className="scroll-x"><table className="t"><thead><tr><SortTh label="Mandate" k="mandate" sort={asort} onSort={setAsort} /><SortTh label="Priority" k="priority" sort={asort} onSort={setAsort} firstDir="desc" /><th>Why it needs attention</th><SortTh label="Days open" k="days" sort={asort} onSort={setAsort} firstDir="desc" className="num" /><SortTh label="Idle" k="idle" sort={asort} onSort={setAsort} firstDir="desc" className="num" /><SortTh label="Candidates" k="candidates" sort={asort} onSort={setAsort} firstDir="desc" className="num" /></tr></thead>
+            <tbody>{sortRows(attention, { mandate: (a) => a.mc.m.title, priority: (a) => ({ Critical: 4, High: 3, Medium: 2, Low: 1 } as Record<string, number>)[a.mc.m.urgency], days: (a) => a.mc.clock.daysOpen, idle: (a) => a.mc.clock.idleDays, candidates: (a) => a.mc.m.candidate_total }, asort).map(({ mc, reasons }) => (
               <tr key={mc.m.id} className="click" tabIndex={0} onClick={() => drill(`/mandates/${mc.m.id}`)} {...tipProps(() => mandateTip(mc, reasons))}><td><b>{mc.m.title}</b><div className="tiny gold">{mc.m.company_name}</div></td><td>{urgencyChip(mc.m.urgency)}</td>
                 <td className="small">{reasons.map((r) => <div key={r}>• {r}</div>)}</td><td className="num">{mc.clock.daysOpen}</td><td className="num">{mc.clock.idleDays}d</td><td className="num">{mc.m.candidate_total}</td></tr>))}</tbody></table></div>}
       </Section>

@@ -37,3 +37,14 @@ describe('mandate filters (on loaded database rows)', () => {
     expect(ids({ view: 'all', company: 'infinx' })).toEqual(expect.arrayContaining(['a', 'e'])); expect(ids({ view: 'all', location: ' mumbai ' })).not.toContain('b'); expect(ids({ view: 'all', location: 'MUMBAI', company: 'Infinx' }).sort()).toEqual(['a', 'e']);
   });
 });
+
+describe('more ways to order the Mandates page', () => {
+  const more = withClocks([
+    mandate({ id: 'p', title: 'plant head', company_name: 'beta', location: null, created_at: '2026-11-03T00:00:00Z' }), mandate({ id: 'q', title: 'CFO', company_name: 'Acme', location: 'Pune', created_at: '2026-11-01T00:00:00Z' }),
+    mandate({ id: 'r', title: 'COO 10', company_name: null, location: 'Mumbai', created_at: '2026-11-02T00:00:00Z' }), mandate({ id: 's', title: 'COO 2', company_name: 'Delta', location: 'Chennai', created_at: '2026-11-04T00:00:00Z' }),
+  ], { today: TODAY });
+  const order = (sort: Parameters<typeof applyMandateFilters>[1]['sort']) => applyMandateFilters(more, { ...DEFAULT_FILTERS, sort }).map((r) => r.m.id).join('');
+  it('title and company A–Z without caring about capitals (numbers as numbers, empty last); location A–Z; oldest first', () => {
+    expect(order('title')).toBe('qsrp'); expect(order('company')).toBe('qpsr'); expect(order('location')).toBe('srqp'); expect(order('oldest')).toBe('qrps');
+  });
+});

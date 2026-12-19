@@ -197,6 +197,101 @@ test('chat box: with Claude switched on it asks first, sends no contact details,
   expect((await db.from('v_mandate_overview').select('urgency').like('title', `${T}%`).single()).data!.urgency, 'the chat changed nothing').toBe('Critical');
 });
 
+const sortIds = async (db: Awaited<ReturnType<typeof dbClient>>) => {
+  const M = `SRT-${T}`; const mand = await db.rpc('slate_save_mandate', { p: { title: `${M} Plant Head`, company: `${M} Works`, location: 'Pune' } }); expect(mand.error).toBeNull(); const mid = mand.data as string;
+  const mk = async (name: string, source: string, company: string, stage: string | null, reason?: string) => {
+    const r = await db.rpc('slate_save_candidate', { p: { name: `${M} ${name}`, source, current_company: company, designation: 'Manager', mandate_id: mid } }); expect(r.error).toBeNull(); const cid = r.data as string;
+    if (stage) { const st = await db.rpc('slate_set_candidate_stage', { p_candidate: cid, p_mandate: mid, p_stage: stage, p_reason: reason ?? null, p_comment: null, p_joining_date: null, p_offered_ctc: null, p_joining_status: null }); expect(st.error).toBeNull(); }
+    return cid;
+  };
+  await db.rpc('slate_ensure_defaults'); // a freshly emptied account has no stages until the app (or this call) creates the defaults
+  // the stages of this account, by what they mean (the keys are the account's own)
+  const st = (await db.from('config_options').select('key,meta,sort_order').eq('kind', 'pipeline_stage').eq('active', true).order('sort_order')).data!; const kindOf = (x: { meta: unknown }) => ((x.meta as { kind?: string } | null)?.kind ?? 'progress');
+  const progress = st.filter((x) => kindOf(x) === 'progress').map((x) => x.key as string); const offeredKey = st.find((x) => kindOf(x) === 'offered')!.key as string; const rejectedKey = st.find((x) => kindOf(x) === 'rejected')!.key as string;
+  const zed = await mk('Zed Alpha', 'LinkedIn', 'Beta Corp', progress[0]); const asha = await mk('Asha Bravo', 'Referral', 'Acme', offeredKey); const mira = await mk('Mira Charlie', 'LinkedIn', 'Delta', rejectedKey, 'Hiring manager did not like the profile'); await mk('Ravi Delta', 'Agency', 'Eta', progress[1]);
+  for (const [cid, score, band] of [[zed, 60, 'possible'], [asha, 85, 'strong'], [mira, 90, 'strong']] as const) { const r = await db.from('candidate_scores').insert({ candidate_id: cid, mandate_id: mid, score, band, result: {}, engine: 'fit-4' }); expect(r.error).toBeNull(); }
+  return { M, mid };
+};
+
+test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
+  const db = await dbClient(); const { M, mid } = await sortIds(db);
+  await page.goto(`/mandates/${mid}`); await expect(page.locator('table.t tbody tr')).toHaveCount(4);
+  await expect(page.getByLabel('Stage', { exact: true }).locator('option'), 'the pipeline stages have loaded').toHaveCount(5); // "any" + the four stages in use — sorting by stage needs them
+  const names = async () => (await page.locator('table.t tbody tr td:first-child b').allInnerTexts()).map((x) => x.replace(/^#\d+\s*/, '').replace(`${M} `, '').split(' ')[0]);
+  const bar = page.getByRole('group', { name: 'Search, filter and sort' }); await expect(bar).toBeVisible(); await expect(bar).toContainText('4 candidates');
+  // the page's own order is unchanged: best fit first, the candidate the hiring manager turned down last
+  await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('ranked'); expect(await names()).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
+  const sortBy = async (v: string) => { await page.getByLabel('Sort by', { exact: true }).selectOption(v); await page.waitForTimeout(150); };
+  await sortBy('fit'); expect(await names(), 'fit score, highest first, unscored last').toEqual(['Mira', 'Asha', 'Zed', 'Ravi']);
+  await bar.getByRole('button', { name: /Sort direction/ }).click(); expect(await names(), 'reversed: lowest first, unscored still last').toEqual(['Zed', 'Asha', 'Mira', 'Ravi']);
+  await sortBy('name'); expect(await names()).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']); await bar.getByRole('button', { name: /Sort direction/ }).click(); expect(await names()).toEqual(['Zed', 'Ravi', 'Mira', 'Asha']);
+  await sortBy('stage'); expect(await names(), 'by the pipeline: Round 1, Round 2, Offered, Rejected').toEqual(['Zed', 'Ravi', 'Asha', 'Mira']);
+  await page.locator('table.t').scrollIntoViewIfNeeded(); await page.screenshot({ path: 'test-results/shots/sort-candidates.png' });
+  await sortBy('status'); { const n = await names(); expect(n[0], 'offered first').toBe('Asha'); expect(n[3], 'rejected last').toBe('Mira'); }
+  await sortBy('source'); { const n = await names(); expect(n[0], 'Agency first').toBe('Ravi'); expect(n[3], 'Referral last').toBe('Asha'); }
+  await sortBy('company'); expect(await names(), 'Acme, Beta Corp, Delta, Eta').toEqual(['Asha', 'Zed', 'Mira', 'Ravi']);
+  await sortBy('updated'); await expect(page.locator('table.t tbody tr')).toHaveCount(4); await sortBy('added'); expect(await names(), 'newest added first').toEqual(['Ravi', 'Mira', 'Asha', 'Zed']);
+  // the column headings sort too, and say which way
+  const th = (n: string) => page.locator('table.t thead th').filter({ hasText: new RegExp(`^${n}`) });
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'ascending'); await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('source'); expect((await names())[0]).toBe('Ravi');
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'descending'); expect((await names())[0]).toBe('Asha');
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'none'); expect(await names(), 'a third click goes back to the page\'s own order').toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
+  await th('Fit').getByRole('button').click(); await expect(th('Fit')).toHaveAttribute('aria-sort', 'descending'); expect((await names())[0]).toBe('Mira');
+  // filters: words, stage, status, source and fit — together
+  await page.getByLabel('Search these candidates').fill('acme'); await expect(page.locator('table.t tbody tr')).toHaveCount(1); await expect(bar).toContainText('Showing 1 of 4 candidates'); await page.getByLabel('Search these candidates').fill('');
+  await page.getByLabel('Status', { exact: true }).selectOption('rejected'); expect(await names()).toEqual(['Mira']);
+  await page.getByLabel('Status', { exact: true }).selectOption('live'); expect((await names()).sort(), 'still in the process').toEqual(['Asha', 'Ravi', 'Zed']);
+  await page.getByLabel('Source', { exact: true }).selectOption('LinkedIn'); expect(await names()).toEqual(['Zed']);
+  await page.getByRole('button', { name: 'Clear filters' }).click(); await expect(bar).toContainText('4 candidates');
+  await page.getByLabel('Fit', { exact: true }).selectOption('strong'); expect((await names()).sort()).toEqual(['Asha', 'Mira']); await page.getByLabel('Fit', { exact: true }).selectOption('none'); expect(await names()).toEqual(['Ravi']);
+  await page.getByLabel('Stage', { exact: true }).selectOption('offered'); await expect(page.getByText('No candidates match these filters')).toBeVisible(); await page.getByRole('button', { name: 'Clear filters' }).first().click(); await expect(page.locator('table.t tbody tr')).toHaveCount(4);
+  // sorting never opens or changes anything: a row still opens its candidate
+  await sortBy('name'); await page.locator('table.t tbody tr').filter({ hasText: 'Zed' }).click(); await expect(page).toHaveURL(/\/talent\//);
+  await page.goto('/mandates'); await page.screenshot({ path: 'test-results/shots/sort-mandates.png' });
+  expect((await db.from('candidate_mandates').select('id').eq('mandate_id', mid)).data).toHaveLength(4); // nothing was changed
+});
+
+test('lists: the Talent Pool, the Mandates page, the Slate list and the tables on the dashboard and in Settings sort and filter too', async ({ page }) => {
+  const db = await dbClient(); const M = `SRT-${T}`;
+  // ---- Talent Pool: the default order is unchanged; any other order reads every match and sorts here
+  await page.goto(`/talent?q=${M}`); await expect(page.locator('button.ccard').first()).toBeVisible();
+  const cards = async () => (await page.locator('button.ccard').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))).map((x) => x.replace(`Open ${M} `, '').split(' ')[0]);
+  expect(new URL(page.url()).searchParams.get('sort'), 'no sort chosen = the order it always had').toBeNull(); const first = await cards(); expect([...first].sort()).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']);
+  const tsort = page.getByLabel('Sort by', { exact: true }); await expect(tsort).toHaveValue(''); await expect(tsort.locator('option[value="fit"]'), 'fit needs a mandate to measure against').toHaveCount(0);
+  await tsort.selectOption('name'); await expect.poll(cards).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']); await page.getByRole('button', { name: /Sort direction/ }).click(); await expect.poll(cards).toEqual(['Zed', 'Ravi', 'Mira', 'Asha']);
+  await tsort.selectOption('company'); await expect.poll(cards).toEqual(['Asha', 'Zed', 'Mira', 'Ravi']); await tsort.selectOption('source'); await expect.poll(async () => (await cards())[0]).toBe('Ravi');
+  const mand = (await db.from('mandates').select('id').like('title', `${M}%`).single()).data!; await page.getByLabel('Mandate', { exact: true }).selectOption(mand.id); await expect(tsort.locator('option[value="fit"]')).toHaveCount(1);
+  await tsort.selectOption('fit'); await expect.poll(cards).toEqual(['Mira', 'Asha', 'Zed', 'Ravi']); expect(new URL(page.url()).searchParams.get('sort')).toBe('fit');
+  await page.getByRole('button', { name: 'Clear', exact: true }).click(); await expect(tsort).toHaveValue('');
+  // ---- Mandates: more ways to order
+  await page.goto('/mandates'); const msort = page.getByLabel('Sort', { exact: true }); for (const v of ['title', 'company', 'location', 'oldest']) await expect(msort.locator(`option[value="${v}"]`)).toHaveCount(1);
+  await msort.selectOption('title'); const titles = await page.locator('.mcard .band .t').allInnerTexts(); expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })));
+  // ---- the Slate list: search, effort, category and order
+  await page.goto('/slate'); for (const t of [`Easy: ${M} Task A`, `Focus: ${M} Task B`, `Extra focus: ${M} Task C`]) { await quickAddTask(page, t, `${M} Task ${t.slice(-1)}`); await expect(page.getByLabel('Add a task')).toHaveValue(''); /* the box empties when the add has finished */ }
+  const bar = page.getByRole('group', { name: 'Search, filter and sort' }); await expect(bar).toBeVisible();
+  const rows = async () => (await page.locator('.task .title').allInnerTexts()).filter((x) => x.includes(M)).map((x) => x.replace(`${M} Task `, ''));
+  await page.getByLabel('Search tasks').fill(M); expect((await rows()).sort()).toEqual(['A', 'B', 'C']);
+  await page.getByLabel('Sort tasks by').selectOption('effort_desc'); await expect.poll(rows).toEqual(['C', 'B', 'A']); await page.getByLabel('Sort tasks by').selectOption('effort_asc'); await expect.poll(rows).toEqual(['A', 'B', 'C']);
+  await page.getByLabel('Sort tasks by').selectOption('title_desc'); await expect.poll(rows).toEqual(['C', 'B', 'A']);
+  await page.getByLabel('Effort', { exact: true }).selectOption('focus'); await expect.poll(rows).toEqual(['B']); await expect(bar).toContainText('Showing 1 of'); await page.getByRole('button', { name: 'Clear filters' }).click(); await page.getByLabel('Search tasks').fill(`${M} Task C`); await expect.poll(rows).toEqual(['C']);
+  await page.getByLabel('Search tasks').fill('zzz-no-such-task'); await expect(page.getByText('No tasks match these filters')).toBeVisible();
+  // ---- the dashboard's tables: click a heading
+  await seedDashboard(db); await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible();
+  const att = page.locator('section, .card').filter({ has: page.getByText('Critical attention') }).locator('table.t').last(); await att.scrollIntoViewIfNeeded();
+  const days = async () => (await att.locator('tbody tr td.num:nth-child(4)').allInnerTexts()).map(Number);
+  await att.locator('thead th').filter({ hasText: /^Days open/ }).getByRole('button').click(); await expect(att.locator('thead th').filter({ hasText: /^Days open/ })).toHaveAttribute('aria-sort', 'descending'); { const d = await days(); expect(d).toEqual([...d].sort((a, b) => b - a)); }
+  await att.locator('thead th').filter({ hasText: /^Days open/ }).getByRole('button').click(); { const d = await days(); expect(d).toEqual([...d].sort((a, b) => a - b)); }
+  const jt = page.locator('table.t').filter({ has: page.locator('th', { hasText: 'Alert' }) }).first(); const jn = async () => (await jt.locator('tbody tr td:first-child b').allInnerTexts());
+  await jt.locator('thead th').filter({ hasText: /^Candidate/ }).getByRole('button').click(); { const n = await jn(); expect(n.length).toBeGreaterThan(1); expect(n).toEqual([...n].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))); }
+  // ---- Settings: agencies
+  const ags: { name: string; kind: string; active?: boolean }[] = [{ name: `${M} Zenith Search`, kind: 'agency' }, { name: `${M} Alpha Search`, kind: 'consultant', active: false }]; for (const a of ags) { const r = await db.from('agencies').insert(a); expect(r.error, `create ${a.name}`).toBeNull(); }
+  await page.goto('/settings'); await page.getByRole('tab', { name: /Agencies/ }).click(); await expect(page.getByText(`${M} Alpha Search`)).toBeVisible();
+  const ab = page.getByRole('group', { name: 'Search, filter and sort' }).first(); await page.getByLabel('Search agencies and consultants').fill(M); const an = async () => (await page.locator('table.t tbody tr td:first-child b').allInnerTexts()).filter((x) => x.includes(M)).map((x) => x.replace(`${M} `, ''));
+  expect((await an()).length).toBeGreaterThanOrEqual(2); await page.locator('table.t thead th').filter({ hasText: /^Name/ }).getByRole('button').click(); { const n = await an(); expect(n).toEqual([...n].sort((a, b) => a.localeCompare(b))); }
+  await page.getByLabel('Type', { exact: true }).selectOption('consultant'); await expect.poll(an).toEqual(['Alpha Search']); await page.getByLabel('Type', { exact: true }).selectOption(''); await page.getByLabel('Status', { exact: true }).selectOption('active'); await expect.poll(async () => (await an()).includes('Alpha Search')).toBe(false); await expect(ab).toContainText('Showing');
+  await page.screenshot({ path: 'test-results/shots/sort-settings.png' });
+});
+
 test('mandate: opening a card right after typing in search still opens it, even when the next page loads slowly', async ({ page }) => {
   // Regression: the debounced search→URL sync used to fire while the (slow) detail page was loading and dragged the user back to the list.
   await page.route(/MandateDetail-[^/]*\.js/, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });

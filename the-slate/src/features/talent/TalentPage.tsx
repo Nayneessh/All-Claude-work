@@ -4,6 +4,8 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import { api } from '../../data/api';
 import { ALL_RECRUITMENT_KEYS, K, useAction, useConfig, useMandates, useSettings } from '../../data/hooks';
 import { distinct } from '../../domain/mandateFilters';
+import { sortRows, type Accessor, type SortDir } from '../../domain/listSort';
+import type { Candidate } from '../../domain/types';
 import { Empty, ErrorBox, Icon, Loading, Select, TextInput, useDebounced } from '../../ui/kit';
 import { CandidateCard } from './CandidateCard';
 import { CandidateForm } from './CandidateForm';
@@ -13,6 +15,18 @@ import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
 const PAGE = 24;
+/** Sorting the Talent Pool. "Default order" is the order the list has always had; any other order needs every match, so they are all read (in pages of 200, up to 2,000) and sorted here — nothing in the database changes. */
+const TALENT_SORTS: { value: string; label: string; firstDir: SortDir }[] = [
+  { value: '', label: 'Default order', firstDir: 'asc' }, { value: 'updated', label: 'Last updated', firstDir: 'desc' }, { value: 'added', label: 'Date added', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' },
+  { value: 'company', label: 'Current company', firstDir: 'asc' }, { value: 'designation', label: 'Designation', firstDir: 'asc' }, { value: 'location', label: 'Location', firstDir: 'asc' }, { value: 'source', label: 'Source', firstDir: 'asc' },
+  { value: 'fit', label: 'Fit for the chosen mandate', firstDir: 'desc' },
+];
+const BY: Record<string, Accessor<Candidate>> = { updated: (c) => c.updated_at, added: (c) => c.created_at, name: (c) => c.name, company: (c) => c.current_company, designation: (c) => c.designation, location: (c) => c.current_location, source: (c) => c.source };
+async function readAll(f: Parameters<typeof api.searchCandidates>[0]) {
+  const first = await api.searchCandidates({ ...f, limit: 200, offset: 0 }); const rows = [...first.rows];
+  for (let off = 200; off < first.total && off < 2000; off += 200) rows.push(...(await api.searchCandidates({ ...f, limit: 200, offset: off })).rows);
+  return { total: first.total, rows };
+}
 export default function TalentPage() {
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams(); const cfg = useConfig(); const mandates = useMandates(); const { settings } = useSettings();
   const [text, setText] = useState(sp.get('q') ?? ''); const dq = useDebounced(text, 250);
@@ -24,7 +38,14 @@ export default function TalentPage() {
   const setF = (patch: Partial<typeof f>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(patch)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace: true }); setLimit(PAGE); };
   // Mirror the search text into the URL, but never once the browser has already moved to another page (a lazy page can take a moment to appear).
   useEffect(() => { if (window.location.pathname === loc.pathname) setF({ q: dq }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dq]);
-  const q = useQuery({ queryKey: [...K.candidates, f, limit], queryFn: () => api.searchCandidates({ ...f, limit }), placeholderData: keepPreviousData });
+  const sortKey0 = TALENT_SORTS.some((x) => x.value === sp.get('sort')) ? (sp.get('sort') ?? '') : ''; const sortKey = sortKey0 === 'fit' && !f.mandate ? '' : sortKey0; const sortDef = TALENT_SORTS.find((x) => x.value === sortKey)!; const sortDir: SortDir = sp.get('dir') === 'asc' ? 'asc' : sp.get('dir') === 'desc' ? 'desc' : sortDef.firstDir; const sorted = sortKey !== ''; // ("fit" needs a mandate to measure against)
+  const setSort = (key: string, dir?: SortDir) => { const n = new URLSearchParams(sp); if (key) n.set('sort', key); else n.delete('sort'); if (key && dir) n.set('dir', dir); else n.delete('dir'); setSp(n, { replace: true }); setLimit(PAGE); };
+  const q = useQuery({ queryKey: [...K.candidates, f, sorted ? 'all' : limit], queryFn: () => (sorted ? readAll(f) : api.searchCandidates({ ...f, limit })), placeholderData: keepPreviousData });
+  const fitQ = useQuery({ queryKey: ['scores', f.mandate], queryFn: () => api.mandateScores(f.mandate), enabled: sortKey === 'fit' && !!f.mandate });
+  const fitOf = new Map((fitQ.data ?? []).map((x) => [x.candidate_id, x.score]));
+  const allRows = q.data?.rows ?? [];
+  const rows = sorted ? sortRows(allRows, sortKey === 'fit' ? { fit: (c: Candidate) => fitOf.get(c.id) } : BY, { key: sortKey, dir: sortDir }).slice(0, limit) : allRows;
+  const hasMore = rows.length < (sorted ? allRows.length : (q.data?.total ?? 0));
   const stageLabel = (k: string) => cfg.allStages.find((s) => s.key === k)?.label ?? k;
   const locations = distinct((q.data?.rows ?? []).map((c) => c.current_location));
   const activeFilters = f.mandate || f.status || f.stage || f.source || f.location;
@@ -64,13 +85,15 @@ export default function TalentPage() {
         <Select aria-label="Stage" value={f.stage} onChange={(e) => setF({ stage: e.target.value })} options={cfg.allStages.map((s) => ({ value: s.key, label: s.label }))} placeholder="Stage: any" />
         <Select aria-label="Source" value={f.source} onChange={(e) => setF({ source: e.target.value })} options={cfg.labels('source')} placeholder="Source: any" />
         <Select aria-label="Location" value={f.location} onChange={(e) => setF({ location: e.target.value })} options={locations.length ? locations : f.location ? [f.location] : []} placeholder="Location: any" />
+        <Select aria-label="Sort by" value={sortKey} onChange={(e) => setSort(e.target.value, TALENT_SORTS.find((x) => x.value === e.target.value)!.firstDir)} options={TALENT_SORTS.filter((x) => x.value !== 'fit' || !!f.mandate).map((x) => ({ value: x.value, label: x.value ? `Sort: ${x.label}` : 'Sort: default order' }))} />
+        {sorted && <button type="button" className="btn sm" onClick={() => setSort(sortKey, sortDir === 'asc' ? 'desc' : 'asc')} aria-label={`Sort direction: ${sortDir === 'asc' ? 'ascending' : 'descending'}. Click to reverse.`} title="Reverse the order">{sortDir === 'asc' ? '↑ Ascending' : '↓ Descending'}</button>}
       </div>
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
-      {sel.on && q.data && <BulkBar sel={sel} noun="candidate" shown={q.data.rows.length} total={q.data.total} onAll={selectAll} onDelete={bulkDelete} working={acting} />}
-      {q.data && (q.data.rows.length === 0
+      {sel.on && q.data && <BulkBar sel={sel} noun="candidate" shown={rows.length} total={q.data.total} onAll={selectAll} onDelete={bulkDelete} working={acting} />}
+      {q.data && (rows.length === 0
         ? <Empty title={text || activeFilters ? 'No candidates match' : 'No candidates yet'}>{text || activeFilters ? 'Try fewer words or clear a filter.' : 'Add your first candidate — or describe them in a sentence.'}</Empty>
-        : <><div className="grid auto" style={{ opacity: q.isPlaceholderData ? .6 : 1 }}>{q.data.rows.map((c) => <Pick key={c.id} sel={sel} id={c.id} label={c.name}><CandidateCard c={c} mask={settings.maskSensitive} stageLabel={stageLabel} /></Pick>)}</div>
-          {q.data.rows.length < q.data.total && <div className="center"><button className="btn" onClick={() => setLimit(limit + PAGE)}>Show more ({q.data.total - q.data.rows.length} remaining)</button></div>}</>)}
+        : <><div className="grid auto" style={{ opacity: q.isPlaceholderData ? .6 : 1 }}>{rows.map((c) => <Pick key={c.id} sel={sel} id={c.id} label={c.name}><CandidateCard c={c} mask={settings.maskSensitive} stageLabel={stageLabel} /></Pick>)}</div>
+          {hasMore && <div className="center"><button className="btn" onClick={() => setLimit(limit + PAGE)}>Show more ({(sorted ? allRows.length : q.data.total) - rows.length} remaining)</button></div>}</>)}
       {creating && <CandidateForm startInQuick={creating === 'quick'} onClose={() => setCreating(null)} onSaved={(id) => { setCreating(null); nav(`/talent/${id}`); }} />}
       {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); sel.exit(); }} />}
       {intake.dialogs}

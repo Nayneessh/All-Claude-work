@@ -19,7 +19,9 @@ import { FitBadge, FitDrawer } from '../fit/FitReport';
 import { fitState, inputsKey, scoreMany } from '../fit/scoring';
 import { CriteriaDialog, importanceLabel } from './CriteriaDialog';
 import { KeywordCard } from './KeywordCard';
-import { rankRows, standingOf } from '../../domain/rankOrder';
+import { standingOf } from '../../domain/rankOrder';
+import { CAND_SORTS, FIT_BANDS, NO_CAND_FILTER, STATUS_WORD, candFilterOn, filterCands, sortCands, textMatches, type CandFilter, type CandSortKey, type SortState } from '../../domain/listSort';
+import { ListBar, SortTh } from '../../ui/ListControls';
 import { useAuth } from '../auth/AuthProvider';
 import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
@@ -62,7 +64,8 @@ export default function MandateDetail() {
   const [stageRow, setStageRow] = useState<PipelineRow | null>(null); // "Update status" without leaving the mandate
   const added = async (cid: string) => { void cid; await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('Candidate added to this mandate'); };
   const intake = useCvIntake({ presetMandateId: id, onSaved: added, afterBatch: () => { void Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); } });
-  const [fitOpen, setFitOpen] = useState<{ candidateId: string; who: string; stale: boolean } | null>(null); const [scoring, setScoring] = useState<{ done: number; total: number } | null>(null); const [byFit, setByFit] = useState(true);
+  const [fitOpen, setFitOpen] = useState<{ candidateId: string; who: string; stale: boolean } | null>(null); const [scoring, setScoring] = useState<{ done: number; total: number } | null>(null); const [aq, setAq] = useState(''); const [akind, setAkind] = useState(''); const [aold, setAold] = useState(false); const [cq, setCq] = useState(''); // search and order for the activity and comments tabs
+  const [cf, setCf] = useState<CandFilter>(NO_CAND_FILTER); const [csort, setCsort] = useState<SortState<CandSortKey> | null>(null); // the candidate list: what to show, and in which order (null = the page's own: best fit first once anyone is scored)
 
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
@@ -79,7 +82,8 @@ export default function MandateDetail() {
   const fitReady = !!scores.data && !!docs.data && !!criteria.data && !!allFindings.data && (cands.length === 0 || !!cvIds.data); // until all three are in, show nothing about fit rather than a wrong flash
   const fitRows = cands.map((c) => ({ c, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m, { criteria: criteria.data ?? [], findings: findingsBy.get(c.candidate_id) ?? [] })) }));
   const todo = fitReady ? fitRows.filter((r) => r.state === 'unscored' || r.state === 'stale') : []; const staleN = todo.filter((r) => r.state === 'stale').length; const noCvN = fitReady ? fitRows.filter((r) => r.state === 'no_cv').length : 0;
-  const ranked = byFit && fitRows.some((r) => r.score); const shown = ranked ? rankRows(fitRows, (r) => ({ status: r.c.status, closedReason: r.c.closed_reason, score: r.score?.score })) : fitRows; // still in the process first, then those who left on their own, then those turned down — each by fit
+  const anyScore = fitRows.some((r) => r.score); const sortKey: CandSortKey = csort?.key ?? (anyScore ? 'ranked' : 'default'); const sortDef = CAND_SORTS.find((x) => x.value === sortKey)!; const sortDir = csort?.dir ?? sortDef.firstDir;
+  const ranked = sortKey === 'ranked' && anyScore; const filtered = filterCands(fitRows, cf); const shown = sortCands(filtered, sortKey, sortDir, cfg.allStages.map((x) => x.key)); // "best fit first": still in the process first, then those who left on their own, then those turned down — each by fit
   /** Scores the given candidates against the current JD, one after another, on this device. */
   async function scoreAll(rows: typeof fitRows) {
     if (!rows.length) return; setScoring({ done: 0, total: rows.length });
@@ -175,11 +179,20 @@ export default function MandateDetail() {
                   ? <div className="fit-banner small" role="status"><span className="spinner" /> Scoring CVs against the job description… {scoring.done} of {scoring.total}</div>
                   : !current ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow">Upload the job description to rank these candidates by how well their CVs fit it.</span><button className="btn sm" onClick={() => fileRef.current?.click()}>Upload JD</button></div>
                   : todo.length > 0 ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow"><b>{todo.length}</b> candidate{todo.length === 1 ? '' : 's'} {staleN === todo.length ? 'have a fit score that is out of date' : 'have a CV that is not scored against the job description yet'}. The score is calculated on your device.</span><button className="btn sm primary" onClick={() => scoreAll(todo)}>Score now</button></div>
-                  : <div className="row wrap small muted"><span className="grow">{fitRows.some((r) => r.score) ? `Ranked by fit with “${current.file_name}” — people still in the process first, then those who left on their own, then those turned down${noCvN ? ` · ${noCvN} without a CV` : ''}.` : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
-                {ranked && <div className="row"><button className="btn xs" onClick={() => setByFit(false)}>Show in the order added</button></div>}
-                {!ranked && fitRows.some((r) => r.score) && <div className="row"><button className="btn xs" onClick={() => setByFit(true)}>Rank by fit</button></div>}
+                  : <div className="row wrap small muted"><span className="grow">{anyScore ? (ranked ? `Ranked by fit with “${current.file_name}” — people still in the process first, then those who left on their own, then those turned down${noCvN ? ` · ${noCvN} without a CV` : ''}.` : `Fit is measured against “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.`) : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
+                {cands.length > 1 && <ListBar
+                  search={{ value: cf.q, onChange: (v) => setCf({ ...cf, q: v }), placeholder: 'Search name or company…', label: 'Search these candidates' }}
+                  filters={[
+                    { key: 'stage', label: 'Stage', value: cf.stage, onChange: (v) => setCf({ ...cf, stage: v }), placeholder: 'Stage: any', options: cfg.allStages.filter((x) => cands.some((c) => c.stage === x.key)).map((x) => ({ value: x.key, label: x.label })) },
+                    { key: 'status', label: 'Status', value: cf.status, onChange: (v) => setCf({ ...cf, status: v }), placeholder: 'Status: any', options: [{ value: 'live', label: 'Still in the process' }, ...(['offered', 'selected', 'active', 'on_hold', 'joined', 'rejected', 'dropped'] as const).filter((st) => cands.some((c) => c.status === st)).map((st) => ({ value: st, label: STATUS_WORD[st] }))] },
+                    { key: 'source', label: 'Source', value: cf.source, onChange: (v) => setCf({ ...cf, source: v }), placeholder: 'Source: any', options: [...new Set(cands.map((c) => c.source).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b)) },
+                    ...(anyScore ? [{ key: 'fit', label: 'Fit', value: cf.fit, onChange: (v: string) => setCf({ ...cf, fit: v }), placeholder: 'Fit: any', options: FIT_BANDS }] : []),
+                  ]}
+                  sort={{ value: sortKey, onChange: (v) => setCsort({ key: v as CandSortKey, dir: CAND_SORTS.find((x) => x.value === v)!.firstDir }), options: CAND_SORTS.filter((x) => anyScore || (x.value !== 'ranked' && x.value !== 'fit')).map((x) => ({ value: x.value, label: x.label })),
+                    dir: sortDir, onDir: sortKey === 'ranked' || sortKey === 'default' ? undefined : (d) => setCsort({ key: sortKey, dir: d }) }}
+                  count={{ shown: shown.length, total: cands.length, noun: 'candidate' }} onClear={candFilterOn(cf) ? () => setCf(NO_CAND_FILTER) : undefined} />}
                 {cands.length === 0 ? <Empty title="No candidates yet"><div className="row wrap" style={{ justifyContent: 'center' }}><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button><button className="btn" onClick={intake.choose}><Icon n="upload" size={15} /> Upload CVs</button></div></Empty> :
-                  <div className="scroll-x"><table className="t"><thead><tr><th>Candidate</th><th title="How well the CV fits the job description">Fit</th><th className="hide-sm">Current role</th><th>Stage</th><th>Status</th><th className="hide-sm">Source</th><th className="hide-sm">Updated</th><th><span className="sr-only">Remove</span></th></tr></thead>
+                  shown.length === 0 ? <Empty title="No candidates match these filters"><button className="btn sm" onClick={() => setCf(NO_CAND_FILTER)}>Clear filters</button></Empty> : <div className="scroll-x"><table className="t"><thead><tr><SortTh label="Candidate" k="name" sort={csort} onSort={setCsort} /><SortTh label="Fit" k="fit" sort={csort} onSort={setCsort} firstDir="desc" title="Sort by fit — how well the CV fits the job description" /><SortTh label="Current role" k="company" sort={csort} onSort={setCsort} className="hide-sm" title="Sort by current company" /><SortTh label="Stage" k="stage" sort={csort} onSort={setCsort} /><SortTh label="Status" k="status" sort={csort} onSort={setCsort} /><SortTh label="Source" k="source" sort={csort} onSort={setCsort} className="hide-sm" /><SortTh label="Updated" k="updated" sort={csort} onSort={setCsort} firstDir="desc" className="hide-sm" /><th><span className="sr-only">Remove</span></th></tr></thead>
                     <tbody>{shown.map(({ c, score, state }, i) => (
                       <tr key={c.association_id} className="click" onClick={() => nav(`/talent/${c.candidate_id}`)}>
                         <td><b>{ranked && score ? <span className="muted tiny">#{i + 1} </span> : null}{c.name}</b></td>
@@ -190,12 +203,17 @@ export default function MandateDetail() {
               </div>)}
             {tab === 'workflow' && <Workflow steps={steps.data} loading={steps.isLoading} error={steps.error} onChange={() => qc.invalidateQueries({ queryKey: ['mandate-detail'] }).then(() => qc.invalidateQueries({ queryKey: K.mandates }))} />}
             {tab === 'activity' && (acts.isLoading ? <Loading /> : (acts.data ?? []).length === 0 ? <Empty title="No activity recorded yet" /> :
-              <div className="timeline">{acts.data!.map((a) => <div key={a.id} className="tl-item"><div className="small"><b>{a.summary ?? a.kind}</b></div><div className="tiny muted">{fmtDateTime(a.occurred_at, settings.timezone)} · {a.kind.replace(/_/g, ' ')}</div></div>)}</div>)}
+              <div className="stack">{acts.data!.length > 4 && <ListBar search={{ value: aq, onChange: setAq, placeholder: 'Search the activity…', label: 'Search the activity' }}
+                filters={[{ key: 'kind', label: 'Kind of activity', value: akind, onChange: setAkind, placeholder: 'Kind: any', options: [...new Set(acts.data!.map((a) => a.kind))].sort().map((k) => ({ value: k, label: k.replace(/_/g, ' ') })) }]}
+                sort={{ value: aold ? 'old' : 'new', onChange: (v) => setAold(v === 'old'), label: 'Order of the activity', options: [{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }] }}
+                count={{ shown: acts.data!.filter((a) => (!akind || a.kind === akind) && textMatches([a.summary, a.kind.replace(/_/g, ' ')], aq)).length, total: acts.data!.length, noun: 'event' }} onClear={aq.trim() || akind ? () => { setAq(''); setAkind(''); } : undefined} />}
+              <div className="timeline">{[...acts.data!].filter((a) => (!akind || a.kind === akind) && textMatches([a.summary, a.kind.replace(/_/g, ' ')], aq)).sort((x, y) => (aold ? 1 : -1) * x.occurred_at.localeCompare(y.occurred_at)).map((a) => <div key={a.id} className="tl-item"><div className="small"><b>{a.summary ?? a.kind}</b></div><div className="tiny muted">{fmtDateTime(a.occurred_at, settings.timezone)} · {a.kind.replace(/_/g, ' ')}</div></div>)}</div></div>)}
             {tab === 'comments' && (
               <div className="stack">
                 <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" maxLength={4000} /></div>
                   <button className="btn primary" disabled={busy || !comment.trim()} onClick={async () => { await run(() => api.addComment({ mandateId: m.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add</button></div>
-                {(comments.data ?? []).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div><button className="btn xs danger-ghost" style={{ marginTop: 6 }} onClick={() => removeComment(c.id)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div>)}
+                {(comments.data ?? []).length > 3 && <ListBar search={{ value: cq, onChange: setCq, placeholder: 'Search the comments…', label: 'Search the comments' }} count={{ shown: (comments.data ?? []).filter((c) => textMatches([c.body], cq)).length, total: (comments.data ?? []).length, noun: 'comment' }} />}
+                {(comments.data ?? []).filter((c) => textMatches([c.body], cq)).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div><button className="btn xs danger-ghost" style={{ marginTop: 6 }} onClick={() => removeComment(c.id)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div>)}
                 {comments.data?.length === 0 && <Empty title="No comments yet" />}
               </div>)}
           </div>

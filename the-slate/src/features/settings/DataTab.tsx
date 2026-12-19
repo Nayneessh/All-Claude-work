@@ -5,12 +5,16 @@ import { useAction, useSettings } from '../../data/hooks';
 import { supabase } from '../../lib/supabase';
 import { fmtDateTime } from '../../lib/time';
 import { Chip, Empty, Loading, Section } from '../../ui/kit';
+import { sortRows, textMatches, type SortState } from '../../domain/listSort';
+import { ListBar, SortTh } from '../../ui/ListControls';
 import { useAuth } from '../auth/AuthProvider';
 
 export function DataTab() {
   const { settings } = useSettings(); const { user } = useAuth(); const { run, busy } = useAction();
   const backups = useQuery({ queryKey: ['backups'], queryFn: api.backups }); const [audit, setAudit] = useState(false);
   const al = useQuery({ queryKey: ['audit'], queryFn: () => api.audit(100), enabled: audit });
+  const [lq, setLq] = useState(''); const [ltab, setLtab] = useState(''); const [lact, setLact] = useState(''); const [lsort, setLsort] = useState<SortState<'when' | 'table' | 'action'> | null>(null);
+  const log = sortRows((al.data ?? []).filter((r) => (!ltab || r.table_name === ltab) && (!lact || r.action === lact) && textMatches([r.table_name, r.action, r.action === 'UPDATE' ? Object.keys((r.changes ?? {}) as object).join(' ') : ''], lq)), { when: (r) => r.at, table: (r) => r.table_name, action: (r) => r.action }, lsort); const lon = !!(lq.trim() || ltab || lact);
   async function download() {
     await run(async () => {
       const data = await exportEverything(); const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), app: 'THE SLATE', version: 1, tables: data }, null, 2)], { type: 'application/json' });
@@ -37,7 +41,10 @@ export function DataTab() {
           <li>Set “Sign out after inactivity” in Preferences to lock an unattended screen.</li>
         </ul>
         <div className="row" style={{ marginTop: 10 }}><button className="btn sm" onClick={() => setAudit(!audit)}>{audit ? 'Hide' : 'Show'} audit log</button></div>
-        {audit && (al.isLoading ? <Loading /> : (al.data ?? []).length === 0 ? <Empty title="No audit entries yet" /> : <div className="scroll-x" style={{ marginTop: 8 }}><table className="t"><thead><tr><th>When</th><th>Table</th><th>Action</th><th>Changed</th></tr></thead><tbody>{al.data!.map((r) => <tr key={r.id}><td className="small">{fmtDateTime(r.at, settings.timezone)}</td><td className="small mono">{r.table_name}</td><td><Chip tone={r.action === 'DELETE' ? 'red' : r.action === 'INSERT' ? 'green' : undefined}>{r.action}</Chip></td><td className="tiny muted trunc" style={{ maxWidth: 360 }}>{r.action === 'UPDATE' ? Object.keys((r.changes ?? {}) as object).join(', ') : ''}</td></tr>)}</tbody></table></div>)}
+        {audit && (al.isLoading ? <Loading /> : (al.data ?? []).length === 0 ? <Empty title="No audit entries yet" /> : <><div style={{ marginTop: 8 }}><ListBar search={{ value: lq, onChange: setLq, placeholder: 'Search the log…', label: 'Search the audit log' }}
+          filters={[{ key: 'table', label: 'Table', value: ltab, onChange: setLtab, placeholder: 'Table: any', options: [...new Set(al.data!.map((r) => r.table_name))].sort() }, { key: 'action', label: 'Action', value: lact, onChange: setLact, placeholder: 'Action: any', options: ['INSERT', 'UPDATE', 'DELETE'] }]}
+          count={{ shown: log.length, total: al.data!.length, noun: 'row' }} onClear={lon ? () => { setLq(''); setLtab(''); setLact(''); } : undefined} /></div>
+          {log.length === 0 ? <Empty title="No entries match these filters" /> : <div className="scroll-x" style={{ marginTop: 8 }}><table className="t"><thead><tr><SortTh label="When" k="when" sort={lsort} onSort={setLsort} firstDir="desc" /><SortTh label="Table" k="table" sort={lsort} onSort={setLsort} /><SortTh label="Action" k="action" sort={lsort} onSort={setLsort} /><th>Changed</th></tr></thead><tbody>{log.map((r) => <tr key={r.id}><td className="small">{fmtDateTime(r.at, settings.timezone)}</td><td className="small mono">{r.table_name}</td><td><Chip tone={r.action === 'DELETE' ? 'red' : r.action === 'INSERT' ? 'green' : undefined}>{r.action}</Chip></td><td className="tiny muted trunc" style={{ maxWidth: 360 }}>{r.action === 'UPDATE' ? Object.keys((r.changes ?? {}) as object).join(', ') : ''}</td></tr>)}</tbody></table></div>}</>)}
       </Section>
     </div>
   );

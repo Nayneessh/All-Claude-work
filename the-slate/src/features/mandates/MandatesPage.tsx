@@ -17,7 +17,7 @@ import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
 const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'active', label: 'Active' }, { v: 'on_track', label: 'On track' }, { v: 'inactive', label: 'Idle' }, { v: 'overdue', label: 'Overdue' }, { v: 'on_hold', label: 'On hold' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
-const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }];
+const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }, { value: 'title', label: 'Title A–Z' }, { value: 'company', label: 'Company A–Z' }, { value: 'location', label: 'Location A–Z' }];
 
 export default function MandatesPage() {
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams();

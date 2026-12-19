@@ -379,3 +379,8 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 @media (max-width: 640px) { .chat-fab { right: 12px; bottom: 12px; height: 46px; } .chat-panel { left: 8px; right: 8px; bottom: 8px; width: auto; height: min(80vh, 640px); } .toasts { bottom: 70px; } .chat-facts > div { grid-template-columns: 92px 1fr; } }
 @media (prefers-reduced-motion: reduce) { .chat-panel { animation: none; } }
 .main { padding-bottom: calc(var(--pad) + 64px); } /* the last row of a page is never hidden behind the chat button */
+
+/* ---- sorting and filtering on every list */
+.th-sort { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; white-space: nowrap; } .th-sort:hover { color: var(--gold-2); }
+.th-sort:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; border-radius: 3px; } .th-arrow { font-size: 9px; color: var(--text-3); } th[aria-sort="ascending"] .th-arrow, th[aria-sort="descending"] .th-arrow { color: var(--gold-2); font-size: 10px; } th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--gold-2); }
+.listbar .listbar-q { flex: 1 1 260px; min-width: 220px; } .listbar .listbar-q .input { width: 100%; min-height: 34px; padding-top: 5px; padding-bottom: 5px; } .listbar-n { margin-left: auto; }

@@ -1,13 +1,15 @@
 import type { MC } from './analytics';
 
 export type MandateView = 'open' | 'all' | 'active' | 'on_track' | 'inactive' | 'on_hold' | 'overdue' | 'closed' | 'critical' | 'near_close' | 'idle' | 'waiting';
-export type MandateSort = 'idle' | 'priority' | 'newest' | 'target' | 'days_open' | 'candidates';
+export type MandateSort = 'idle' | 'priority' | 'newest' | 'target' | 'days_open' | 'candidates' | 'oldest' | 'title' | 'company' | 'location';
 export interface MandateFilters { q: string; view: MandateView; urgency: string; company: string; location: string; level: string; consultant: string; status: string; sort: MandateSort }
 export const DEFAULT_FILTERS: MandateFilters = { q: '', view: 'open', urgency: '', company: '', location: '', level: '', consultant: '', status: '', sort: 'priority' };
 const URG = { Critical: 4, High: 3, Medium: 2, Low: 1 } as const;
 
 /** Same value regardless of capitalisation and stray spaces ("mumbai " = "Mumbai"). */
 const same = (a: string | null | undefined, b: string): boolean => (a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
+/** Text A–Z without caring about capitals; an empty value goes last. */
+const text = (a: string | null | undefined, b: string | null | undefined): number => (a && b ? a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }) : a ? -1 : b ? 1 : 0);
 /** Pure filter + sort over the mandate rows loaded from the database. */
 export function applyMandateFilters(rows: MC[], f: MandateFilters): MC[] {
   const q = f.q.trim().toLowerCase();
@@ -46,6 +48,8 @@ export function applyMandateFilters(rows: MC[], f: MandateFilters): MC[] {
     target: (a, b) => (a.m.target_close ?? '9999').localeCompare(b.m.target_close ?? '9999'),
     days_open: (a, b) => b.clock.daysOpen - a.clock.daysOpen,
     candidates: (a, b) => b.m.candidate_total - a.m.candidate_total,
+    oldest: (a, b) => a.m.created_at.localeCompare(b.m.created_at),
+    title: (a, b) => text(a.m.title, b.m.title), company: (a, b) => text(a.m.company_name, b.m.company_name), location: (a, b) => text(a.m.location, b.m.location),
   };
   return out.sort(by[f.sort]);
 }
