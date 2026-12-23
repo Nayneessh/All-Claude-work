@@ -8,7 +8,7 @@ import { askClaude, DEFAULT_MODEL, upstreamProblem, validateRequest, type Claude
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-// Claude Sonnet 5.5 unless SLATE_CHAT_MODEL names another (claude-opus-5-5 for the most capable, claude-haiku-5-5 for the cheapest)
+// Claude Haiku 5.5 (the cheapest) unless SLATE_CHAT_MODEL names another (claude-sonnet-5-5 or claude-opus-5-5 for more capable and dearer)
 const MODEL = Deno.env.get('SLATE_CHAT_MODEL') || DEFAULT_MODEL;
 const hits = new Map<string, number[]>(); // best-effort per-user limit (resets with the isolate): 40 model calls a minute, 600 an hour
 

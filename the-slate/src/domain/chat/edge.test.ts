@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askClaude, DEFAULT_MODEL, MAX_MESSAGES, SYSTEM_PROMPT, TOOLS, TOOL_NAMES as EDGE_TOOLS, upstreamProblem, validateRequest, type ClaudeClient } from '../../../supabase/functions/slate-chat/logic';
+import { askClaude, DEFAULT_MODEL, MAX_MESSAGES, supportsFallback, SYSTEM_PROMPT, TOOLS, TOOL_NAMES as EDGE_TOOLS, upstreamProblem, validateRequest, type ClaudeClient } from '../../../supabase/functions/slate-chat/logic';
 import { TOOL_NAMES } from './tools';
 
 const user = (text: string) => ({ role: 'user', content: text });
@@ -37,15 +37,18 @@ describe('chat function — a request is checked before anything is sent to Clau
 });
 
 describe('chat function — one model call', () => {
-  it('the default model is Claude Sonnet 5.5, a current model that accepts exactly this request', () => { expect(DEFAULT_MODEL).toBe('claude-sonnet-5-5'); });
+  it('the default model is Claude Haiku 5.5 (the cheapest current model); the refusal fallback is only for the models that have it', () => { expect(DEFAULT_MODEL).toBe('claude-haiku-5-5'); expect(supportsFallback('claude-haiku-5-5')).toBe(false); for (const m of ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']) expect(supportsFallback(m), m).toBe(true); });
   const reply = { content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn', model: 'claude-opus-5-5' };
   const fake = (impl: (p: Record<string, unknown>) => Promise<typeof reply>): { client: ClaudeClient; calls: Record<string, unknown>[] } => { const calls: Record<string, unknown>[] = []; return { calls, client: { beta: { messages: { create: async (p) => { calls.push(p); return impl(p); } } } } }; };
   it('the default model, adaptive thinking left on, low effort, our tools, the refusal fallback, the instructions on our side', async () => {
     const f = fake(async () => reply); const r = await askClaude(f.client, DEFAULT_MODEL, [{ role: 'user', content: 'x' }], '2026-12-19');
     expect(r.content).toEqual(reply.content); expect(f.calls).toHaveLength(1); const p = f.calls[0];
-    expect(p).toMatchObject({ model: 'claude-sonnet-5-5', output_config: { effort: 'low' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    expect(p).toMatchObject({ model: 'claude-haiku-5-5', output_config: { effort: 'low' } }); expect(p.betas, 'Haiku 5.5 has no server-side fallback').toBeUndefined(); expect(p.fallbacks).toBeUndefined();
     expect(p.thinking).toBeUndefined(); expect(p.tool_choice).toBeUndefined(); expect(p.temperature).toBeUndefined(); // Sonnet 5.5 and Opus 5.5 reject each of these
     expect(p.max_tokens).toBe(6000); expect((p.tools as unknown[]).length).toBe(5); expect(JSON.stringify(p.system)).toMatch(/Today is 2026-12-19/);
+  });
+  it('Sonnet 5.5 and Opus 5.5 are sent the refusal fallback, with the same request otherwise', async () => {
+    for (const m of ['claude-sonnet-5-5', 'claude-opus-5-5']) { const f = fake(async () => reply); await askClaude(f.client, m, [{ role: 'user', content: 'x' }], '2026-12-23'); expect(f.calls[0], m).toMatchObject({ model: m, output_config: { effort: 'low' }, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }); expect(f.calls[0].thinking).toBeUndefined(); }
   });
   it('if the API rejects the fallback setting, the same request goes once without it', async () => {
     let n = 0; const f = fake(async (p) => { n++; if (p.fallbacks) throw Object.assign(new Error('fallbacks: unknown field'), { status: 400 }); return reply; });

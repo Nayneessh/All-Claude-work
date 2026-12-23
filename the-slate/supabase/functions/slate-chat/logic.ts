@@ -2,8 +2,10 @@
 // Kept free of Deno and network code so that it is unit-tested (src/domain/chat/edge.test.ts). The tools are only DESCRIBED here — the app runs them on the
 // user's own screen, over the data already loaded, so this function never reads (or writes) any recruitment data.
 
-/** Claude Sonnet 5.5 — chosen for the price of a look-up chat (about half of Opus 5.5). The secret SLATE_CHAT_MODEL overrides it. */
-export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+/** Claude Haiku 5.5 — chosen on 23 Dec 2026 for the price of a look-up chat (US$0.10 / $0.50 per million tokens, about a twentieth of Sonnet 5.5). The secret SLATE_CHAT_MODEL overrides it. */
+export const DEFAULT_MODEL = 'claude-haiku-5-5';
+/** The server-side refusal fallback exists for the Fable, Opus and Sonnet 5 models; Claude Haiku 5.5 has none, so the setting is not sent to it. */
+export const supportsFallback = (model: string): boolean => /^claude-(fable|mythos|opus|sonnet)-5/.test(model);
 export const MAX_TOKENS = 6000;
 export const MAX_MESSAGES = 60;
 export const MAX_BYTES = 300_000;
@@ -74,13 +76,14 @@ export interface ClaudeClient { beta: { messages: { create(params: Record<string
 export interface Reply { content: unknown[]; stop_reason: string | null; model: string; usage?: unknown }
 const isFallbackProblem = (e: unknown) => { const x = e as { status?: number; message?: string }; return x?.status === 400 && /fallback|beta/i.test(String(x.message ?? '')); };
 
-/** One model turn. Adaptive thinking is left to the model (it is on by default and `thinking` is never sent: Claude Sonnet 5.5 and Opus 5.5 reject `disabled`), low effort: this is a look-up, not an analysis. The server-side refusal fallback is on,
- *  as recommended for these models; if the API ever refuses that parameter the same request is sent once without it, so the chat keeps working. */
+/** One model turn. Adaptive thinking is left to the model (it is on by default and `thinking` is never sent), low effort: this is a look-up, not an analysis. No sampling parameters, no prefill, no forced tool choice — each of them is refused by the 5.5 models.
+ *  For the models that have it, the server-side refusal fallback is on; if the API ever refuses that parameter the same request is sent once without it, so the chat keeps working. */
 export async function askClaude(client: ClaudeClient, model: string, messages: Msg[], today: string): Promise<Reply> {
   const base: Record<string, unknown> = {
     model, max_tokens: MAX_TOKENS, output_config: { effort: 'low' }, tools: TOOLS, messages,
     system: [{ type: 'text', text: SYSTEM_PROMPT }, { type: 'text', text: `Today is ${today}.` }],
   };
+  if (!supportsFallback(model)) return await client.beta.messages.create(base);
   try { return await client.beta.messages.create({ ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }); }
   catch (e) { if (!isFallbackProblem(e)) throw e; console.error('fallbacks rejected, retrying without', String((e as Error).message).slice(0, 200)); return await client.beta.messages.create(base); }
 }
