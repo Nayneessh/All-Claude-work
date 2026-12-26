@@ -38,7 +38,7 @@ const MISSING_LABEL: Record<string, string> = { name: 'name', phone: 'phone', em
  * Nothing is created until you press Save, and a CV that looks like someone already in the pool is held back until you say it is a different person.
  */
 export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /** the mandate the CVs are for (e.g. when started from a mandate page) */ presetMandateId?: string; onClose: () => void }) {
-  const { user } = useAuth(); const cfg = useConfig(); const mandates = useMandates(); const toast = useToast(); const qc = useQueryClient();
+  const { dataUid } = useAuth(); const cfg = useConfig(); const mandates = useMandates(); const toast = useToast(); const qc = useQueryClient();
   const [items, setItems] = useState<Item[]>(() => files.map((file, i) => ({ key: `${i}-${file.name}-${file.size}`, file, state: 'queued', form: blank(), missing: [], dupOk: false, errors: {}, saving: false, skipped: false })));
   const [mandateId, setMandateId] = useState(presetMandateId ?? ''); const [source, setSource] = useState(''); const [agency, setAgency] = useState(''); const allAgencies = useAgencies().data ?? []; const agencyNames = allAgencies.map((a) => a.name); const suggestNames = allAgencies.filter((a) => a.active).map((a) => a.name); const [savingAll, setSavingAll] = useState(false);
   const patch = (key: string, p: Partial<Item> | ((it: Item) => Partial<Item>)) => setItems((cur) => cur.map((it) => (it.key === key ? { ...it, ...(typeof p === 'function' ? p(it) : p) } : it)));
@@ -88,7 +88,7 @@ export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /**
       const f = it.form;
       const id = (await api.saveCandidate({ name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: canonicalAgency(agency, agencyNames) || source || undefined,
         current_location: f.current_location, mandate_id: mandateId || undefined } as never)) as string;
-      let cvStored = true; let fit: number | undefined; try { const fid = await api.uploadCv(id, mandateId || null, user!.id, it.file, it.text); if (mandateId && it.text) fit = (await scoreAfterCv(id, { id: fid, text: it.text }, [mandateId])) ?? undefined; } catch { cvStored = false; }
+      let cvStored = true; let fit: number | undefined; try { const fid = await api.uploadCv(id, mandateId || null, dataUid!, it.file, it.text); if (mandateId && it.text) fit = (await scoreAfterCv(id, { id: fid, text: it.text }, [mandateId])) ?? undefined; } catch { cvStored = false; }
       patch(key, { saving: false, saved: { id, cvStored, fit } }); return 'saved';
     } catch (e) { patch(key, { saving: false, failure: friendlyError(e) }); return 'failed'; }
   }

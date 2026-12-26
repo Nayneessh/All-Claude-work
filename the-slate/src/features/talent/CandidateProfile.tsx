@@ -29,7 +29,7 @@ const ROUND_STATUS = ['scheduled', 'done', 'cleared', 'rejected', 'hold', 'resch
 const tone = (s: string) => (s === 'joined' ? 'gold' : s === 'offered' || s === 'selected' ? 'green' : s === 'rejected' || s === 'dropped' ? 'red' : s === 'on_hold' ? 'info' : undefined);
 
 export default function CandidateProfile() {
-  const { id } = useParams(); const nav = useNavigate(); const { settings } = useSettings(); const cfg = useConfig(); const { user } = useAuth(); const mandates = useMandates(); const agencies = useAgencies();
+  const { id } = useParams(); const nav = useNavigate(); const { settings } = useSettings(); const cfg = useConfig(); const { dataUid, isMember } = useAuth(); const mandates = useMandates(); const agencies = useAgencies();
   const { run, busy } = useAction(); const qc = useQueryClient(); const confirm = useConfirm(); const toast = useToast();
   const [del, setDel] = useState<DeleteSpec | null>(null);
   const cand = useQuery({ queryKey: ['candidate', id], queryFn: () => api.candidate(id!), enabled: !!id });
@@ -85,7 +85,7 @@ export default function CandidateProfile() {
     if (!f) return; const bad = validateDocument(f); const target = primary;
     if (bad || !target) { await run(async () => { throw new Error(bad ?? 'Associate the candidate with a mandate before uploading a CV.'); }); return; }
     const { readText } = await import('../../lib/cvImport'); const t = await readText(f); // read on this device, so the CV can be scored against job descriptions
-    const id = await run(() => api.uploadCv(c!.id, target.mandate_id, user!.id, f, t.ok ? t.text : null), { success: 'CV uploaded', invalidate: [...refresh, ['cv-latest'], ['cv-ids']] }); if (fileRef.current) fileRef.current.value = '';
+    const id = await run(() => api.uploadCv(c!.id, target.mandate_id, dataUid!, f, t.ok ? t.text : null), { success: 'CV uploaded', invalidate: [...refresh, ['cv-latest'], ['cv-ids']] }); if (fileRef.current) fileRef.current.value = '';
     if (id && t.ok) { const best = await scoreAfterCv(c!.id, { id, text: t.text }); await Promise.all([['fit'], ['scores'], ['cv-ids']].map((k) => qc.invalidateQueries({ queryKey: k }))); if (best !== null) toast.ok(`Fit calculated — best match ${best}%. See “Fit & screening”.`); }
     else if (id && !t.ok) toast.warn(`${t.message} The CV is saved, but it cannot be scored.`);
   }
@@ -93,7 +93,7 @@ export default function CandidateProfile() {
   return (
     <div className="stack">
       <div className="row"><button className="btn sm" onClick={() => nav(-1)}><Icon n="back" size={15} /> Back</button>
-        <div className="right row wrap"><DashButton />{settings.maskSensitive && <button className="btn sm" onClick={() => setReveal((r) => !r)}>{reveal ? 'Hide' : 'Reveal'} contact & pay</button>}<button className="btn" onClick={() => setAssoc(true)}><Icon n="plus" size={15} /> Add to a mandate</button><button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button><button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button></div></div>
+        <div className="right row wrap"><DashButton />{settings.maskSensitive && <button className="btn sm" onClick={() => setReveal((r) => !r)}>{reveal ? 'Hide' : 'Reveal'} contact & pay</button>}<button className="btn" onClick={() => setAssoc(true)}><Icon n="plus" size={15} /> Add to a mandate</button><button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button>{!isMember && <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>}</div></div>
 
       <div className="card pad row gap-l wrap">
         <div className="avatar lg">{initials(c.name)}</div>
@@ -117,7 +117,7 @@ export default function CandidateProfile() {
                 {!closed && <button className="btn sm danger" onClick={() => setDlg({ row: r, intent: 'reject' })}>Reject</button>}
                 {!closed && <button className="btn sm danger" onClick={() => setDlg({ row: r, intent: 'drop' })}>Dropped out</button>}
                 {closed && <button className="btn sm" onClick={() => setDlg({ row: r, intent: 'update' })}>Reopen</button>}
-                <button className="btn sm danger-ghost right" onClick={() => unlink(r)} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={13} /> Remove from this mandate</button>
+                {!isMember && <button className="btn sm danger-ghost right" onClick={() => unlink(r)} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={13} /> Remove from this mandate</button>}
               </div>
             </div>); })}</div>}
       </Section>
@@ -129,7 +129,7 @@ export default function CandidateProfile() {
             <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" maxLength={4000} /></div>
               <button className="btn primary" disabled={busy || !comment.trim() || !primary} title={!primary ? 'Link the candidate to a mandate to comment' : ''} onClick={async () => { await run(() => api.addComment({ mandateId: primary!.mandate_id, candidateId: c.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add comment</button></div>
             {timeline.length === 0 ? <Empty title="No history yet" /> : <div className="timeline">{timeline.map((t, i) => t.kind === 'c'
-              ? <div key={i} className="tl-item c-grey"><div style={{ whiteSpace: 'pre-wrap' }}>{t.body}</div><div className="row"><span className="tiny muted">Comment · {fmtDateTime(t.at, settings.timezone)}</span><button className="btn xs danger-ghost right" onClick={() => removeComment(t.id!)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div></div>
+              ? <div key={i} className="tl-item c-grey"><div style={{ whiteSpace: 'pre-wrap' }}>{t.body}</div><div className="row"><span className="tiny muted">Comment · {fmtDateTime(t.at, settings.timezone)}</span>{!isMember && <button className="btn xs danger-ghost right" onClick={() => removeComment(t.id!)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button>}</div></div>
               : <div key={i} className={`tl-item ${t.h!.reason_type ? 'c-red' : t.h!.to_status === 'joined' || t.h!.to_status === 'offered' || t.h!.to_status === 'selected' ? 'c-green' : ''}`}>
                   <div className="small"><b>{t.h!.from_stage ? `${stageLabel(t.h!.from_stage)} → ` : 'Added as '}{stageLabel(t.h!.to_stage)}</b>{t.h!.reason_type && <Chip tone="red">{t.h!.reason_type === 'rejection' ? 'Rejection' : 'Dropped'}: {t.h!.reason}</Chip>}</div>
                   {t.h!.comment && <div className="small dim" style={{ whiteSpace: 'pre-wrap' }}>“{t.h!.comment}”</div>}
@@ -143,7 +143,7 @@ export default function CandidateProfile() {
         {tab === 'documents' && (
           <div className="stack"><div className="row"><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={15} /> Upload CV</button><span className="small muted">PDF or Word, max 10 MB, stored privately</span></div>
             {(files.data ?? []).length === 0 ? <Empty title="No documents" /> : (files.data ?? []).map((d) => <div key={d.id} className="row card pad"><Icon n="file" /><div className="grow"><div className="bold trunc">{d.file_name}</div><div className="tiny muted">{fmtDateTime(d.created_at, settings.timezone)}</div></div>
-              <button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path), '_blank', 'noopener'))}>View</button><button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path, d.file_name), '_blank', 'noopener'))}><Icon n="download" size={14} /></button><button className="btn sm danger-ghost" onClick={() => removeCv(d)} aria-label={`Delete ${d.file_name}`} title="Delete this CV"><Icon n="trash" size={14} /></button></div>)}</div>)}
+              <button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path), '_blank', 'noopener'))}>View</button><button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path, d.file_name), '_blank', 'noopener'))}><Icon n="download" size={14} /></button>{!isMember && <button className="btn sm danger-ghost" onClick={() => removeCv(d)} aria-label={`Delete ${d.file_name}`} title="Delete this CV"><Icon n="trash" size={14} /></button>}</div>)}</div>)}
         {tab === 'checklist' && <CandidateChecklist candidateId={c.id} steps={steps.data ?? []} rows={rows} invalidate={refresh} onAddToMandate={() => setAssoc(true)} />}
       </div>
 

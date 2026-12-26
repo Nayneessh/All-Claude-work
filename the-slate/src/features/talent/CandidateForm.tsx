@@ -61,7 +61,7 @@ export function MandatePicker({ value, onChange, mandates, error }: { value: str
 export interface CvImport { file: File; result?: CvResult; note?: string; /** the CV's text, read on this device — kept so it can be scored against job descriptions */ text?: string }
 
 export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, onClose, onSaved }: { candidate?: Candidate; presetMandateId?: string; startInQuick?: boolean; cv?: CvImport; onClose: () => void; onSaved: (id: string) => void }) {
-  const editing = !!candidate; const today = useToday(); const cfg = useConfig(); const mandates = useMandates(); const { user } = useAuth();
+  const editing = !!candidate; const today = useToday(); const cfg = useConfig(); const mandates = useMandates(); const { dataUid } = useAuth();
   // a CV upload starts a fresh, pre-filled form (it neither reads nor overwrites the saved draft of a hand-typed one)
   const cvStart: Form = { ...blank(presetMandateId), ...Object.fromEntries(Object.entries(cv?.result?.fields ?? {}).filter(([, v]) => !!v)) } as Form;
   const [draft, setDraft, clearDraft] = useDraft<Form>(editing ? `cand-${candidate!.id}` : 'cand-new', editing ? fromCand(candidate!) : blank(presetMandateId));
@@ -115,7 +115,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
     if (id) {
       discard(); setDirty(false);
       // the CV travels with the new candidate; if it cannot be stored the candidate is still saved and the CV can be added from the profile
-      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, user!.id, cvFile, cvText); if (f.mandate_id) { const best = await scoreAfterCv(id, cvText ? { id: fid, text: cvText } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
+      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, dataUid!, cvFile, cvText); if (f.mandate_id) { const best = await scoreAfterCv(id, cvText ? { id: fid, text: cvText } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
       onSaved(id);
     }
   }

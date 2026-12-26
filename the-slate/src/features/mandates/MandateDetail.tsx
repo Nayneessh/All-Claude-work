@@ -37,7 +37,7 @@ const expText = (lo: number | null | undefined, hi: number | null | undefined): 
 
 export default function MandateDetail() {
   const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient();
-  const { settings } = useSettings(); const today = useToday(); const { user } = useAuth(); const confirm = useConfirm();
+  const { settings } = useSettings(); const today = useToday(); const { isMember, dataUid } = useAuth(); const confirm = useConfirm();
   const q = useMandate(id); const pipe = usePipeline(); const agencies = useAgencies(); const links = useMandateAgencies(); const cfg = useConfig();
   const { run, busy } = useAction();
   const [del, setDel] = useState<DeleteSpec | null>(null);
@@ -101,7 +101,7 @@ export default function MandateDetail() {
     if (bad) { await run(async () => { throw new Error(bad); }); return; }
     if (current && !(await confirm({ title: 'Replace the job description?', body: `“${current.file_name}” will be kept in history and “${file.name}” becomes the current JD.`, confirm: 'Replace' }))) return;
     const { readText } = await import('../../lib/cvImport'); const t = await readText(file); // read on this device, so candidates can be scored against it
-    const ok = await run(() => api.uploadJd(m!.id, user!.id, file, t.ok ? t.text : null), { success: current ? 'JD replaced' : 'JD uploaded', invalidate: refresh });
+    const ok = await run(() => api.uploadJd(m!.id, dataUid!, file, t.ok ? t.text : null), { success: current ? 'JD replaced' : 'JD uploaded', invalidate: refresh });
     if (fileRef.current) fileRef.current.value = '';
     if (ok && !t.ok) toast.warn(`${t.message} Candidates cannot be scored against it until a readable version is uploaded.`);
     else if (ok) { const have = await api.cvIds(candIds); const withCv = fitRows.filter((r) => have.has(r.c.candidate_id)); if (withCv.length) await scoreAll(withCv); } // re-score everyone who has a CV against the new JD
@@ -136,9 +136,9 @@ export default function MandateDetail() {
         <div className="right row wrap"><DashButton />
           <button className="btn" onClick={() => setAddCand(true)}><Icon n="plus" size={15} /> Add candidate</button>
           <button className="btn" onClick={intake.choose} disabled={intake.reading} title="Upload one CV (the form is filled in for you) or several at once — they are added to this mandate"><Icon n="upload" size={15} /> {intake.reading ? 'Reading…' : 'Upload CVs'}</button>
-          <button className="btn" onClick={() => setStatusDlg(true)}>Change status</button>
+          {!isMember && <><button className="btn" onClick={() => setStatusDlg(true)}>Change status</button>
           <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>
-          <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></div></div>
+          <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></>}</div></div>
 
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="band" style={{ ...bandStyle(band.primary), padding: '16px 20px' }}>
@@ -147,7 +147,7 @@ export default function MandateDetail() {
         </div>
         {band.secondary.length > 0 && <div className="band-sub">{band.secondary.map((s) => <i key={s} style={{ ['--c' as string]: `var(${BAND_META[s].colorVar})` }} title={BAND_META[s].hint} />)}</div>}
         <div className="row wrap" style={{ padding: '10px 20px', gap: 8 }}>{stateChip(clock, m)}{band.secondary.map((s) => <Chip key={s}>{BAND_META[s].label}</Chip>)}{m.waiting_on && <Chip tone="amber">Waiting on {m.waiting_on}</Chip>}{m.status_note && <span className="small muted">“{m.status_note}”</span>}</div>
-        <div style={{ padding: '0 20px 12px' }}><PriorityPicker id={m.id} value={m.urgency} /></div>
+        <div style={{ padding: '0 20px 12px' }}><PriorityPicker id={m.id} value={m.urgency} readOnly={isMember} /></div>
       </div>
 
       {clock.state !== 'closed' && clock.alerts.length > 0 && (
@@ -161,7 +161,7 @@ export default function MandateDetail() {
               <div className="row gap-l"><Ring pct={clock.clockProgress * 100} label={clock.clockDay ? `D${clock.clockDay}` : '—'} color={clock.clockExpired ? 'var(--red)' : 'var(--gold)'} />
                 <div className="stack-s small"><div><b>{clock.daysOpen}</b> <span className="muted">days open</span></div><div><b className={clock.idleDays >= settings.inactivityDays && m.status === 'active' ? 'red' : ''}>{clock.idleDays}</b> <span className="muted">days since meaningful activity</span></div>
                   <div className="muted tiny">Last: {m.last_activity_at ? fmtDateTime(m.last_activity_at, settings.timezone) : 'none yet'}</div></div></div>
-              {!clock.clockStarted && <div className="banner warn small" style={{ marginTop: 10 }}>Add a Work start date to start the 30-day clock. <button className="btn xs" onClick={() => setEdit(true)}>Set date</button></div>}
+              {!clock.clockStarted && <div className="banner warn small" style={{ marginTop: 10 }}>{isMember ? 'The 30-day clock has not been started yet.' : <>Add a Work start date to start the 30-day clock. <button className="btn xs" onClick={() => setEdit(true)}>Set date</button></>}</div>}
             </Section>
             <Section title="Mandate details">
               <dl className="kv"><dt>Location</dt><dd>{m.location ?? '—'}</dd><dt>Work mode</dt><dd>{m.work_mode ?? '—'}</dd><dt>Positions</dt><dd>{m.positions} · {m.joined_count} joined</dd><dt>Experience</dt><dd>{expText(m.exp_min, m.exp_max)}</dd>{m.level && <><dt>Level</dt><dd>{m.level}</dd></>}
@@ -199,9 +199,9 @@ export default function MandateDetail() {
                         <td><FitBadge score={score?.score} band={score?.band} state={fitReady ? state : undefined} onClick={score ? () => setFitOpen({ candidateId: c.candidate_id, who: c.name, stale: state === 'stale' }) : undefined} /></td><td className="small dim hide-sm">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
                         <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip>{(c.status === 'rejected' || c.status === 'dropped') && c.closed_reason && <div className="tiny muted" style={{ marginTop: 2, maxWidth: 190 }}>{c.closed_reason.replace(/^Other:\s*/, '')}{standingOf(c.status, c.closed_reason) === 'left' ? ' — still a fit on paper' : ''}</div>} <button className="btn xs" onClick={(e) => { e.stopPropagation(); setStageRow(c); }} aria-label={`Update status of ${c.name}`} title="Change this candidate's stage or status here — no need to open the profile">Update status</button></td>
                         <td className="small hide-sm">{c.source ?? '—'}</td><td className="small muted hide-sm">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td>
-                        <td><button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button></td></tr>))}</tbody></table></div>}
+                        <td>{!isMember && <button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button>}</td></tr>))}</tbody></table></div>}
               </div>)}
-            {tab === 'workflow' && <Workflow steps={steps.data} loading={steps.isLoading} error={steps.error} onChange={() => qc.invalidateQueries({ queryKey: ['mandate-detail'] }).then(() => qc.invalidateQueries({ queryKey: K.mandates }))} />}
+            {tab === 'workflow' && <Workflow readOnly={isMember} steps={steps.data} loading={steps.isLoading} error={steps.error} onChange={() => qc.invalidateQueries({ queryKey: ['mandate-detail'] }).then(() => qc.invalidateQueries({ queryKey: K.mandates }))} />}
             {tab === 'activity' && (acts.isLoading ? <Loading /> : (acts.data ?? []).length === 0 ? <Empty title="No activity recorded yet" /> :
               <div className="stack">{acts.data!.length > 4 && <ListBar search={{ value: aq, onChange: setAq, placeholder: 'Search the activity…', label: 'Search the activity' }}
                 filters={[{ key: 'kind', label: 'Kind of activity', value: akind, onChange: setAkind, placeholder: 'Kind: any', options: [...new Set(acts.data!.map((a) => a.kind))].sort().map((k) => ({ value: k, label: k.replace(/_/g, ' ') })) }]}
@@ -210,8 +210,8 @@ export default function MandateDetail() {
               <div className="timeline">{[...acts.data!].filter((a) => (!akind || a.kind === akind) && textMatches([a.summary, a.kind.replace(/_/g, ' ')], aq)).sort((x, y) => (aold ? 1 : -1) * x.occurred_at.localeCompare(y.occurred_at)).map((a) => <div key={a.id} className="tl-item"><div className="small"><b>{a.summary ?? a.kind}</b></div><div className="tiny muted">{fmtDateTime(a.occurred_at, settings.timezone)} · {a.kind.replace(/_/g, ' ')}</div></div>)}</div></div>)}
             {tab === 'comments' && (
               <div className="stack">
-                <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" maxLength={4000} /></div>
-                  <button className="btn primary" disabled={busy || !comment.trim()} onClick={async () => { await run(() => api.addComment({ mandateId: m.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add</button></div>
+                {!isMember && <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" maxLength={4000} /></div>
+                  <button className="btn primary" disabled={busy || !comment.trim()} onClick={async () => { await run(() => api.addComment({ mandateId: m.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add</button></div>}
                 {(comments.data ?? []).length > 3 && <ListBar search={{ value: cq, onChange: setCq, placeholder: 'Search the comments…', label: 'Search the comments' }} count={{ shown: (comments.data ?? []).filter((c) => textMatches([c.body], cq)).length, total: (comments.data ?? []).length, noun: 'comment' }} />}
                 {(comments.data ?? []).filter((c) => textMatches([c.body], cq)).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div><button className="btn xs danger-ghost" style={{ marginTop: 6 }} onClick={() => removeComment(c.id)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div>)}
                 {comments.data?.length === 0 && <Empty title="No comments yet" />}
@@ -220,37 +220,37 @@ export default function MandateDetail() {
         </div>
 
         <div className="stack">
-          <Section title="Job description" actions={<><input ref={fileRef} type="file" hidden aria-label="Upload the job description" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={14} /> {current ? 'Replace' : 'Upload'}</button></>}>
+          <Section title="Job description" actions={<><input ref={fileRef} type="file" hidden aria-label="Upload the job description" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} />{!isMember && <button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={14} /> {current ? 'Replace' : 'Upload'}</button>}</>}>
             {current ? (
               <div className="stack-s"><div className="row"><Icon n="file" /><div className="grow"><div className="bold trunc">{current.file_name}</div><div className="tiny muted">{((current.size ?? 0) / 1024).toFixed(0)} KB · uploaded {fmtDateTime(current.created_at, settings.timezone)}</div></div></div>
-                <div className="row wrap"><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, false)}>View</button><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, true)}><Icon n="download" size={14} /> Download</button><button className="btn sm danger-ghost" onClick={() => removeJd(current)} aria-label={`Delete ${current.file_name}`}><Icon n="trash" size={14} /> Delete</button></div>
+                <div className="row wrap"><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, false)}>View</button><button className="btn sm" onClick={() => openDoc(current.path, current.file_name, true)}><Icon n="download" size={14} /> Download</button>{!isMember && <button className="btn sm danger-ghost" onClick={() => removeJd(current)} aria-label={`Delete ${current.file_name}`}><Icon n="trash" size={14} /> Delete</button>}</div>
                 {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button><button className="btn xs danger-ghost" onClick={() => removeJd(d)} aria-label={`Delete ${d.file_name}`}><Icon n="trash" size={12} /></button></div>)}</details>}
               </div>) : <Empty title="No JD uploaded">PDF or Word, up to 10 MB. Stored privately.</Empty>}
           </Section>
-          <Section title="What else to look for" sub="beyond the JD" actions={<button className="btn sm" onClick={() => setCritOpen(true)}><Icon n="edit" size={14} /> {(criteria.data ?? []).length ? 'Edit' : 'Add'}</button>}>
+          <Section title="What else to look for" sub="beyond the JD" actions={isMember ? undefined : <button className="btn sm" onClick={() => setCritOpen(true)}><Icon n="edit" size={14} /> {(criteria.data ?? []).length ? 'Edit' : 'Add'}</button>}>
             {(criteria.data ?? []).length === 0 ? <div className="small muted">Nothing beyond the job description yet. After you speak to the hiring manager, add what else they want — it counts in every candidate’s fit score.</div>
               : <div className="crit-chips">{criteria.data!.map((c) => <Chip key={c.id} tone={c.importance === 'must' ? 'gold' : c.importance === 'nice' ? undefined : 'info'} title={importanceLabel(c.importance)}>{c.importance === 'must' ? '★ ' : ''}{c.text}</Chip>)}</div>}
           </Section>
           <KeywordCard mandateId={m.id} title={m.title} location={m.location} company={m.company_name ?? null} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
-          <Section title="Consultants & agencies" actions={<AddConsultant mandateId={m.id} refresh={refresh} />}>
+          <Section title="Consultants & agencies" actions={isMember ? undefined : <AddConsultant mandateId={m.id} refresh={refresh} />}>
             {myLinks.length === 0 ? <div className="muted small">Not shared with any external consultant.</div> : <div className="stack-s">{myLinks.map((l) => (
               <div key={l.id} className="row"><Chip tone="purple">{agName(l.agency_id)}</Chip><span className="small muted grow">{l.shared_at ? `shared ${fmtDateShort(l.shared_at.slice(0, 10))}` : 'assigned, not yet shared'}</span>
-                <button className="btn xs" onClick={() => run(() => api.setShared(l.id, !l.shared_at), { invalidate: refresh })}>{l.shared_at ? 'Unshare' : 'Mark shared'}</button>
-                <button className="btn xs danger" onClick={async () => { if (await confirm({ title: 'Remove consultant?', body: `${agName(l.agency_id)} will be unassigned from this mandate.`, confirm: 'Remove', danger: true })) run(() => api.removeMandateAgency(l.id), { invalidate: refresh }); }} aria-label="Remove">✕</button></div>))}</div>}
+                {!isMember && <button className="btn xs" onClick={() => run(() => api.setShared(l.id, !l.shared_at), { invalidate: refresh })}>{l.shared_at ? 'Unshare' : 'Mark shared'}</button>}
+                {!isMember && <button className="btn xs danger" onClick={async () => { if (await confirm({ title: 'Remove consultant?', body: `${agName(l.agency_id)} will be unassigned from this mandate.`, confirm: 'Remove', danger: true })) run(() => api.removeMandateAgency(l.id), { invalidate: refresh }); }} aria-label="Remove">✕</button>}</div>))}</div>}
           </Section>
           <Section title="Checklist progress"><div className="stack-s"><Progress pct={m.open_steps + m.done_steps ? (m.done_steps / (m.open_steps + m.done_steps)) * 100 : 0} /><div className="small muted">{m.done_steps} done · {m.open_steps} open{m.overdue_steps > 0 && <span className="red"> · {m.overdue_steps} overdue</span>}</div></div></Section>
         </div>
       </div>
 
-      {edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
+      {!isMember && edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
       {addCand && <CandidateForm presetMandateId={m.id} onClose={() => setAddCand(false)} onSaved={(cid) => { setAddCand(false); void added(cid); }} />}
-      {critOpen && <CriteriaDialog mandateId={m.id} current={criteria.data ?? []} hasCandidates={cands.length > 0} onClose={() => setCritOpen(false)} onSaved={async () => { setCritOpen(false); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); const have = await api.cvIds(candIds); const rows = fitRows.filter((r) => have.has(r.c.candidate_id)); if (current && rows.length) await scoreAll(rows); }} />}
+      {!isMember && critOpen && <CriteriaDialog mandateId={m.id} current={criteria.data ?? []} hasCandidates={cands.length > 0} onClose={() => setCritOpen(false)} onSaved={async () => { setCritOpen(false); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); const have = await api.cvIds(candIds); const rows = fitRows.filter((r) => have.has(r.c.candidate_id)); if (current && rows.length) await scoreAll(rows); }} />}
       {stageRow && <StageDialog row={stageRow} intent="update" onClose={() => setStageRow(null)} />}
       {intake.input}{intake.dialogs}
-      {statusDlg && <StatusDialog m={m} onClose={() => setStatusDlg(false)} />}
+      {!isMember && statusDlg && <StatusDialog m={m} onClose={() => setStatusDlg(false)} />}
       {fitOpen && <FitDrawer candidateId={fitOpen.candidateId} mandateId={m.id} who={fitOpen.who} mandate={m.title} stale={fitOpen.stale} onClose={() => setFitOpen(null)} onChanged={() => Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })))} />}
       {fmtTime('00:00') && null}
-      {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); nav('/mandates'); }} />}
+      {!isMember && del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); nav('/mandates'); }} />}
     </div>
   );
 }
@@ -280,7 +280,7 @@ function StatusDialog({ m, onClose }: { m: import('../../domain/types').MandateR
   );
 }
 
-function Workflow({ steps, loading, error, onChange }: { steps?: Step[]; loading: boolean; error: unknown; onChange: () => void }) {
+function Workflow({ steps, loading, error, onChange, readOnly }: { steps?: Step[]; loading: boolean; error: unknown; onChange: () => void; readOnly?: boolean }) {
   const { run } = useAction();
   const groups = useMemo(() => { const g = new Map<string, Step[]>(); for (const s of steps ?? []) g.set(s.phase ?? 'Other', [...(g.get(s.phase ?? 'Other') ?? []), s]); return [...g.entries()]; }, [steps]);
   if (loading) return <Loading />; if (error) return <ErrorBox error={error} />;
@@ -291,10 +291,10 @@ function Workflow({ steps, loading, error, onChange }: { steps?: Step[]; loading
       <details key={phase} open={d < list.length}><summary className="row" style={{ cursor: 'pointer', padding: '6px 0' }}><b>{phase}</b><span className="muted small">{d}/{list.length}</span><div className="grow" style={{ maxWidth: 160 }}><Progress pct={(d / list.length) * 100} /></div></summary>
         <div className="stack-s" style={{ paddingLeft: 6 }}>{list.map((s) => (
           <div key={s.id} className="row" style={{ alignItems: 'flex-start' }}>
-            <input type="checkbox" className="cb" checked={s.status === 'done'} onChange={(e) => set(s, e.target.checked ? 'done' : 'todo')} aria-label={`Mark “${s.title}” done`} />
+            <input type="checkbox" className="cb" disabled={readOnly} checked={s.status === 'done'} onChange={(e) => set(s, e.target.checked ? 'done' : 'todo')} aria-label={`Mark “${s.title}” done`} />
             <div className="grow"><div style={{ textDecoration: s.status === 'done' ? 'line-through' : 'none', opacity: s.status === 'done' ? .6 : 1 }}>{s.title}</div>{s.hint && <div className="tiny muted">{s.hint}</div>}
               {s.due_date && s.status !== 'done' && <span className="tiny muted">due {fmtDateShort(s.due_date)}</span>}</div>
-            {s.status !== 'done' && <button className={`btn xs ${s.status === 'waiting' ? 'primary' : ''}`} onClick={() => set(s, s.status === 'waiting' ? 'todo' : 'waiting')}>{s.status === 'waiting' ? 'Waiting ✓' : 'Waiting?'}</button>}
+            {!readOnly && s.status !== 'done' && <button className={`btn xs ${s.status === 'waiting' ? 'primary' : ''}`} onClick={() => set(s, s.status === 'waiting' ? 'todo' : 'waiting')}>{s.status === 'waiting' ? 'Waiting ✓' : 'Waiting?'}</button>}
           </div>))}</div></details>); })}</div>
   );
 }

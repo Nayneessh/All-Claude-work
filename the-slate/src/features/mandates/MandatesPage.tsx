@@ -13,6 +13,7 @@ import { URGENCIES } from '../../domain/types';
 import { BandLegend, MandateCard } from './MandateCard';
 import { MandateForm } from './MandateForm';
 import { DashButton } from '../shell/DashDock';
+import { useAuth } from '../auth/AuthProvider';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
@@ -20,6 +21,7 @@ const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All ope
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }, { value: 'title', label: 'Title A–Z' }, { value: 'company', label: 'Company A–Z' }, { value: 'location', label: 'Location A–Z' }];
 
 export default function MandatesPage() {
+  const { isMember } = useAuth();
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams();
   const { settings } = useSettings(); const today = useToday(); const q = useMandates();
   const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
@@ -57,7 +59,7 @@ export default function MandatesPage() {
   return (
     <div className="stack">
       <div className="row wrap"><h1>Mandates</h1><span className="muted">{q.data ? `${list.length} shown of ${k.total}` : ''}</span>
-        <div className="right row wrap"><DashButton />{q.data && k.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}<button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a mandate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New mandate</button></div></div>
+        <div className="right row wrap"><DashButton />{!isMember && q.data && k.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}{!isMember && <><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a mandate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New mandate</button></>}</div></div>
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
       {q.data && <>
         <div className="kpis" aria-label="Mandate summary">

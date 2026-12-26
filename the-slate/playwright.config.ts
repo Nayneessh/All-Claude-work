@@ -19,6 +19,8 @@ export default defineConfig({
   projects: [
     { name: 'setup', testMatch: /auth\.setup\.ts/ },
     { name: 'desktop', testMatch: /slate\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, storageState: 'test-results/auth.json' }, dependencies: ['setup'] },
+    // a limited-access profile signs in by itself (no saved session): see e2e/members.spec.ts
+    { name: 'member', testMatch: /members\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, dependencies: ['desktop'] },
     { name: 'mobile', testMatch: /mobile\.spec\.ts/, use: { ...devices['Pixel 7'], storageState: 'test-results/auth.json' }, dependencies: ['setup'] },
   ],
 });

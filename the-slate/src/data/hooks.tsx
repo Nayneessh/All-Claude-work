@@ -33,14 +33,15 @@ export function useConfig() {
 }
 
 export function useSettings() {
-  const { user } = useAuth();
+  const { user, isMember, dataUid } = useAuth();
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: K.settings, queryFn: api.settingsRaw, staleTime: 60_000 });
+  const q = useQuery({ queryKey: K.settings, queryFn: () => api.settingsRaw(dataUid), staleTime: 60_000 });
   const settings: Settings = useMemo(() => (q.data ? parseSettings(q.data.data) : DEFAULT_SETTINGS), [q.data]);
   const save = useCallback(async (patch: Partial<Settings>) => {
+    if (isMember) return; // the settings are the owner's: a limited-access profile reads them and never changes them
     await api.saveSettings(user!.id, q.data?.data ?? {}, patch as Record<string, unknown>);
     await qc.invalidateQueries({ queryKey: K.settings });
-  }, [user, q.data, qc]);
+  }, [user, isMember, q.data, qc]);
   return { settings, save, loading: q.isLoading };
 }
 export function useToday() {

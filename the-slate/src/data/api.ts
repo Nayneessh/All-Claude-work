@@ -161,7 +161,7 @@ export const api = {
     if (o.id) await must(supabase.from('config_options').update({ label: o.label.trim(), sort_order: o.sort_order, active: o.active, meta: o.meta }).eq('id', o.id).select('id').single());
     else await must(supabase.from('config_options').insert({ kind: o.kind, key: o.key!, label: o.label.trim(), sort_order: o.sort_order ?? 100, meta: o.meta ?? {} }).select('id').single());
   },
-  settingsRaw: async () => (await must(supabase.from('app_settings').select('data').maybeSingle())) as { data: unknown } | null,
+  settingsRaw: async (dataUid?: string | null) => (await must(dataUid ? supabase.from('app_settings').select('data').eq('user_id', dataUid).maybeSingle() : supabase.from('app_settings').select('data').maybeSingle())) as { data: unknown } | null,
   saveSettings: async (userId: string, current: unknown, patch: Record<string, unknown>) => {
     await must(supabase.from('app_settings').upsert({ user_id: userId, data: mergeSettings(current, patch) }, { onConflict: 'user_id' }).select('user_id').single());
   },

@@ -21,7 +21,7 @@ const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 15_000 } } });
 
 function Gate() {
-  const { user, loading, recovery } = useAuth();
+  const { user, loading, recovery, isMember } = useAuth();
   if (loading) return <Loading text="Opening THE SLATE…" />;
   if (!user) return <Login />;
   if (recovery) return <SetPassword />;
@@ -35,8 +35,9 @@ function Gate() {
           <Route path="talent" element={<TalentPage />} />
           <Route path="talent/:id" element={<CandidateProfile />} />
           <Route path="slate" element={<SlatePage />} />
-          <Route path="sop" element={<SopPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+          {/* a limited-access profile has no SOP and no Settings: those addresses simply lead back to the dashboard */}
+          <Route path="sop" element={isMember ? <Navigate to="/" replace /> : <SopPage />} />
+          <Route path="settings" element={isMember ? <Navigate to="/" replace /> : <SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

@@ -18,11 +18,14 @@ export const NAV = [
   { to: '/slate', label: 'The Slate', icon: 'slate' }, { to: '/sop', label: 'SOP', icon: 'sop' }, { to: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
+/** What a limited-access profile can open. */
+export const MEMBER_PAGES = ['/', '/mandates', '/talent', '/slate'];
+
 export function Shell() {
   const [open, setOpen] = useState(false);
   const [bell, setBell] = useState(false);
   const loc = useLocation(); const nav = useNavigate(); const qc = useQueryClient();
-  const { user, signOut } = useAuth(); const { settings } = useSettings(); const today = useToday();
+  const { user, signOut, isMember, memberName } = useAuth(); const { settings } = useSettings(); const today = useToday();
   const notes = useNotifications();
   const unread = (notes.data ?? []).filter((n) => !n.read_at);
   const title = NAV.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)))?.label ?? '';
@@ -70,9 +73,9 @@ export function Shell() {
         <div className="nav-scrim" onClick={() => setOpen(false)} />
         <nav className="nav" aria-label="Main">
           <div className="nav-head brand"><b>THE SLATE</b><small>ONE COMMAND CENTRE · COMPLETE CONTROL</small></div>
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setOpen(false)}><Icon n={n.icon} />{n.label}</NavLink>)}
+          {NAV.filter((n) => !isMember || MEMBER_PAGES.includes(n.to)).map((n) => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setOpen(false)}><Icon n={n.icon} />{n.label}</NavLink>)}
           <div className="nav-foot stack-s">
-            <div className="trunc" title={user?.email ?? ''}>{user?.email}</div>
+            <div className="trunc" title={isMember ? 'Limited-access profile' : (user?.email ?? '')}>{isMember ? `${memberName} · limited access` : user?.email}</div>
             <div className="tiny">Today · {today} · v{ENV.appVersion}</div>
             <button className="btn sm" onClick={() => signOut()}><Icon n="out" size={15} /> Sign out</button>
           </div>

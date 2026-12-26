@@ -11,6 +11,7 @@ import { CandidateCard } from './CandidateCard';
 import { CandidateForm } from './CandidateForm';
 import { useCvIntake } from './CvIntake';
 import { DashButton } from '../shell/DashDock';
+import { useAuth } from '../auth/AuthProvider';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
 
@@ -28,6 +29,7 @@ async function readAll(f: Parameters<typeof api.searchCandidates>[0]) {
   return { total: first.total, rows };
 }
 export default function TalentPage() {
+  const { isMember } = useAuth();
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams(); const cfg = useConfig(); const mandates = useMandates(); const { settings } = useSettings();
   const [text, setText] = useState(sp.get('q') ?? ''); const dq = useDebounced(text, 250);
   const [limit, setLimit] = useState(PAGE); const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
@@ -70,7 +72,7 @@ export default function TalentPage() {
   return (
     <div className="stack">
       <div className="row wrap"><h1>Talent Pool</h1><span className="muted">{q.data ? `${q.data.total} candidate${q.data.total === 1 ? '' : 's'}` : ''}</span>
-        <div className="right row wrap"><DashButton />{q.data && q.data.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}<button className="btn primary" onClick={intake.choose} disabled={reading}><Icon n="upload" size={15} /> Upload CVs</button><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a candidate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New candidate</button></div></div>
+        <div className="right row wrap"><DashButton />{!isMember && q.data && q.data.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}<button className="btn primary" onClick={intake.choose} disabled={reading}><Icon n="upload" size={15} /> Upload CVs</button><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a candidate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New candidate</button></div></div>
       {intake.input}
       <div className={`cv-drop ${over ? 'over' : ''}`} role="region" aria-label="Add a candidate from a CV" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); intake.take(e.dataTransfer.files); }}>
         <div className="cv-ic"><Icon n="file" size={20} /></div>
