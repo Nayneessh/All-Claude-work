@@ -744,7 +744,7 @@ test('mandate page: suggested search keywords come from the JD and the criteria,
   // before any JD: the title (and its other spellings) and the place are already there, and it says what to do next
   await expect(card.locator('.kw').filter({ hasText: /^CFO$/ })).toHaveCount(1); await expect(card.locator('.kw').filter({ hasText: /^Mumbai$/ })).toHaveCount(1); await expect(card).toContainText('Upload the job description');
   // upload the JD → skills and tools appear without a reload
-  await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
+  await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible({ timeout: 45_000 }); // storage can take a few seconds on a slow day
   await expect(card).toContainText('from the job description', { timeout: 30_000 }); await expect(card.locator('.kw-row').filter({ hasText: 'Skills' }).locator('.kw').first()).toBeVisible();
   const before = await card.locator('.kw').count();
   // a comment that names a company and a place → both appear as soon as it is added
