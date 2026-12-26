@@ -21,6 +21,8 @@ export default defineConfig({
     { name: 'desktop', testMatch: /slate\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, storageState: 'test-results/auth.json' }, dependencies: ['setup'] },
     // a limited-access profile signs in by itself (no saved session): see e2e/members.spec.ts
     { name: 'member', testMatch: /members\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, dependencies: ['desktop'] },
+    // the AI reader's screens, driven by stored results (no model is called): see e2e/ai.spec.ts
+    { name: 'ai', testMatch: /ai\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, storageState: 'test-results/auth.json' }, dependencies: ['desktop'] },
     { name: 'mobile', testMatch: /mobile\.spec\.ts/, use: { ...devices['Pixel 7'], storageState: 'test-results/auth.json' }, dependencies: ['setup'] },
   ],
 });

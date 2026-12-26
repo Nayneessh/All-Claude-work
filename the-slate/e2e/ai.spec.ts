@@ -1,0 +1,70 @@
+import { test, expect } from '@playwright/test';
+import { dbClient, MINI_PDF } from './helpers';
+import { aiKey, mergeRubric } from '../src/domain/ai/payload';
+
+/**
+ * The AI reader's screens. No model is called here: results are stored by the same function the app uses (slate_save_ai_review), exactly as a real
+ * run would leave them, and the screens must show them honestly — quotes checked, downgraded claims explained, stale results marked.
+ */
+const T = `AI-${Date.now().toString().slice(-6)}`; const TA = 'A' + T.slice(3).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+
+const jdReading = {
+  headline: 'A plant head who has run a million-tonne site, not a manager', role_in_plain_words: 'Runs everything on site, reports to the CEO.', seniority_read: { level: 'Head of function', evidence: 'run a 1 million tonne plant', note: 'Title and scope match.' },
+  must_haves: [{ item: '15+ years in steel', why: 'scale', quote: 'Must have 15+ years', found: true }, { item: 'An MBA from a top school', why: 'invented by the model', quote: 'must hold an MBA from a top school', found: false }], nice_to_haves: [],
+  hidden_requirements: [{ item: 'Union handling at scale', reasoning: 'a plant of this size' }], red_flags: [{ issue: 'No pay band', detail: 'expectations cannot be tested', quote: '', found: false }],
+  talent_pools: [{ kind: 'company', value: 'JSW Steel', why: 'same scale' }], keywords: { titles: ['Plant Head', 'Works Head'], must_skills: ['blast furnace'], adjacent_skills: ['BOF operations'], tools_and_standards: ['ISO 14001'], target_companies: ['JSW Steel'], exclude: ['intern'] },
+  boolean_strings: ['("Plant Head" OR "Works Head") AND steel'], screening_rubric: [{ criterion: 'Runs a plant of 1 million tonnes or more', importance: 'must', how_to_verify: 'tonnage on the CV' }, { criterion: 'Union handling', importance: 'important', how_to_verify: 'named unions' }, { criterion: 'Safety record', importance: 'must', how_to_verify: 'LTIFR' }, { criterion: 'Reports to the CEO', importance: 'nice', how_to_verify: 'reporting line' }], questions_for_hiring_manager: ['What is the pay band?'] };
+const fitReading = {
+  verdict: 'partial', holistic_score: 80, confidence: 'medium', summary: 'Right scale, but nothing on safety.',
+  criteria: [{ criterion: 'Runs a plant of 1 million tonnes or more', importance: 'must', verdict: 'meets', claimed_verdict: 'meets', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year', found: true, note: 'scale matches' },
+    { criterion: 'Union handling', importance: 'important', verdict: 'unclear', claimed_verdict: 'meets', evidence: 'Managed all unions in Gujarat', found: false, note: '' },
+    { criterion: 'Safety record', importance: 'must', verdict: 'missing', claimed_verdict: 'missing', evidence: '', found: false, note: 'no safety data at all' }, { criterion: 'Reports to the CEO', importance: 'nice', verdict: 'unclear', claimed_verdict: 'unclear', evidence: '', found: false, note: '' }],
+  hidden_strengths: [{ point: 'Predictive maintenance on 40 assets', evidence: 'Introduced predictive maintenance on 40 critical assets', found: true }], risks: [{ risk: 'Two employers in ten years', severity: 'low', evidence: '', found: false, how_to_test: 'Ask why he stayed' }],
+  gaps_not_in_cv: ['Safety record'], career_pattern: { tenure: 'long stays', progression: 'steady', scope: 'growing' }, motivation_hypotheses: ['next step up'], rubric_score: 49, band: 'weak', capped: 'one essential requirement is not met, so the score is held at 59', disagreement: true, unverified: 1 };
+const callGuide = { opening: 'Open with the million-tonne plant: it is the reason for the call.', hooks: ['Bigger plant', 'Direct line to the CEO'], questions: Array.from({ length: 6 }, (_, i) => ({ question: `Question ${i + 1}: tell me about your safety record at the plant?`, why_ask: 'the CV is silent', listen_for: 'LTIFR numbers', red_flag_answer: 'vague', targets: 'Safety record' })),
+  verify_facts: ['Dates at Acme'], commercials: { ask_about: ['Notice period and buy-out'], watch_outs: ['Counter-offer'] }, likely_objections: [{ objection: 'Pune is too far', response: 'Relocation support is available' }], close: 'Agree a time for the next call.' };
+
+test.describe.configure({ mode: 'serial' });
+test('the AI reader: results are shown honestly, stored once, and marked when they go out of date', async ({ page }) => {
+  const db = await dbClient(); await db.rpc('slate_ensure_defaults');
+  const mandateId = (await db.rpc('slate_save_mandate', { p: { title: `${T} Plant Head`, company: `${T} Acme`, location: 'Pune', positions: 1 } })).data as string;
+  const candId = (await db.rpc('slate_save_candidate', { p: { name: `${TA} Rohan Verma`, designation: 'Head Ops', mandate_id: mandateId } })).data as string;
+
+  // the job description page: before anything is stored the card explains itself (the server has no key in the test project, or has one and offers the button)
+  await page.goto(`/mandates/${mandateId}`); await expect(page.getByText('AI read of the job description')).toBeVisible();
+  await expect(page.getByText('Upload the job description first.')).toBeVisible();
+  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles({ name: 'jd.pdf', mimeType: 'application/pdf', buffer: MINI_PDF });
+  await expect.poll(async () => (await db.from('mandate_documents').select('id').eq('mandate_id', mandateId).eq('is_current', true)).data?.length ?? 0, { timeout: 30_000 }).toBe(1);
+  const jd = (await db.from('mandate_documents').select('id').eq('mandate_id', mandateId).eq('is_current', true).single()).data!;
+  await expect(page.getByText(/not switched on yet|Analyse with AI|Finds what a keyword scan misses/).first()).toBeVisible();
+
+  // a stored reading appears, with its quotes marked found / not found
+  const jdKey = aiKey(jd.id, ''); expect((await db.rpc('slate_save_ai_review', { p_kind: 'jd', p_mandate: mandateId, p_candidate: null, p_key: jdKey, p_result: jdReading, p_meta: { model: 'stand-in:free', unverified: 1, repaired: false } })).error).toBeNull();
+  await page.reload(); await expect(page.getByText('A plant head who has run a million-tonne site, not a manager')).toBeVisible();
+  await page.getByRole('button', { name: 'Show the full read' }).click();
+  await expect(page.getByText('Problems with this JD')).toBeVisible(); await expect(page.getByText('No pay band')).toBeVisible();
+  await expect(page.getByText('✓ “Must have 15+ years”')).toBeVisible(); await expect(page.getByText('⚠ “must hold an MBA from a top school”')).toBeVisible();
+  await expect(page.getByText('("Plant Head" OR "Works Head") AND steel')).toBeVisible(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
+  await expect(page.getByText('Read by stand-in:free')).toBeVisible(); await expect(page.getByText('out of date — run again')).toHaveCount(0);
+
+  // the candidate: a CV on file, and the deep read built from the checked rubric
+  const cv = (await db.from('candidate_files').insert({ candidate_id: candId, mandate_id: mandateId, kind: 'cv', file_name: 'cv.pdf', path: `x/${candId}/cv.pdf`, size: 1000, mime: 'application/pdf' }).select('id').single()).data!;
+  const fitKey = aiKey(jd.id, cv.id, mergeRubric(jdReading as unknown as Parameters<typeof mergeRubric>[0], []).map((x) => `${x.criterion}~${x.importance}`).join('|'), '');
+  await db.rpc('slate_save_ai_review', { p_kind: 'fit', p_mandate: mandateId, p_candidate: candId, p_key: fitKey, p_result: fitReading, p_meta: { model: 'stand-in:free', unverified: 1, repaired: true } });
+  await db.rpc('slate_save_ai_review', { p_kind: 'call', p_mandate: mandateId, p_candidate: candId, p_key: aiKey(fitKey), p_result: callGuide, p_meta: { model: 'stand-in:free', unverified: 0, repaired: false } });
+  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: /Fit & screening/ }).click();
+  await expect(page.getByText('AI deep read')).toBeVisible(); await expect(page.getByText('AI score from the checked rubric · weak')).toBeVisible();
+  await expect(page.getByText('Held down: one essential requirement is not met')).toBeVisible(); await expect(page.getByText(/overall impression \(80\) and its checked rubric \(49\) are far apart/)).toBeVisible();
+  await expect(page.getByText('(the AI said “meets” but gave no quote that is in the CV)')).toBeVisible(); await expect(page.getByText('⚠ “Managed all unions in Gujarat”')).toBeVisible();
+  await expect(page.getByText('✓ “Led a 450-person plant producing 1.2 million tonnes a year”')).toBeVisible(); await expect(page.getByText('Predictive maintenance on 40 assets')).toBeVisible();
+  await expect(page.getByText('Question 1: tell me about your safety record at the plant?')).toBeVisible(); await expect(page.getByText('Open with the million-tonne plant')).toBeVisible();
+  await expect(page.getByText('out of date — run again')).toHaveCount(0);
+
+  // a change the reading did not see makes it stale: the hiring manager adds a criterion
+  await db.rpc('slate_save_mandate_criteria', { p_mandate: mandateId, p: [{ text: 'Middle East experience', importance: 'must' }] });
+  await page.reload(); await page.getByRole('tab', { name: /Fit & screening/ }).click(); await expect(page.getByText('out of date — run again').first()).toBeVisible();
+
+  // nothing the AI reader does can have changed the built-in engine's data
+  expect((await db.from('candidate_scores').select('id').eq('candidate_id', candId)).data).toHaveLength(0);
+  expect((await db.from('mandate_criteria').select('text').eq('mandate_id', mandateId)).data).toEqual([{ text: 'Middle East experience' }]);
+});

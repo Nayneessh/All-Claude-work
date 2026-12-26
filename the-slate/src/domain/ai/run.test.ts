@@ -1,0 +1,99 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { checkRequest, freeModels, resetDiscovery, runTask, type Deps, type Env } from '../../../supabase/functions/slate-ai/run';
+
+// invented documents only
+const CV = 'Head of Plant Operations, Acme Steel Ltd (2019 - Present). Led a 450-person plant producing 1.2 million tonnes a year and cut unplanned downtime by 31% in two years. Owned the Rs 180 crore opex budget and the union relationship across three sites. rohan.verma@example.com +91 98765 43210';
+const JD = 'We need a Plant Head to run a 1 million tonne integrated steel plant. Must have 15+ years, P&L ownership and union handling. Reporting to the CEO. Pay band to be discussed.';
+const rubric = [{ criterion: 'Runs a plant of 1 million tonnes or more', importance: 'must' as const }, { criterion: 'Owns a budget', importance: 'must' as const }, { criterion: 'Union handling', importance: 'important' as const }, { criterion: 'Reports to the CEO', importance: 'nice' as const }];
+const fitJson = (over: Record<string, unknown> = {}) => JSON.stringify({ verdict: 'good', holistic_score: 80, confidence: 'medium', summary: 'Right scale, evidence is solid.',
+  criteria: [{ criterion: rubric[0].criterion, importance: 'must', verdict: 'meets', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year', note: '' }, { criterion: rubric[1].criterion, importance: 'must', verdict: 'meets', evidence: 'Owned the Rs 180 crore opex budget', note: '' },
+    { criterion: rubric[2].criterion, importance: 'important', verdict: 'meets', evidence: 'the union relationship across three sites', note: '' }, { criterion: rubric[3].criterion, importance: 'nice', verdict: 'unclear', evidence: '', note: 'not stated' }],
+  hidden_strengths: [], risks: [], gaps_not_in_cv: ['Safety record'], career_pattern: { tenure: '', progression: '', scope: '' }, motivation_hypotheses: [], ...over });
+
+type Call = { url: string; init: RequestInit & { body?: string } };
+function fake(replies: Array<{ status?: number; body: unknown } | (() => never)>) {
+  const calls: Call[] = []; let i = 0;
+  const fetch = (async (url: string, init: RequestInit & { body?: string }) => {
+    calls.push({ url: String(url), init });
+    if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'nvidia/nemotron-3-ultra:free', context_length: 1_000_000, pricing: { prompt: '0', completion: '0' }, supported_parameters: ['response_format'] }, { id: 'openai/gpt-oss-120b:free', context_length: 131_000, pricing: { prompt: '0', completion: '0' } }, { id: 'paid/x', context_length: 200_000, pricing: { prompt: '1', completion: '1' } }] }), { status: 200 });
+    const r = replies[Math.min(i++, replies.length - 1)]; if (typeof r === 'function') r();
+    const x = r as { status?: number; body: unknown }; return new Response(typeof x.body === 'string' ? x.body : JSON.stringify(x.body), { status: x.status ?? 200 });
+  }) as unknown as typeof globalThis.fetch;
+  return { deps: { fetch } as Deps, calls, chatCalls: () => calls.filter((c) => c.url.endsWith('/chat/completions')) };
+}
+const reply = (content: string, model = 'nvidia/nemotron-3-ultra:free') => ({ body: { choices: [{ message: { content } }], model, usage: { total_tokens: 4000 } } });
+const env: Env = { provider: 'openrouter', openrouterKey: 'sk-or-test', dataCollection: 'allow' };
+beforeEach(() => resetDiscovery());
+
+describe('a fit reading through OpenRouter', () => {
+  it('asks a ranked free model chain, sends no identifier, and returns a checked result with the score worked out by code', async () => {
+    const f = fake([reply('```json\n' + fitJson() + '\n```')]);
+    const r = await runTask(env, f.deps, 'fit', { title: 'Plant Head', jdText: JD, cvText: CV, rubric, mask: ['Rohan Verma', 'Acme Steel'] });
+    expect(r.ok).toBe(true); if (!r.ok || r.task !== 'fit') return;
+    const sent = JSON.parse(f.chatCalls()[0].init.body as string);
+    expect(sent.models).toEqual(['nvidia/nemotron-3-ultra:free', 'openai/gpt-oss-120b:free']); expect(sent.response_format).toEqual({ type: 'json_object' }); expect(sent.provider).toEqual({ allow_fallbacks: true, data_collection: 'allow' });
+    expect(JSON.stringify(sent.messages)).not.toMatch(/rohan|verma|98765|example\.com|Acme/i);
+    expect((f.chatCalls()[0].init.headers as Record<string, string>).Authorization).toBe('Bearer sk-or-test');
+    const v = r.result as { rubric_score: number; unverified: number }; expect(v.rubric_score).toBe(Math.round((100 * (3 + 3 + 2 + 0.25)) / 9)); expect(v.unverified).toBe(0); expect(r.meta).toMatchObject({ provider: 'openrouter', model: 'nvidia/nemotron-3-ultra:free', repaired: false });
+  });
+  it('lets the model correct an unusable answer once, then uses the corrected one', async () => {
+    const f = fake([reply('{"summary": "thin", "criteria": []}'), reply(fitJson())]);
+    const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(true); if (r.ok) expect(r.meta.repaired).toBe(true);
+    expect(f.chatCalls()).toHaveLength(2); const second = JSON.parse(f.chatCalls()[1].init.body as string).messages; expect(second.at(-1).content).toMatch(/could not be used/); expect(second.at(-2).role).toBe('assistant');
+  });
+  it('gives up with a clear message after one correction and never loops', async () => {
+    const f = fake([reply('not json at all')]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    expect(r).toMatchObject({ ok: false, code: 'bad_answer', http: 502 }); expect(f.chatCalls()).toHaveLength(2);
+  });
+  it('uses the owner\'s own model list when one is set, and the privacy setting when it is strict', async () => {
+    const f = fake([reply(fitJson())]); await runTask({ ...env, models: ['a/one:free', 'b/two:free', 'c/three:free', 'd/four:free'], dataCollection: 'deny' }, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    const sent = JSON.parse(f.chatCalls()[0].init.body as string); expect(sent.models).toEqual(['a/one:free', 'b/two:free', 'c/three:free']); expect(sent.provider.data_collection).toBe('deny'); expect(f.calls.some((c) => c.url.endsWith('/models'))).toBe(false);
+  });
+});
+
+describe('model discovery', () => {
+  it('asks the model list once and remembers it for six hours', async () => {
+    const f = fake([reply(fitJson())]); let t = 1_000; const deps = { ...f.deps, now: () => t };
+    await freeModels(env, deps); await freeModels(env, deps); expect(f.calls.filter((c) => c.url.endsWith('/models'))).toHaveLength(1);
+    t += 7 * 3_600_000; await freeModels(env, deps); expect(f.calls.filter((c) => c.url.endsWith('/models'))).toHaveLength(2);
+  });
+  it('falls back to OpenRouter\'s own free router when the list cannot be read', async () => {
+    const deps = { fetch: (async () => { throw new Error('offline'); }) as unknown as typeof fetch } as Deps; expect(await freeModels(env, deps)).toEqual(['openrouter/free']);
+  });
+});
+
+describe('when the service says no', () => {
+  const cases: [number, string, number][] = [[401, 'bad_key', 502], [402, 'no_credit', 502], [429, 'busy', 429], [504, 'timeout', 504], [500, 'upstream', 502]];
+  for (const [status, code, http] of cases) it(`${status} becomes "${code}" with words a person can act on`, async () => {
+    const f = fake([{ status, body: { error: { message: 'x' } } }]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    expect(r).toMatchObject({ ok: false, code, http }); if (!r.ok) expect(r.message.length).toBeGreaterThan(20);
+  });
+  it('a strict privacy setting with no matching free model is explained, not hidden', async () => {
+    const f = fake([{ status: 404, body: { error: { message: 'No endpoints found matching your data policy' } } }]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    expect(r).toMatchObject({ ok: false, code: 'no_endpoint' }); if (!r.ok) expect(r.message).toMatch(/SLATE_AI_DATA_COLLECTION/);
+  });
+  it('an error inside a 200 reply is read as well', async () => {
+    const f = fake([{ status: 200, body: { error: { code: 429, message: 'rate' } } }]); expect(await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).toMatchObject({ ok: false, code: 'busy' });
+  });
+});
+
+describe('Claude as the provider', () => {
+  it('goes through the injected Claude call and is checked in exactly the same way', async () => {
+    const seenArgs: unknown[] = []; const deps = { fetch: (async () => { throw new Error('no network expected'); }) as unknown as typeof fetch, anthropic: async (system: string, messages: unknown[], max: number) => { seenArgs.push([system.length > 100, messages.length, max]); return { text: fitJson(), model: 'claude-haiku-5-5' }; } } as Deps;
+    const r = await runTask({ provider: 'anthropic', dataCollection: 'allow' }, deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(true); if (r.ok) expect(r.meta).toMatchObject({ provider: 'anthropic', model: 'claude-haiku-5-5' });
+    expect(seenArgs).toEqual([[true, 1, 4200]]);
+  });
+});
+
+describe('the request itself', () => {
+  it('accepts well-formed requests and limits what it keeps', () => {
+    const r = checkRequest({ task: 'fit', payload: { jdText: JD, cvText: CV, rubric, mask: ['Rohan Verma', 'ab'], criteria: [{ text: 'Needs safety record', importance: 'weird' }] } });
+    expect(r.ok).toBe(true); if (r.ok) { expect(r.payload.mask).toEqual(['Rohan Verma']); expect(r.payload.criteria).toEqual([{ text: 'Needs safety record', importance: 'important' }]); }
+  });
+  it('refuses what cannot work, with a reason', () => {
+    expect(checkRequest({ task: 'chat', payload: {} })).toEqual({ ok: false, error: 'bad_request' }); expect(checkRequest(null)).toEqual({ ok: false, error: 'bad_request' });
+    expect(checkRequest({ task: 'jd', payload: { jdText: 'short' } })).toEqual({ ok: false, error: 'jd_too_short' });
+    expect(checkRequest({ task: 'fit', payload: { jdText: JD, cvText: CV } })).toEqual({ ok: false, error: 'rubric_missing' });
+    expect(checkRequest({ task: 'call', payload: { cvText: CV } })).toEqual({ ok: false, error: 'fit_missing' });
+  });
+});

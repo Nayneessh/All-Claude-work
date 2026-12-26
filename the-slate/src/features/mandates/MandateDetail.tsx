@@ -23,6 +23,7 @@ import { standingOf } from '../../domain/rankOrder';
 import { CAND_SORTS, FIT_BANDS, NO_CAND_FILTER, STATUS_WORD, candFilterOn, filterCands, sortCands, textMatches, type CandFilter, type CandSortKey, type SortState } from '../../domain/listSort';
 import { ListBar, SortTh } from '../../ui/ListControls';
 import { useAuth } from '../auth/AuthProvider';
+import { AiJdCard } from '../ai/AiCards';
 import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
 import { useCvIntake } from '../talent/CvIntake';
@@ -227,6 +228,7 @@ export default function MandateDetail() {
                 {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button><button className="btn xs danger-ghost" onClick={() => removeJd(d)} aria-label={`Delete ${d.file_name}`}><Icon n="trash" size={12} /></button></div>)}</details>}
               </div>) : <Empty title="No JD uploaded">PDF or Word, up to 10 MB. Stored privately.</Empty>}
           </Section>
+          <AiJdCard mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
           <Section title="What else to look for" sub="beyond the JD" actions={isMember ? undefined : <button className="btn sm" onClick={() => setCritOpen(true)}><Icon n="edit" size={14} /> {(criteria.data ?? []).length ? 'Edit' : 'Add'}</button>}>
             {(criteria.data ?? []).length === 0 ? <div className="small muted">Nothing beyond the job description yet. After you speak to the hiring manager, add what else they want — it counts in every candidate’s fit score.</div>
               : <div className="crit-chips">{criteria.data!.map((c) => <Chip key={c.id} tone={c.importance === 'must' ? 'gold' : c.importance === 'nice' ? undefined : 'info'} title={importanceLabel(c.importance)}>{c.importance === 'must' ? '★ ' : ''}{c.text}</Chip>)}</div>}

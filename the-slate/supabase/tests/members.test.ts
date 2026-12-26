@@ -154,6 +154,32 @@ describe('members: files', () => {
   });
 });
 
+describe('AI results are stored once and shared', () => {
+  const save = (uid: string, kind: string, m: string, c: string | null, key: string, result: object) => rpc<{ id: string }>(uid, `select public.slate_save_ai_review($1, $2, $3, $4, $5::jsonb, '{"model":"x"}') id`, [kind, m, c, key, JSON.stringify(result)]);
+  it('the owner saves a JD diagnosis and a candidate reading; saving again replaces, it does not add', async () => {
+    await save(A, 'jd', mandate, null, 'k1', { headline: 'one' }); await save(A, 'jd', mandate, null, 'k2', { headline: 'two' });
+    await save(A, 'fit', mandate, cand, 'f1', { summary: 'first' });
+    expect(await count(A, 'ai_reviews')).toBe(2); expect((await q<{ inputs_key: string }>(db, `select inputs_key from public.ai_reviews where kind = 'jd'`))[0].inputs_key).toBe('k2');
+  });
+  it('a limited-access profile reads them, adds and replaces them inside the owner\'s workspace, and cannot delete them', async () => {
+    expect(await count(M, 'ai_reviews')).toBe(2);
+    await save(M, 'call', mandate, cand, 'c1', { opening: 'by member' }); await save(M, 'fit', mandate, cand, 'f2', { summary: 'by member' });
+    const rows = await q<{ kind: string; user_id: string; created_by: string; inputs_key: string }>(db, `select kind, user_id, created_by, inputs_key from public.ai_reviews order by kind`);
+    expect(rows.map((r) => r.user_id)).toEqual([A, A, A]); expect(rows.find((r) => r.kind === 'call')?.created_by).toBe(M); expect(rows.find((r) => r.kind === 'fit')?.inputs_key).toBe('f2');
+    await rpc(M, `delete from public.ai_reviews`); expect(await count(A, 'ai_reviews')).toBe(3);
+  });
+  it('another account sees none, and nobody can store a result against someone else\'s mandate or candidate', async () => {
+    expect(await count(B, 'ai_reviews')).toBe(0);
+    expect(await failure(save(B, 'jd', mandate, null, 'x', { headline: 'x' }))).not.toBeNull();
+    expect(await failure(save(M, 'fit', mandate, '00000000-0000-4000-8000-000000000000', 'x', { s: 1 }))).not.toBeNull();
+    expect(await failure(save(A, 'jd', mandate, cand, 'x', { s: 1 }))).not.toBeNull(); // a JD diagnosis belongs to the mandate, not a candidate
+  });
+  it('deleting a candidate removes what was stored about them, and the delete still works', async () => {
+    const c3 = await save(A, 'fit', mandate, cand2, 'f9', { summary: 'x' }); expect(c3).toHaveLength(1);
+    await rpc(A, `select public.slate_delete_candidate($1)`, [cand2]); expect(await count(A, 'ai_reviews', `candidate_id = '${cand2}'`)).toBe(0); expect(await count(A, 'ai_reviews')).toBe(3);
+  });
+});
+
 describe('members: the owner is unaffected', () => {
   it('the owner still creates, edits and deletes everything of their own, and still cannot see another account', async () => {
     const m2 = await save(A, 'slate_save_mandate', { title: 'Another Mandate', company: 'Acme Steel' });

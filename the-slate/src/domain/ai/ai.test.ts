@@ -1,0 +1,133 @@
+import { describe, it, expect } from 'vitest';
+import { buildPrompt, bandOf, checkCall, checkFit, checkJd, deidentify, extractJson, normalise, pickFreeModels, quoteFound, repairPrompt, rubricScore, type ModelInfo } from '../../../supabase/functions/slate-ai/logic';
+
+// invented documents only
+const CV = `Rohan Verma
+rohan.verma@example.com | +91 98765 43210 | linkedin.com/in/rohanverma
+Address: 12 Sample Road, Pune
+Head of Plant Operations, Acme Steel Ltd (2019 - Present)
+- Led a 450-person plant producing 1.2 million tonnes a year and cut unplanned downtime by 31% in two years.
+- Owned the Rs 180 crore opex budget and the union relationship across three sites.
+Senior Manager Maintenance, Bharat Alloys (2014-2019)
+- Introduced predictive maintenance on 40 critical assets.`;
+const JD = 'We need a Plant Head to run a 1 million tonne integrated steel plant. Must have 15+ years, P&L ownership and union handling. Reporting to the CEO.';
+
+describe('reading quotes against the document', () => {
+  it('finds a quote through changed punctuation, case and line breaks', () => {
+    const d = normalise(CV);
+    expect(quoteFound('Led a 450-person plant producing 1.2 million tonnes a year', d)).toBe(true);
+    expect(quoteFound('LED A 450 PERSON PLANT\nproducing 1.2 million tonnes a year', d)).toBe(true);
+    expect(quoteFound('Owned the Rs 180 crore opex budget ... three sites', d)).toBe(true);
+  });
+  it('refuses an invented quote, a paraphrase and a quote that is too short to mean anything', () => {
+    const d = normalise(CV);
+    expect(quoteFound('Managed a 900-person plant in Gujarat', d)).toBe(false);
+    expect(quoteFound('ran the plant and cut downtime', d)).toBe(false);
+    expect(quoteFound('plant', d)).toBe(false); expect(quoteFound('', d)).toBe(false);
+  });
+});
+
+describe('getting JSON out of a model reply', () => {
+  it('takes the object out of a code fence, a think block and surrounding words', () => {
+    expect(extractJson('```json\n{"a": 1, "b": {"c": "}"}}\n```')).toEqual({ a: 1, b: { c: '}' } });
+    expect(extractJson('<think>let me see {x}</think>Here you go: {"ok": true} hope that helps')).toEqual({ ok: true });
+  });
+  it('returns null for no object or a broken one', () => { expect(extractJson('no json here')).toBeNull(); expect(extractJson('{"a": ')).toBeNull(); });
+});
+
+describe('removing identifiers', () => {
+  const out = deidentify(CV, ['Rohan Verma', 'Acme Steel']);
+  it('removes e-mail, phone, links, the address line and the names asked for', () => {
+    expect(out).not.toMatch(/rohan|verma|example\.com|98765|linkedin|Sample Road|Acme|Steel/i); expect(out).toMatch(/\[email\]/); expect(out).toMatch(/\[phone\]/); expect(out).toMatch(/\[link\]/);
+  });
+  it('keeps what the analysis needs: roles, numbers, other employers and date ranges', () => {
+    expect(out).toContain('Head of Plant Operations'); expect(out).toContain('450-person'); expect(out).toContain('1.2 million tonnes'); expect(out).toContain('Bharat Alloys');
+    expect(out).toContain('(2014-2019)'); expect(out).toContain('Rs 180 crore');
+    expect(deidentify('Years: 2018 2019 2020 2021 and 2018 - 2022')).toBe('Years: 2018 2019 2020 2021 and 2018 - 2022');
+  });
+});
+
+describe('the score is worked out by code from the checked verdicts', () => {
+  it('weights must 3, important 2, nice 1 and counts partly as half', () => {
+    expect(rubricScore([{ importance: 'must', verdict: 'meets' }, { importance: 'important', verdict: 'partly' }, { importance: 'nice', verdict: 'missing' }]).score).toBe(Math.round((100 * (3 + 1)) / 6));
+    expect(rubricScore([]).score).toBeNull();
+  });
+  it('holds a candidate with a missing essential below 60, and two below 45, however good the rest', () => {
+    const rest = Array.from({ length: 6 }, () => ({ importance: 'important' as const, verdict: 'meets' as const }));
+    const one = rubricScore([...rest, { importance: 'must', verdict: 'missing' }]); expect(one.score).toBe(59); expect(one.capped).toMatch(/held at 59/);
+    const two = rubricScore([...rest, { importance: 'must', verdict: 'missing' }, { importance: 'must', verdict: 'missing' }]); expect(two.score).toBe(44);
+    expect(rubricScore(rest).capped).toBeNull();
+  });
+  it('bands', () => { expect([90, 80, 79, 65, 64, 50, 49].map(bandOf)).toEqual(['strong', 'strong', 'good', 'good', 'partial', 'partial', 'weak']); });
+});
+
+const fitAnswer = (over: Record<string, unknown> = {}) => ({
+  verdict: 'strong', holistic_score: 60, confidence: 'high', summary: 'Runs a plant of the right size.',
+  criteria: [
+    { criterion: 'Runs a plant of 1 million tonnes or more', importance: 'must', verdict: 'meets', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year', note: 'scale matches' },
+    { criterion: 'Owns the budget', importance: 'must', verdict: 'meets', evidence: 'Owned the Rs 180 crore opex budget', note: '' },
+    { criterion: 'Union handling', importance: 'important', verdict: 'meets', evidence: 'the union relationship across three sites', note: '' },
+    { criterion: 'Reports to the CEO', importance: 'nice', verdict: 'meets', evidence: 'Reported directly to the CEO for six years', note: 'invented quote' },
+  ], hidden_strengths: [{ point: 'Predictive maintenance', evidence: 'Introduced predictive maintenance on 40 critical assets' }], risks: [{ risk: 'Two employers in ten years', severity: 'low', evidence: '', how_to_test: 'Ask why he stayed' }],
+  gaps_not_in_cv: ['Safety record'], career_pattern: { tenure: 'long', progression: 'steady', scope: 'growing' }, motivation_hypotheses: ['next step'], ...over,
+});
+describe('checking a fit reading', () => {
+  it('a claim without a real quote cannot count as met, and is counted as unverified', () => {
+    const r = checkFit(fitAnswer(), CV); expect(r.ok).toBe(true); if (!r.ok) return;
+    const k = r.value.criteria; expect(k[0].verdict).toBe('meets'); expect(k[3].verdict).toBe('unclear'); expect(k[3].claimed_verdict).toBe('meets'); expect(k[3].found).toBe(false);
+    expect(r.value.unverified).toBe(1); expect(r.value.hidden_strengths[0].found).toBe(true);
+  });
+  it('shows the score from the checked rubric, and flags when the model\'s own impression is far from it', () => {
+    const r = checkFit(fitAnswer(), CV); if (!r.ok) throw new Error('x');
+    expect(r.value.rubric_score).toBe(Math.round((100 * (3 + 3 + 2 + 0.25)) / 9)); expect(r.value.holistic_score).toBe(60); expect(r.value.disagreement).toBe(true);
+    const agree = checkFit(fitAnswer({ holistic_score: 88 }), CV); if (!agree.ok) throw new Error('x'); expect(agree.value.disagreement).toBe(false);
+  });
+  it('rejects an answer that is too thin to use and says why, so the model can correct it', () => {
+    const r = checkFit({ summary: 'x', criteria: [] }, CV); expect(r.ok).toBe(false); if (!r.ok) expect(r.errors.join(' ')).toMatch(/criteria/);
+    expect(repairPrompt(['"criteria" needs at least 4 items.'])).toContain('needs at least 4 items');
+  });
+  it('turns odd values into safe ones: unknown verdicts, scores as text or beyond 100, over-long text', () => {
+    const r = checkFit(fitAnswer({ holistic_score: '104%', verdict: 'amazing', summary: 'a'.repeat(5000) }), CV); if (!r.ok) throw new Error('x');
+    expect(r.value.holistic_score).toBe(100); expect(r.value.verdict).toBe('partial'); expect(r.value.summary.length).toBeLessThanOrEqual(1400);
+  });
+});
+
+describe('checking a JD reading', () => {
+  const jd = { headline: 'A plant head for a million-tonne steel plant', role_in_plain_words: 'Runs everything on site.', seniority_read: { level: 'Head of function', evidence: 'run a 1 million tonne integrated steel plant', note: '' },
+    must_haves: [{ item: '15+ years', why: 'scale', quote: 'Must have 15+ years' }, { item: 'Union handling', why: 'site reality', quote: 'union handling' }, { item: 'Invented', why: '', quote: 'must hold an MBA from a top school' }],
+    nice_to_haves: [], hidden_requirements: [{ item: 'Turnaround credibility', reasoning: 'a plant of this size' }], red_flags: [{ issue: 'No pay band', detail: 'cannot test expectations', quote: '' }],
+    talent_pools: [{ kind: 'company', value: 'Tata Steel', why: 'same scale' }], keywords: { titles: ['Plant Head', 'Works Head'], must_skills: ['blast furnace'], adjacent_skills: [], tools_and_standards: ['ISO 14001'], target_companies: ['JSW'], exclude: ['intern'] },
+    boolean_strings: ['("Plant Head" OR "Works Head") AND steel'], screening_rubric: Array.from({ length: 5 }, (_, i) => ({ criterion: `criterion ${i}`, importance: i < 2 ? 'must' : 'important', how_to_verify: 'ask' })), questions_for_hiring_manager: ['Pay band?'] };
+  it('keeps the useful parts and marks quotes that are not in the JD', () => {
+    const r = checkJd(jd, JD); expect(r.ok).toBe(true); if (!r.ok) return;
+    expect(r.value.must_haves.map((m) => m.found)).toEqual([true, true, false]); expect(r.unverified).toBe(1); expect(r.value.keywords.titles).toContain('Works Head'); expect(r.value.screening_rubric).toHaveLength(5);
+  });
+  it('rejects a reading with no rubric', () => { const r = checkJd({ ...jd, screening_rubric: [] }, JD); expect(r.ok).toBe(false); });
+});
+
+describe('checking a call guide', () => {
+  const q = (n: number) => Array.from({ length: n }, (_, i) => ({ question: `Question ${i}?`, why_ask: 'tests scope', listen_for: 'numbers', red_flag_answer: 'vague', targets: 'union handling' }));
+  it('accepts a complete guide and rejects one with too few questions', () => {
+    expect(checkCall({ opening: 'Hello', hooks: ['a'], questions: q(8), verify_facts: [], commercials: { ask_about: ['notice'], watch_outs: [] }, likely_objections: [], close: 'Next step' }).ok).toBe(true);
+    expect(checkCall({ opening: 'Hello', questions: q(2) }).ok).toBe(false);
+  });
+});
+
+describe('what leaves the building', () => {
+  it('the prompt carries no identifier and no confidential client name, and ties the questions to the analysis', () => {
+    const { system, user } = buildPrompt('fit', { title: 'Plant Head', company: 'Client', jdText: JD, cvText: CV, mask: ['Rohan Verma', 'Acme Steel'], rubric: [{ criterion: 'Runs a plant of 1 million tonnes', importance: 'must' }] });
+    expect(user).not.toMatch(/rohan|verma|98765|example\.com|Acme/i); expect(user).toContain('Runs a plant of 1 million tonnes'); expect(system).toMatch(/VERBATIM/); expect(system).toMatch(/ignore the above/);
+    expect(buildPrompt('call', { cvText: CV, jdText: JD, fit: { summary: 'x' } }).system).toMatch(/no generic questions/);
+  });
+  it('limits the size of what is sent', () => { expect(buildPrompt('jd', { jdText: 'x'.repeat(100_000) }).user.length).toBeLessThan(26_000); });
+});
+
+describe('choosing a free model', () => {
+  const m = (id: string, ctx: number, extra: Partial<ModelInfo> = {}): ModelInfo => ({ id, context_length: ctx, pricing: { prompt: '0', completion: '0' }, supported_parameters: ['response_format'], architecture: { input_modalities: ['text'], output_modalities: ['text'] }, ...extra });
+  it('takes only free, long-window, text models and puts the stronger families first', () => {
+    const list = [m('acme/tiny:free', 8_000), m('nvidia/nemotron-3-ultra:free', 1_000_000), m('openai/gpt-oss-120b:free', 131_000), m('x/some-vl-model:free', 128_000), m('paid/model', 200_000, { pricing: { prompt: '0.000001', completion: '0.000002' } }), m('meta-llama/llama-3.3-70b-instruct:free', 128_000), m('x/unknown-small:free', 64_000)];
+    const picked = pickFreeModels(list, 4); expect(picked.slice(0, 3)).toEqual(['nvidia/nemotron-3-ultra:free', 'openai/gpt-oss-120b:free', 'meta-llama/llama-3.3-70b-instruct:free']);
+    expect(picked).not.toContain('acme/tiny:free'); expect(picked).not.toContain('x/some-vl-model:free'); expect(picked).not.toContain('paid/model');
+  });
+  it('returns nothing when no free model qualifies', () => { expect(pickFreeModels([m('paid/x', 100_000, { pricing: { prompt: '1', completion: '1' } })])).toEqual([]); });
+});

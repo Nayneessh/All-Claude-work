@@ -7,6 +7,7 @@ import type { Candidate, PipelineRow } from '../../domain/types';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { FitBadge, FitLive } from './FitReport';
 import { inputsKey, scoreCandidate } from './scoring';
+import { AiFitCard } from '../ai/AiCards';
 
 /** "Fit & screening" on a candidate's profile: for every mandate they are on — the score, the reasons, the approach, the questions to ask, what to probe. */
 export function FitTab({ candidate, rows }: { candidate: Candidate; rows: PipelineRow[] }) {
@@ -15,12 +16,12 @@ export function FitTab({ candidate, rows }: { candidate: Candidate; rows: Pipeli
   return (
     <div className="stack">
       {!cv.isLoading && !cv.data && <div className="banner warn small">There is no CV on file for {candidate.name}. Upload one in <b>Documents</b> and the fit will be calculated against each job description.</div>}
-      {rows.map((r) => <FitRow key={r.association_id} candidate={candidate} row={r} cvId={cv.data?.id} hasCv={!!cv.data} />)}
+      {rows.map((r) => <FitRow key={r.association_id} candidate={candidate} row={r} cvId={cv.data?.id} cvFile={cv.data ?? null} hasCv={!!cv.data} />)}
     </div>
   );
 }
 
-function FitRow({ candidate, row, cvId, hasCv }: { candidate: Candidate; row: PipelineRow; cvId?: string; hasCv: boolean }) {
+function FitRow({ candidate, row, cvId, cvFile, hasCv }: { candidate: Candidate; row: PipelineRow; cvId?: string; cvFile: { id: string; path: string; file_name: string } | null; hasCv: boolean }) {
   const qc = useQueryClient(); const { run, busy } = useAction();
   const jd = useQuery({ queryKey: ['cur-jd', row.mandate_id], queryFn: () => api.currentJd(row.mandate_id) });
   const m = useQuery({ queryKey: ['mandate', row.mandate_id], queryFn: () => api.mandate(row.mandate_id) });
@@ -42,6 +43,7 @@ function FitRow({ candidate, row, cvId, hasCv }: { candidate: Candidate; row: Pi
         : !hasCv && !fit.data ? <div className="small muted">Upload a CV to see how it fits “{jd.data.file_name}”.</div>
         : !fit.data ? <div className="row wrap"><span className="small muted grow">Not scored against “{jd.data.file_name}” yet. The score is calculated on your device.</span><button className="btn primary" onClick={score} disabled={busy}>{busy ? <span className="spinner" /> : 'Score now'}</button></div>
         : <FitLive fit={fit.data} candidateId={candidate.id} mandateId={row.mandate_id} who={candidate.name} mandate={row.mandate_title} stale={stale} />}
+      {jd.data && m.data && <AiFitCard candidate={candidate} mandate={m.data} jdDoc={jd.data} cv={cvFile} criteria={(crit.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} findings={fnd.data ?? []} engineScore={fit.data?.score ?? null} />}
     </div>
   );
 }
