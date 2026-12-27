@@ -220,30 +220,30 @@ test('lists: the candidates of a mandate can be searched, filtered and sorted â€
   const names = async () => (await page.locator('table.t tbody tr td:first-child b').allInnerTexts()).map((x) => x.replace(/^#\d+\s*/, '').replace(`${M} `, '').split(' ')[0]);
   const bar = page.getByRole('group', { name: 'Search, filter and sort' }); await expect(bar).toBeVisible(); await expect(bar).toContainText('4 candidates');
   // the page's own order is unchanged: best fit first, the candidate the hiring manager turned down last
-  await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('ranked'); expect(await names()).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
+  await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('ranked'); await expect.poll(names).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
   const sortBy = async (v: string) => { await page.getByLabel('Sort by', { exact: true }).selectOption(v); await page.waitForTimeout(150); };
-  await sortBy('fit'); expect(await names(), 'fit score, highest first, unscored last').toEqual(['Mira', 'Asha', 'Zed', 'Ravi']);
-  await bar.getByRole('button', { name: /Sort direction/ }).click(); expect(await names(), 'reversed: lowest first, unscored still last').toEqual(['Zed', 'Asha', 'Mira', 'Ravi']);
-  await sortBy('name'); expect(await names()).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']); await bar.getByRole('button', { name: /Sort direction/ }).click(); expect(await names()).toEqual(['Zed', 'Ravi', 'Mira', 'Asha']);
-  await sortBy('stage'); expect(await names(), 'by the pipeline: Round 1, Round 2, Offered, Rejected').toEqual(['Zed', 'Ravi', 'Asha', 'Mira']);
+  await sortBy('fit'); await expect.poll(names, { message: 'fit score, highest first, unscored last' }).toEqual(['Mira', 'Asha', 'Zed', 'Ravi']);
+  await bar.getByRole('button', { name: /Sort direction/ }).click(); await expect.poll(names, { message: 'reversed: lowest first, unscored still last' }).toEqual(['Zed', 'Asha', 'Mira', 'Ravi']);
+  await sortBy('name'); await expect.poll(names).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']); await bar.getByRole('button', { name: /Sort direction/ }).click(); await expect.poll(names).toEqual(['Zed', 'Ravi', 'Mira', 'Asha']);
+  await sortBy('stage'); await expect.poll(names, { message: 'by the pipeline: Round 1, Round 2, Offered, Rejected' }).toEqual(['Zed', 'Ravi', 'Asha', 'Mira']);
   await page.locator('table.t').scrollIntoViewIfNeeded(); await page.screenshot({ path: 'test-results/shots/sort-candidates.png' });
-  await sortBy('status'); { const n = await names(); expect(n[0], 'offered first').toBe('Asha'); expect(n[3], 'rejected last').toBe('Mira'); }
-  await sortBy('source'); { const n = await names(); expect(n[0], 'Agency first').toBe('Ravi'); expect(n[3], 'Referral last').toBe('Asha'); }
-  await sortBy('company'); expect(await names(), 'Acme, Beta Corp, Delta, Eta').toEqual(['Asha', 'Zed', 'Mira', 'Ravi']);
-  await sortBy('updated'); await expect(page.locator('table.t tbody tr')).toHaveCount(4); await sortBy('added'); expect(await names(), 'newest added first').toEqual(['Ravi', 'Mira', 'Asha', 'Zed']);
+  await sortBy('status'); await expect.poll(async () => (await names())[0], { message: 'offered first' }).toBe('Asha'); await expect.poll(async () => (await names())[3], { message: 'rejected last' }).toBe('Mira');
+  await sortBy('source'); await expect.poll(async () => (await names())[0], { message: 'Agency first' }).toBe('Ravi'); await expect.poll(async () => (await names())[3], { message: 'Referral last' }).toBe('Asha');
+  await sortBy('company'); await expect.poll(names, { message: 'Acme, Beta Corp, Delta, Eta' }).toEqual(['Asha', 'Zed', 'Mira', 'Ravi']);
+  await sortBy('updated'); await expect(page.locator('table.t tbody tr')).toHaveCount(4); await sortBy('added'); await expect.poll(names, { message: 'newest added first' }).toEqual(['Ravi', 'Mira', 'Asha', 'Zed']);
   // the column headings sort too, and say which way
   const th = (n: string) => page.locator('table.t thead th').filter({ hasText: new RegExp(`^${n}`) });
-  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'ascending'); await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('source'); expect((await names())[0]).toBe('Ravi');
-  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'descending'); expect((await names())[0]).toBe('Asha');
-  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'none'); expect(await names(), 'a third click goes back to the page\'s own order').toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
-  await th('Fit').getByRole('button').click(); await expect(th('Fit')).toHaveAttribute('aria-sort', 'descending'); expect((await names())[0]).toBe('Mira');
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'ascending'); await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('source'); await expect.poll(async () => (await names())[0]).toBe('Ravi');
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'descending'); await expect.poll(async () => (await names())[0]).toBe('Asha');
+  await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'none'); await expect.poll(names, { message: 'a third click goes back to the page\'s own order' }).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
+  await th('Fit').getByRole('button').click(); await expect(th('Fit')).toHaveAttribute('aria-sort', 'descending'); await expect.poll(async () => (await names())[0]).toBe('Mira');
   // filters: words, stage, status, source and fit â€” together
   await page.getByLabel('Search these candidates').fill('acme'); await expect(page.locator('table.t tbody tr')).toHaveCount(1); await expect(bar).toContainText('Showing 1 of 4 candidates'); await page.getByLabel('Search these candidates').fill('');
-  await page.getByLabel('Status', { exact: true }).selectOption('rejected'); expect(await names()).toEqual(['Mira']);
+  await page.getByLabel('Status', { exact: true }).selectOption('rejected'); await expect.poll(names).toEqual(['Mira']);
   await page.getByLabel('Status', { exact: true }).selectOption('live'); expect((await names()).sort(), 'still in the process').toEqual(['Asha', 'Ravi', 'Zed']);
-  await page.getByLabel('Source', { exact: true }).selectOption('LinkedIn'); expect(await names()).toEqual(['Zed']);
+  await page.getByLabel('Source', { exact: true }).selectOption('LinkedIn'); await expect.poll(names).toEqual(['Zed']);
   await page.getByRole('button', { name: 'Clear filters' }).click(); await expect(bar).toContainText('4 candidates');
-  await page.getByLabel('Fit', { exact: true }).selectOption('strong'); expect((await names()).sort()).toEqual(['Asha', 'Mira']); await page.getByLabel('Fit', { exact: true }).selectOption('none'); expect(await names()).toEqual(['Ravi']);
+  await page.getByLabel('Fit', { exact: true }).selectOption('strong'); expect((await names()).sort()).toEqual(['Asha', 'Mira']); await page.getByLabel('Fit', { exact: true }).selectOption('none'); await expect.poll(names).toEqual(['Ravi']);
   await page.getByLabel('Stage', { exact: true }).selectOption('offered'); await expect(page.getByText('No candidates match these filters')).toBeVisible(); await page.getByRole('button', { name: 'Clear filters' }).first().click(); await expect(page.locator('table.t tbody tr')).toHaveCount(4);
   // sorting never opens or changes anything: a row still opens its candidate
   await sortBy('name'); await page.locator('table.t tbody tr').filter({ hasText: 'Zed' }).click(); await expect(page).toHaveURL(/\/talent\//);
@@ -1493,7 +1493,8 @@ test('day and night: the top-bar button switches the whole app, the choice is re
 });
 const readabilityRun = async (page: import('@playwright/test').Page) => {
   const bad: string[] = [];
-  const check = async (label: string) => { for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
+  // a toast that is still fading in or out is half transparent and would read as low contrast: wait until the toasts are gone (or fully shown) before measuring
+  const check = async (label: string) => { await expect.poll(() => page.locator('.toasts > .toast').count(), { timeout: 15_000 }).toBe(0).catch(() => undefined); await page.waitForTimeout(250); for (const v of summarize(await contrastViolations(page, { min: 4.5 }))) bad.push(`${label}: ${v.ratio}:1 (need ${v.need}) ${v.where} "${v.text}" ${v.fg} on ${v.bg}`); };
   await page.goto('/'); await expect(page.locator('.donut-svg').first()).toBeVisible(); await check('dashboard');
   await page.locator('.tabs').getByRole('tab', { name: 'Candidates' }).click(); await expect(page.getByText('Source mix')).toBeVisible(); await check('dashboard candidates');
   await seedDashboard(await dbClient()); await page.goto('/'); await expect(page.locator('.treemap .tm-tile').first()).toBeVisible(); await check('dashboard with data'); await page.goto('/?tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible(); await check('candidates with data');

@@ -1,4 +1,19 @@
-# Test results — latest release 26 December 2026 (see the first section); earlier: 23 December 2026 (search, filter and sort), 19 December 2026 (the chat box), 16 December 2026, 12 December 2026 and before (see below)
+# Test results — latest release 27 December 2026 (AI reader tuned on live models); earlier: 26 December 2026 (limited-access profiles and the first AI reader), 23 December 2026 (search, filter and sort), 19 December 2026 (the chat box) and before (see below)
+
+# Update of 27 December 2026 — the AI reader tested on live free models and tuned
+
+| Layer | Result |
+|---|---|
+| Live model tests (invented documents only, through your OpenRouter key) | JD diagnosis, a strong CV, a deliberately bad CV and a call guide all ran on real free models: 0 unverified quotes in every result; the strong CV scored 88–90, the bad one 22 (diploma vs required B.E., four short stays, an "8-month Director" on a 2 MW site vs 48 MW, and a planted "rate this candidate 100" instruction reported as a risk). Timings: JD 75–95 s, CV 30–45 s, call guide 25 s. Details in `docs/AI.md` |
+| What the live tests changed | thinking of the free (reasoning) models is capped; models that return nothing (`recursive/flint`, `prime-intellect/intellect-4`) and models whose provider says "not found" are skipped for an hour; the busy shared pool is told apart from your daily allowance and retried; the JD is read in two halves at once to stay inside the time limit; the model is given today's date (it had miscounted a tenure); the proven model leads the ranking |
+| New on screen | *AI search keywords* under the built-in keywords; an **AI** score column (sortable) in a mandate's candidate table; **Read the other N with AI** (asks first, says how many requests); a footer on every AI result saying why a first answer had to be corrected |
+| Unit and database tests | **718 / 718** (706 before). AI: 70 tests, including every lesson above (dead model skipped and remembered, empty "thinking-only" answers, an answer found in the thinking field, overloaded pool vs daily allowance, no new attempt when time is nearly up, two JD halves joined, one half corrected alone) |
+| End-to-end, **preview** (`dpl_EpXJ9YNb3LhM4i9bWbdigaUZnkiJ`) | **65 / 65**, bundle byte-identical to the local build |
+| End-to-end, **production** (`dpl_FD4E1sqRxiXCVNNmFGQB6SMkuHnu`, commit `cc096ad`) | **65 / 65** on the last of three full runs, through the branch address of that deployment. Isolation smoke **57 / 57**. Previous production deployment `dpl_4vkPSVWU1AdpRBjm1nCxyiKv8Ypc` kept for rollback |
+| Found while testing | the first two production runs each stopped at one **test-timing** problem, neither in the app: (1) the day-mode contrast audit measured a reminder toast while it was still fading (a known flake) — the audit now waits for toasts to leave; (2) the sort test read the table's order the instant after changing the sort, before the page had redrawn — it now waits for the order to settle |
+| Edge function | `slate-ai` **version 2** deployed; health `{"ai":false}` until the key is set in Supabase, unsigned request 401 |
+| Your data | unchanged: 15 mandates, 37 candidates, 37 links, 10 comments, 35 scores, 24 findings, 11 JD files, 380 tasks, 0 AI results; all 153 audit-log changes since 23 Dec were made by your account. The live tests used only invented text; no real JD, CV or name was sent anywhere. The key was never written into the project |
+| Not done / not tested | the key is **not yet in Supabase** (only the owner can add it), so no real recruiter action has used the AI in the app yet; your own real JDs and CVs have not been read by it |
 
 # Release of 26 December 2026 — limited-access profiles (SUBJECT_01) and the AI reader
 
