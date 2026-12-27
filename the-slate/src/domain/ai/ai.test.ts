@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPrompt, bandOf, checkCall, checkFit, checkJd, deidentify, extractJson, normalise, pickFreeModels, quoteFound, repairPrompt, rubricScore, type ModelInfo } from '../../../supabase/functions/slate-ai/logic';
+import { buildPrompt, bandOf, checkCall, checkFit, checkJd, deidentify, mergeJd, extractJson, normalise, pickFreeModels, quoteFound, repairPrompt, rubricScore, type ModelInfo } from '../../../supabase/functions/slate-ai/logic';
 
 // invented documents only
 const CV = `Rohan Verma
@@ -103,6 +103,11 @@ describe('checking a JD reading', () => {
     expect(r.value.must_haves.map((m) => m.found)).toEqual([true, true, false]); expect(r.unverified).toBe(1); expect(r.value.keywords.titles).toContain('Works Head'); expect(r.value.screening_rubric).toHaveLength(5);
   });
   it('rejects a reading with no rubric', () => { const r = checkJd({ ...jd, screening_rubric: [] }, JD); expect(r.ok).toBe(false); });
+  it('each half is judged only on its own part, and the halves join into one reading', () => {
+    const a = { ...jd, keywords: undefined, talent_pools: undefined, boolean_strings: undefined }; const b = { talent_pools: jd.talent_pools, keywords: jd.keywords, boolean_strings: jd.boolean_strings };
+    const ra = checkJd(a, JD, 'a'); const rb = checkJd(b, JD, 'b'); expect(ra.ok).toBe(true); expect(rb.ok).toBe(true); expect(checkJd(b, JD, 'a').ok).toBe(false); expect(checkJd(a, JD, 'b').ok).toBe(false);
+    if (ra.ok && rb.ok) { const m = mergeJd(ra.value, rb.value); expect(m.headline).toBe(jd.headline); expect(m.keywords.titles).toContain('Works Head'); expect(m.boolean_strings).toHaveLength(1); }
+  });
 });
 
 describe('checking a call guide', () => {
@@ -124,10 +129,23 @@ describe('what leaves the building', () => {
 
 describe('choosing a free model', () => {
   const m = (id: string, ctx: number, extra: Partial<ModelInfo> = {}): ModelInfo => ({ id, context_length: ctx, pricing: { prompt: '0', completion: '0' }, supported_parameters: ['response_format'], architecture: { input_modalities: ['text'], output_modalities: ['text'] }, ...extra });
-  it('takes only free, long-window, text models and puts the stronger families first', () => {
-    const list = [m('acme/tiny:free', 8_000), m('nvidia/nemotron-3-ultra:free', 1_000_000), m('openai/gpt-oss-120b:free', 131_000), m('x/some-vl-model:free', 128_000), m('paid/model', 200_000, { pricing: { prompt: '0.000001', completion: '0.000002' } }), m('meta-llama/llama-3.3-70b-instruct:free', 128_000), m('x/unknown-small:free', 64_000)];
-    const picked = pickFreeModels(list, 4); expect(picked.slice(0, 3)).toEqual(['nvidia/nemotron-3-ultra:free', 'openai/gpt-oss-120b:free', 'meta-llama/llama-3.3-70b-instruct:free']);
-    expect(picked).not.toContain('acme/tiny:free'); expect(picked).not.toContain('x/some-vl-model:free'); expect(picked).not.toContain('paid/model');
+  it('takes only free, long-window, text-answer models and puts the ones proven in testing first', () => {
+    const list = [m('acme/tiny:free', 8_000), m('nvidia/nemotron-3.5-super-vl:free', 1_000_000), m('z-ai/glm-5.3:free', 1_000_000), m('openai/gpt-oss-120b:free', 131_000), m('recursive/flint-v1.1:free', 262_000), m('prime-intellect/intellect-4:free', 1_000_000), m('paid/model', 200_000, { pricing: { prompt: '0.000001', completion: '0.000002' } }), m('google/lyria-4', 1_000_000, { architecture: { output_modalities: ['text', 'audio'] } }), m('x/unknown-small:free', 64_000)];
+    const picked = pickFreeModels(list, 6); expect(picked.slice(0, 3)).toEqual(['nvidia/nemotron-3.5-super-vl:free', 'z-ai/glm-5.3:free', 'openai/gpt-oss-120b:free']);
+    for (const bad of ['acme/tiny:free', 'paid/model', 'google/lyria-4', 'recursive/flint-v1.1:free', 'prime-intellect/intellect-4:free']) expect(picked, bad).not.toContain(bad);
   });
+  it('a vision-capable model is fine: it reads and answers in text', () => { expect(pickFreeModels([m('nvidia/nemotron-3.5-super-vl:free', 1_000_000)])).toEqual(['nvidia/nemotron-3.5-super-vl:free']); });
   it('returns nothing when no free model qualifies', () => { expect(pickFreeModels([m('paid/x', 100_000, { pricing: { prompt: '1', completion: '1' } })])).toEqual([]); });
+});
+
+describe('what the model is told about time and length', () => {
+  it('knows today\'s date, so tenure is worked out to it, and is asked to be brief', () => {
+    const { system, user } = buildPrompt('fit', { jdText: JD, cvText: CV, today: '2026-12-27', rubric: [{ criterion: 'x criterion', importance: 'must' }] });
+    expect(user).toContain("Today's date: 2026-12-27"); expect(system).toMatch(/up to today's date/); expect(system).toMatch(/under 25 words/);
+  });
+  it('the job description is asked for in two halves that together make the whole reading', () => {
+    const a = buildPrompt('jd', { jdText: JD, part: 'a' }); const b = buildPrompt('jd', { jdText: JD, part: 'b' });
+    expect(a.system).toContain('screening_rubric'); expect(a.system).not.toContain('boolean_strings'); expect(b.system).toContain('boolean_strings'); expect(b.system).not.toContain('screening_rubric');
+    expect(a.maxTokens).toBeLessThan(4000); expect(b.maxTokens).toBeLessThan(4000);
+  });
 });

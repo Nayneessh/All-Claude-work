@@ -37,10 +37,10 @@ export function textMatches(parts: readonly (string | number | null | undefined)
 }
 
 // ================================================================================================ the candidates of one mandate
-export interface CandRow { c: PipelineRow; score?: { score: number; band: string } | null; state?: string }
-export type CandSortKey = 'ranked' | 'default' | 'fit' | 'name' | 'company' | 'stage' | 'status' | 'source' | 'updated' | 'added' | 'joining';
+export interface CandRow { c: PipelineRow; score?: { score: number; band: string } | null; state?: string; /** the AI deep read's score, when there is one */ ai?: number | null }
+export type CandSortKey = 'ranked' | 'default' | 'fit' | 'ai' | 'name' | 'company' | 'stage' | 'status' | 'source' | 'updated' | 'added' | 'joining';
 export const CAND_SORTS: { value: CandSortKey; label: string; firstDir: SortDir }[] = [
-  { value: 'ranked', label: 'Best fit first (turned down last)', firstDir: 'desc' }, { value: 'fit', label: 'Fit score', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' }, { value: 'company', label: 'Current company', firstDir: 'asc' },
+  { value: 'ranked', label: 'Best fit first (turned down last)', firstDir: 'desc' }, { value: 'fit', label: 'Fit score', firstDir: 'desc' }, { value: 'ai', label: 'AI score', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' }, { value: 'company', label: 'Current company', firstDir: 'asc' },
   { value: 'stage', label: 'Stage', firstDir: 'asc' }, { value: 'status', label: 'Status', firstDir: 'asc' }, { value: 'source', label: 'Source', firstDir: 'asc' },
   { value: 'updated', label: 'Last updated', firstDir: 'desc' }, { value: 'added', label: 'Date added', firstDir: 'desc' }, { value: 'joining', label: 'Joining date', firstDir: 'asc' }, { value: 'default', label: 'Order added (as stored)', firstDir: 'asc' },
 ];
@@ -67,7 +67,7 @@ export function sortCands<T extends CandRow>(rows: readonly T[], key: CandSortKe
   if (key === 'default') return [...rows];
   if (key === 'ranked') return rankRows([...rows], (r) => ({ status: r.c.status, closedReason: r.c.closed_reason, score: r.score?.score }));
   const by: Partial<Record<CandSortKey, Accessor<T>>> = {
-    fit: (r) => r.score?.score, name: (r) => r.c.name, company: (r) => r.c.current_company, source: (r) => r.c.source, updated: (r) => r.c.stage_updated_at, added: (r) => r.c.added_at, joining: (r) => r.c.joining_date,
+    fit: (r) => r.score?.score, ai: (r) => r.ai, name: (r) => r.c.name, company: (r) => r.c.current_company, source: (r) => r.c.source, updated: (r) => r.c.stage_updated_at, added: (r) => r.c.added_at, joining: (r) => r.c.joining_date,
     stage: (r) => { const i = stageOrder.indexOf(r.c.stage); return i < 0 ? stageOrder.length : i; }, status: (r) => STATUS_ORDER.indexOf(r.c.status),
   };
   return sortRows(rows, by, { key, dir });

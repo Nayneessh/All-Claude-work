@@ -39,13 +39,13 @@ export function slimFit(f: FitReading): unknown {
 
 /** Builds the request for each task. The text of the documents is passed in as read on this device. */
 export const jdPayload = (m: { title: string; company_name: string | null; location: string | null; exp_min: number | null; exp_max: number | null; confidential: boolean; level?: string | null },
-  jdText: string, criteria: { text: string; importance: string }[], comments: string[]): Payload => ({
-  title: m.title, company: m.confidential ? undefined : m.company_name ?? undefined, location: m.location ?? undefined, level: m.level ?? undefined, jdText, criteria, comments, mask: maskNames(null, m.company_name, m.confidential),
+  jdText: string, criteria: { text: string; importance: string }[], comments: string[], today?: string): Payload => ({
+  today, title: m.title, company: m.confidential ? undefined : m.company_name ?? undefined, location: m.location ?? undefined, level: m.level ?? undefined, jdText, criteria, comments, mask: maskNames(null, m.company_name, m.confidential),
   exp: m.exp_min != null || m.exp_max != null ? `${m.exp_min ?? ''}${m.exp_max != null ? `–${m.exp_max}` : '+'} years` : undefined });
-export const fitPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, rubric: ReturnType<typeof mergeRubric>, criteria: { text: string; importance: string }[], findings: { topic: string; answer: string }[]): Payload =>
-  ({ ...jdPayload(m, jdText, criteria, []), cvText, rubric, findings, candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
-export const callPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, fit: FitReading): Payload =>
-  ({ ...jdPayload(m, jdText, [], []), cvText, fit: slimFit(fit), candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
+export const fitPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, rubric: ReturnType<typeof mergeRubric>, criteria: { text: string; importance: string }[], findings: { topic: string; answer: string }[], today?: string): Payload =>
+  ({ ...jdPayload(m, jdText, criteria, [], today), cvText, rubric, findings, candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
+export const callPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, fit: FitReading, today?: string): Payload =>
+  ({ ...jdPayload(m, jdText, [], [], today), cvText, fit: slimFit(fit), candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
 
 /** The built-in score and the AI's: do they tell the same story? */
 export function compareScores(engine: number | null | undefined, ai: number | null | undefined): { gap: number; agree: boolean } | null {

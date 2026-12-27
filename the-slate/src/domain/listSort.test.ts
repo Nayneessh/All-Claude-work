@@ -48,4 +48,9 @@ describe('the candidates of a mandate', () => {
     expect(f({ status: 'rejected' })).toBe('3'); expect(f({ source: 'LinkedIn' })).toBe('13'); expect(f({ fit: 'strong' })).toBe('23'); expect(f({ fit: 'none' })).toBe('4'); expect(f({ status: 'live', fit: 'strong', stage: 'offer' })).toBe('2');
     expect(candFilterOn(NO_CAND_FILTER)).toBe(false); expect(candFilterOn({ ...NO_CAND_FILTER, q: ' x ' })).toBe(true);
   });
+  it('the AI score sorts like the fit score: highest first, people without one last whichever way', () => {
+    const rows = [{ ai: 55 }, { ai: null }, { ai: 90 }, {}].map((x, i) => ({ c: { name: `c${i}`, status: 'active', stage: 'r1', closed_reason: null } as never, ...x })) as CandRow[];
+    const names = (dir: 'asc' | 'desc') => sortCands(rows, 'ai', dir, []).map((r) => (r.c as unknown as { name: string }).name);
+    expect(names('desc')).toEqual(['c2', 'c0', 'c1', 'c3']); expect(names('asc')).toEqual(['c0', 'c2', 'c1', 'c3']); expect(CAND_SORTS.some((x) => x.value === 'ai')).toBe(true);
+  });
 });

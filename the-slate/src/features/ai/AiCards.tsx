@@ -1,14 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../data/api';
-import { useAction } from '../../data/hooks';
-import { aiKey, callPayload, compareScores, fitPayload, jdPayload, mergeRubric } from '../../domain/ai/payload';
+import { useAction, useToday } from '../../data/hooks';
+import { aiKey, callPayload, compareScores, mergeRubric } from '../../domain/ai/payload';
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import type { Candidate, MandateRow, ScreeningFinding } from '../../domain/types';
 import { Chip, Icon, Loading, Section } from '../../ui/kit';
 import { useToast } from '../../ui/Toast';
+import { useConfirm } from '../../ui/Confirm';
 import { textOf } from '../fit/scoring';
 import { aiHealth, runAi } from './aiClient';
+import { deepRead, fitKeyOf, jdKeyOf, readJd } from './deepRead';
 
 /** The AI reader (docs/AI.md): a second, deeper opinion beside the built-in screening. It never changes a stored score, keyword or mandate; results are kept and shared. */
 const NOTE = 'Names, phone numbers, e-mail addresses and links are removed before anything is sent. Every quote below is checked against the document; one that is not really in it is marked and cannot raise a score.';
@@ -30,12 +32,11 @@ function Copy({ text, label }: { text: string; label: string }) {
   return <button className="btn xs" type="button" onClick={async () => { try { await navigator.clipboard.writeText(text); toast.ok(`${label} copied`); } catch { toast.warn('Copy failed — select the text and copy it.'); } }}><Icon n="copy" size={12} /> Copy</button>;
 }
 const Foot = ({ meta, stale }: { meta: Record<string, unknown>; stale: boolean }) => (
-  <div className="tiny muted" style={{ marginTop: 8 }}>{stale && <Chip tone="amber">out of date — run again</Chip>} Read by {String(meta.model ?? 'AI')}{Number(meta.unverified) > 0 ? ` · ${meta.unverified} quote(s) not found in the document` : ''}{meta.repaired ? ' · corrected once' : ''}. {NOTE}</div>
+  <div className="tiny muted" style={{ marginTop: 8 }}>{stale && <Chip tone="amber">out of date — run again</Chip>} Read by {String(meta.model ?? 'AI')}{Number(meta.unverified) > 0 ? ` · ${meta.unverified} quote(s) not found in the document` : ''}{meta.repaired ? ` · corrected once${Array.isArray(meta.repair_errors) && meta.repair_errors.length ? ` (${(meta.repair_errors as string[]).slice(0, 2).join(' ')})` : ''}` : ''}. {NOTE}</div>
 );
 
 // ================================================================= the job description
 export function JdReadingView({ r }: { r: JdReading }) {
-  const kw = r.keywords; const groups: [string, string[]][] = [['Titles to search', kw.titles], ['Must-have skills', kw.must_skills], ['Adjacent skills (same ability, other words)', kw.adjacent_skills], ['Tools, standards, regulations', kw.tools_and_standards], ['Target employers', kw.target_companies], ['Leave out', kw.exclude]];
   return (
     <div className="stack-s">
       <div className="bold">{r.headline}</div><div className="small">{r.role_in_plain_words}</div>
@@ -45,10 +46,6 @@ export function JdReadingView({ r }: { r: JdReading }) {
       {r.nice_to_haves.length > 0 && <><H>Nice to have</H><List items={r.nice_to_haves.map((m) => <span>{m.item}<Quote q={m.quote} found={m.found} /></span>)} /></>}
       {r.hidden_requirements.length > 0 && <><H>Not written, but implied</H><List items={r.hidden_requirements.map((h) => <span><b>{h.item}</b> — {h.reasoning}</span>)} /></>}
       <H>Where to look</H><List items={r.talent_pools.map((t) => <span><Chip tone={t.kind === 'company' ? 'purple' : 'info'}>{t.kind}</Chip> <b>{t.value}</b> — {t.why}</span>)} />
-      <H>Search language</H>
-      <div className="ai-cols">{groups.filter(([, v]) => v.length).map(([label, v]) => (
-        <div key={label}><div className="row"><span className="tiny muted grow">{label}</span><Copy text={v.join(', ')} label={label} /></div><div className="row wrap" style={{ gap: 4 }}>{v.map((x) => <Chip key={x}>{x}</Chip>)}</div></div>))}</div>
-      {r.boolean_strings.map((b, i) => <div key={i} className="row"><code className="small grow" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{b}</code><Copy text={b} label="Search string" /></div>)}
       <H>Screening rubric (what every CV is judged against)</H>
       <List items={r.screening_rubric.map((c) => <span><Chip tone={IMP[c.importance]}>{c.importance}</Chip> <b>{c.criterion}</b> — {c.how_to_verify}</span>)} />
       {r.questions_for_hiring_manager.length > 0 && <><H>Ask the hiring manager</H><List items={r.questions_for_hiring_manager} /></>}
@@ -56,25 +53,41 @@ export function JdReadingView({ r }: { r: JdReading }) {
   );
 }
 
-export function AiJdCard({ mandate, jdDoc, criteria }: { mandate: MandateRow; jdDoc: { id: string; path: string; file_name: string } | undefined; criteria: { text: string; importance: string }[] }) {
-  const { run, busy } = useAction(); const health = useHealth(); const rev = useReview<JdReading>(mandate.id, 'jd'); const [open, setOpen] = useState(false);
-  const key = jdDoc ? aiKey(jdDoc.id, criteria.map((c) => `${c.text}~${c.importance}`).sort().join('|')) : '';
-  const stale = !!rev.data && !!jdDoc && rev.data.inputs_key !== key;
-  async function analyse() {
-    if (!jdDoc) return;
-    await run(async () => {
-      const text = await textOf('jd', jdDoc); if (!text || text.trim().length < 80) throw new Error('The job description has no readable text (it may be a scan). Upload a text PDF or a Word file.');
-      const notes = (await api.comments({ mandateId: mandate.id })).filter((c) => !c.candidate_id).map((c) => c.body);
-      const out = await runAi<JdReading>('jd', jdPayload(mandate, text, criteria, notes));
-      await api.saveAiReview('jd', mandate.id, null, key, out.result, out.meta); setOpen(true);
-    }, { success: 'AI read of the job description saved', invalidate: [['ai']] });
-  }
+type JdDoc = { id: string; path: string; file_name: string } | undefined;
+/** Reading the job description with the AI: the stored result, and the action that makes it. Used by two cards that share one result. */
+function useJdReading(mandate: MandateRow, jdDoc: JdDoc, criteria: { text: string; importance: string }[]) {
+  const { run, busy } = useAction(); const today = useToday(); const health = useHealth(); const rev = useReview<JdReading>(mandate.id, 'jd');
+  const stale = !!rev.data && !!jdDoc && rev.data.inputs_key !== jdKeyOf(jdDoc.id, criteria);
+  const analyse = async () => { if (jdDoc) await run(async () => { await readJd(mandate, jdDoc, criteria, today); }, { success: 'AI read of the job description saved', invalidate: [['ai']] }); };
+  return { rev, health, busy, stale, analyse };
+}
+
+const KW_GROUPS = (k: JdReading['keywords']): [string, string[]][] => [['Titles to search', k.titles], ['Must-have skills', k.must_skills], ['Adjacent skills (same ability, other words)', k.adjacent_skills], ['Tools, standards, regulations', k.tools_and_standards], ['Target employers', k.target_companies], ['Leave out', k.exclude]];
+
+/** The AI's search language, shown right under the built-in "Suggested search keywords": real titles, adjacent skills, named employers, words to leave out, ready-to-paste Boolean strings. */
+export function AiKeywordsCard({ mandate, jdDoc, criteria }: { mandate: MandateRow; jdDoc: JdDoc; criteria: { text: string; importance: string }[] }) {
+  const { rev, health, busy, stale, analyse } = useJdReading(mandate, jdDoc, criteria); const r = rev.data?.result;
+  if (!jdDoc || rev.isLoading || health.isLoading) return null; if (!r && !health.data?.ai) return null;
+  return (
+    <Section title={<><Icon n="spark" size={15} /> AI search keywords</>} sub="read from the whole job description — titles, employers, adjacent skills"
+      actions={health.data?.ai ? <button className="btn sm primary" onClick={analyse} disabled={busy} title="Uses two AI requests">{busy ? <><span className="spinner" /> Reading… up to 2 minutes</> : r ? 'Run again' : 'Improve with AI'}</button> : undefined}>
+      {!r ? <div className="small muted">The built-in keywords above come from word matching. The AI reads the job description the way a search consultant does and adds the titles people actually hold, the adjacent skills, the employers to look at and ready-to-paste Boolean search strings. Uses two AI requests.</div>
+        : <div className="stack-s">{stale && <Chip tone="amber">out of date — run again</Chip>}
+          <div className="ai-cols">{KW_GROUPS(r.keywords).filter(([, v]) => v.length).map(([label, v]) => (
+            <div key={label}><div className="row"><span className="tiny muted grow">{label}</span><Copy text={v.join(', ')} label={label} /></div><div className="row wrap" style={{ gap: 4 }}>{v.map((x) => <Chip key={x}>{x}</Chip>)}</div></div>))}</div>
+          {r.boolean_strings.map((b, i) => <div key={i} className="row"><code className="small grow" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{b}</code><Copy text={b} label="Search string" /></div>)}</div>}
+    </Section>
+  );
+}
+
+export function AiJdCard({ mandate, jdDoc, criteria }: { mandate: MandateRow; jdDoc: JdDoc; criteria: { text: string; importance: string }[] }) {
+  const { rev, health, busy, stale, analyse } = useJdReading(mandate, jdDoc, criteria); const [open, setOpen] = useState(false);
   const r = rev.data?.result;
   return (
     <Section title={<><Icon n="spark" size={15} /> AI read of the job description</>} sub="a second opinion — the built-in keywords above are unchanged"
-      actions={health.data?.ai && jdDoc ? <button className="btn sm primary" onClick={analyse} disabled={busy} title="Uses one AI request">{busy ? <><span className="spinner" /> Reading… up to a minute</> : r ? 'Run again' : 'Analyse with AI'}</button> : undefined}>
+      actions={health.data?.ai && jdDoc ? <button className="btn sm primary" onClick={analyse} disabled={busy} title="Uses two AI requests">{busy ? <><span className="spinner" /> Reading… up to 2 minutes</> : r ? 'Run again' : 'Analyse with AI'}</button> : undefined}>
       {rev.isLoading || health.isLoading ? <Loading /> : !jdDoc ? <div className="small muted">Upload the job description first.</div>
-        : !r ? (health.data?.ai ? <div className="small muted">Finds what a keyword scan misses: the real seniority, what is implied but unwritten, contradictions that will cost weeks, where the right people sit, ready-to-paste search strings and a rubric to judge every CV against. Uses one AI request.</div> : <Off />)
+        : !r ? (health.data?.ai ? <div className="small muted">Finds what a keyword scan misses: the real seniority, what is implied but unwritten, contradictions that will cost weeks, where the right people sit, ready-to-paste search strings and a rubric to judge every CV against. Uses two AI requests.</div> : <Off />)
         : <div className="stack-s"><div className="row"><span className="small grow">{r.headline}</span><button className="btn xs" onClick={() => setOpen((o) => !o)}>{open ? 'Hide the full read' : 'Show the full read'}</button></div>
           {open && <JdReadingView r={r} />}<Foot meta={rev.data!.meta} stale={stale} /></div>}
     </Section>
@@ -126,37 +139,23 @@ export function CallGuideView({ g }: { g: CallGuide }) {
 
 export function AiFitCard({ candidate, mandate, jdDoc, cv, criteria, findings, engineScore }: { candidate: Candidate; mandate: MandateRow; jdDoc: { id: string; path: string; file_name: string } | undefined; cv: { id: string; path: string; file_name: string } | null | undefined;
   criteria: { text: string; importance: string }[]; findings: ScreeningFinding[]; engineScore?: number | null }) {
-  const { run, busy } = useAction(); const health = useHealth(); const [step, setStep] = useState('');
+  const { run, busy } = useAction(); const today = useToday(); const health = useHealth(); const [step, setStep] = useState('');
   const jdRev = useReview<JdReading>(mandate.id, 'jd'); const fitRev = useReview<FitReading>(mandate.id, 'fit', candidate.id); const callRev = useReview<CallGuide>(mandate.id, 'call', candidate.id);
   const rubric = mergeRubric(jdRev.data?.result, criteria); const said = findings.filter((f) => f.answer.trim());
-  const fitKey = jdDoc && cv ? aiKey(jdDoc.id, cv.id, rubric.map((x) => `${x.criterion}~${x.importance}`).join('|'), said.map((f) => `${f.key}~${f.answer}`).sort().join('|')) : '';
+  const fitKey = jdDoc && cv ? fitKeyOf(jdDoc.id, cv.id, rubric, said) : '';
   const staleFit = !!fitRev.data && fitRev.data.inputs_key !== fitKey; const staleCall = !!callRev.data && !!fitRev.data && callRev.data.inputs_key !== aiKey(fitRev.data.inputs_key);
   const ready = !!jdDoc && !!cv;
 
-  async function deepRead() {
+  async function read() {
     if (!jdDoc || !cv) return;
-    await run(async () => {
-      setStep('Reading the job description and the CV…');
-      const [jdText, cvText] = await Promise.all([textOf('jd', jdDoc), textOf('cv', cv)]);
-      if (!jdText || jdText.trim().length < 80) throw new Error('The job description has no readable text.'); if (!cvText || cvText.trim().length < 80) throw new Error('The CV has no readable text (it may be a scan or a photo).');
-      let jd = jdRev.data?.result ?? null; let jdKey = jdRev.data?.inputs_key;
-      if (!jd) { // the rubric comes from the JD reading: make it first
-        setStep('Step 1 of 2 — diagnosing the job description…'); const notes = (await api.comments({ mandateId: mandate.id })).filter((c) => !c.candidate_id).map((c) => c.body);
-        const o = await runAi<JdReading>('jd', jdPayload(mandate, jdText, criteria, notes)); jdKey = aiKey(jdDoc.id, criteria.map((c) => `${c.text}~${c.importance}`).sort().join('|'));
-        await api.saveAiReview('jd', mandate.id, null, jdKey, o.result, o.meta); jd = o.result;
-      }
-      const rb = mergeRubric(jd, criteria); const key = aiKey(jdDoc.id, cv.id, rb.map((x) => `${x.criterion}~${x.importance}`).join('|'), said.map((f) => `${f.key}~${f.answer}`).sort().join('|'));
-      setStep(jdRev.data ? 'Reading the CV against the rubric…' : 'Step 2 of 2 — reading the CV against the rubric…');
-      const out = await runAi<FitReading>('fit', fitPayload(mandate, candidate, jdText, cvText, rb, criteria, said.map((f) => ({ topic: f.topic, answer: f.answer }))));
-      await api.saveAiReview('fit', mandate.id, candidate.id, key, out.result, out.meta);
-    }, { success: 'AI deep read saved', invalidate: [['ai']] });
+    await run(async () => { await deepRead({ mandate, jdDoc, criteria, candidateId: candidate.id, today, step: setStep }); }, { success: 'AI deep read saved', invalidate: [['ai']] });
     setStep('');
   }
   async function prepareCall() {
     if (!jdDoc || !cv || !fitRev.data) return;
     await run(async () => {
       setStep('Preparing the call…'); const [jdText, cvText] = await Promise.all([textOf('jd', jdDoc), textOf('cv', cv)]); if (!jdText || !cvText) throw new Error('The documents have no readable text.');
-      const out = await runAi<CallGuide>('call', callPayload(mandate, candidate, jdText, cvText, fitRev.data!.result));
+      const out = await runAi<CallGuide>('call', callPayload(mandate, candidate, jdText, cvText, fitRev.data!.result, today));
       await api.saveAiReview('call', mandate.id, candidate.id, aiKey(fitRev.data!.inputs_key), out.result, out.meta);
     }, { success: 'Call guide saved', invalidate: [['ai']] });
     setStep('');
@@ -165,12 +164,46 @@ export function AiFitCard({ candidate, mandate, jdDoc, cv, criteria, findings, e
   return (
     <div className="ai-card pad stack-s">
       <div className="row wrap"><b><Icon n="spark" size={15} /> AI deep read</b><span className="small muted grow">a second opinion beside the built-in score — nothing above is changed</span>
-        {health.data?.ai && ready && <button className="btn sm primary" onClick={deepRead} disabled={busy} title={jdRev.data ? 'Uses one AI request' : 'Uses two AI requests: the job description first, then this CV'}>{busy ? <><span className="spinner" /> {step || 'Reading…'}</> : fitRev.data ? 'Run again' : 'Deep read this CV'}</button>}</div>
+        {health.data?.ai && ready && <button className="btn sm primary" onClick={read} disabled={busy} title={jdRev.data ? 'Uses one AI request' : 'Uses two AI requests: the job description first, then this CV'}>{busy ? <><span className="spinner" /> {step || 'Reading…'}</> : fitRev.data ? 'Run again' : 'Deep read this CV'}</button>}</div>
       {loading ? <Loading /> : !ready ? <div className="small muted">Needs a job description on the mandate and a CV on file.</div>
         : !fitRev.data ? (health.data?.ai ? <div className="small muted">{busy ? step : `Judges this CV against the job description criterion by criterion, with quotes from the CV, and finds what a keyword match would miss. ${jdRev.data ? 'Uses one AI request.' : 'Uses two AI requests (the job description is read first).'}`}</div> : <Off />)
         : <><FitReadingView r={fitRev.data.result} engineScore={engineScore} /><Foot meta={fitRev.data.meta} stale={staleFit} />
           <div className="row wrap" style={{ marginTop: 6 }}><b className="grow">Call preparation</b>{health.data?.ai && <button className="btn sm" onClick={prepareCall} disabled={busy} title="Uses one AI request">{busy && step === 'Preparing the call…' ? <><span className="spinner" /> Preparing…</> : callRev.data ? 'Prepare again' : 'Prepare the call'}</button>}</div>
           {callRev.data ? <><CallGuideView g={callRev.data.result} /><Foot meta={callRev.data.meta} stale={staleCall} /></> : <div className="small muted">Questions aimed at this candidate’s gaps and risks, what a good and a worrying answer sound like, and what to settle on pay and notice.</div>}</>}
+    </div>
+  );
+}
+
+// ================================================================= the candidates of a mandate
+/** The AI score of one candidate, as a small chip for the candidates table. */
+export function AiScoreChip({ score, band, stale }: { score: number | null | undefined; band?: string | null; stale?: boolean }) {
+  if (score == null) return <span className="muted tiny">—</span>;
+  const tone = band === 'strong' ? 'green' : band === 'good' ? 'info' : band === 'partial' ? 'amber' : 'red';
+  return <Chip tone={tone} title={stale ? 'The AI read is out of date — open the candidate and run it again' : `AI score from the checked rubric · ${band ?? ''}`}>{score}{stale ? ' ⟲' : ''}</Chip>;
+}
+
+/** "Read the rest with AI": deep-reads, one after another, the candidates of a mandate who have a CV and no AI read yet. Stops at the first problem; says how many requests it will use. */
+export function AiBulkBar({ mandate, jdDoc, criteria, todo, done, total }: { mandate: MandateRow; jdDoc: JdDoc; criteria: { text: string; importance: string }[]; todo: { id: string; name: string }[]; done: number; total: number }) {
+  const health = useHealth(); const confirm = useConfirm(); const toast = useToast(); const today = useToday(); const { run } = useAction();
+  const [prog, setProg] = useState<{ n: number; of: number; who: string } | null>(null); const stop = useRef(false);
+  const jdRev = useReview<JdReading>(mandate.id, 'jd');
+  if (!health.data?.ai || !jdDoc || total === 0) return null;
+  const requests = todo.length + (jdRev.data ? 0 : 2);
+  async function go() {
+    if (!jdDoc || !todo.length) return;
+    if (!(await confirm({ title: `Read ${todo.length} CV${todo.length === 1 ? '' : 's'} with the AI?`, body: `This uses about ${requests} AI request${requests === 1 ? '' : 's'}${jdRev.data ? '' : ' (two of them to read the job description first)'} and takes about ${Math.max(1, Math.round(todo.length * 0.75))} minute${todo.length > 1 ? 's' : ''}; keep this page open. Free models allow 50 requests a day (1,000 once you have ever bought $10 of OpenRouter credit). It stops at the first problem; nothing already stored is changed.`, confirm: 'Read them' }))) return;
+    stop.current = false; let ok = 0;
+    for (let i = 0; i < todo.length && !stop.current; i++) {
+      setProg({ n: i + 1, of: todo.length, who: todo[i].name });
+      const r = await run(async () => { await deepRead({ mandate, jdDoc, criteria, candidateId: todo[i].id, today }); return true; }, { invalidate: [['ai']] }); if (!r) break; ok++;
+    }
+    setProg(null); if (ok) toast.ok(`AI deep read finished for ${ok} candidate${ok === 1 ? '' : 's'}`);
+  }
+  return (
+    <div className="ai-card pad row wrap small" role="status">
+      <Icon n="spark" size={15} /><span className="grow"><b>AI deep read:</b> {done} of {total} candidates with a CV read{prog ? <> · reading {prog.n} of {prog.of} — {prog.who}…</> : null}</span>
+      {prog ? <button className="btn xs" onClick={() => { stop.current = true; }}>Stop after this one</button>
+        : todo.length > 0 ? <button className="btn sm primary" onClick={go} title={`About ${requests} AI requests`}>Read the other {todo.length} with AI</button> : <span className="muted">all read</span>}
     </div>
   );
 }

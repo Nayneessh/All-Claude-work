@@ -23,6 +23,16 @@ function fake(replies: Array<{ status?: number; body: unknown } | (() => never)>
 }
 const reply = (content: string, model = 'nvidia/nemotron-3-ultra:free') => ({ body: { choices: [{ message: { content } }], model, usage: { total_tokens: 4000 } } });
 const env: Env = { provider: 'openrouter', openrouterKey: 'sk-or-test', dataCollection: 'allow' };
+const noWait = async () => {};
+/** answers each chat call from what was asked (the JD is asked in two halves at once) */
+function fakeBy(answer: (body: { models: string[]; messages: { content: string }[]; system: string }, n: number) => { status?: number; body: unknown }) {
+  const calls: Call[] = []; let n = 0;
+  const fetch = (async (url: string, init: RequestInit & { body?: string }) => {
+    calls.push({ url: String(url), init }); if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'nvidia/nemotron-3.5-super-vl:free', context_length: 1_000_000, pricing: { prompt: '0', completion: '0' } }, { id: 'z-ai/glm-5.3:free', context_length: 1_000_000, pricing: { prompt: '0', completion: '0' } }, { id: 'google/gemma-4-31b-it:free', context_length: 262_000, pricing: { prompt: '0', completion: '0' } }] }), { status: 200 });
+    const b = JSON.parse(init.body as string); const r = answer({ ...b, system: b.messages[0].content }, n++); return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+  }) as unknown as typeof globalThis.fetch;
+  return { deps: { fetch, sleep: noWait } as Deps, calls, chat: () => calls.filter((c) => c.url.endsWith('/chat/completions')) };
+}
 beforeEach(() => resetDiscovery());
 
 describe('a fit reading through OpenRouter', () => {
@@ -31,7 +41,7 @@ describe('a fit reading through OpenRouter', () => {
     const r = await runTask(env, f.deps, 'fit', { title: 'Plant Head', jdText: JD, cvText: CV, rubric, mask: ['Rohan Verma', 'Acme Steel'] });
     expect(r.ok).toBe(true); if (!r.ok || r.task !== 'fit') return;
     const sent = JSON.parse(f.chatCalls()[0].init.body as string);
-    expect(sent.models).toEqual(['nvidia/nemotron-3-ultra:free', 'openai/gpt-oss-120b:free']); expect(sent.response_format).toEqual({ type: 'json_object' }); expect(sent.provider).toEqual({ allow_fallbacks: true, data_collection: 'allow' });
+    expect(sent.models).toEqual(['nvidia/nemotron-3-ultra:free', 'openai/gpt-oss-120b:free', 'openrouter/free']); expect(sent.reasoning).toEqual({ max_tokens: 1000, exclude: true }); expect(sent.response_format).toEqual({ type: 'json_object' }); expect(sent.provider).toEqual({ allow_fallbacks: true, data_collection: 'allow' });
     expect(JSON.stringify(sent.messages)).not.toMatch(/rohan|verma|98765|example\.com|Acme/i);
     expect((f.chatCalls()[0].init.headers as Record<string, string>).Authorization).toBe('Bearer sk-or-test');
     const v = r.result as { rubric_score: number; unverified: number }; expect(v.rubric_score).toBe(Math.round((100 * (3 + 3 + 2 + 0.25)) / 9)); expect(v.unverified).toBe(0); expect(r.meta).toMatchObject({ provider: 'openrouter', model: 'nvidia/nemotron-3-ultra:free', repaired: false });
@@ -58,14 +68,14 @@ describe('model discovery', () => {
     t += 7 * 3_600_000; await freeModels(env, deps); expect(f.calls.filter((c) => c.url.endsWith('/models'))).toHaveLength(2);
   });
   it('falls back to OpenRouter\'s own free router when the list cannot be read', async () => {
-    const deps = { fetch: (async () => { throw new Error('offline'); }) as unknown as typeof fetch } as Deps; expect(await freeModels(env, deps)).toEqual(['openrouter/free']);
+    const deps = { fetch: (async () => { throw new Error('offline'); }) as unknown as typeof fetch, sleep: noWait } as Deps; expect(await freeModels(env, deps)).toEqual(['openrouter/free']);
   });
 });
 
 describe('when the service says no', () => {
   const cases: [number, string, number][] = [[401, 'bad_key', 502], [402, 'no_credit', 502], [429, 'busy', 429], [504, 'timeout', 504], [500, 'upstream', 502]];
   for (const [status, code, http] of cases) it(`${status} becomes "${code}" with words a person can act on`, async () => {
-    const f = fake([{ status, body: { error: { message: 'x' } } }]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    const f = fake([{ status, body: { error: { message: 'x' } } }]); f.deps.sleep = noWait; const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
     expect(r).toMatchObject({ ok: false, code, http }); if (!r.ok) expect(r.message.length).toBeGreaterThan(20);
   });
   it('a strict privacy setting with no matching free model is explained, not hidden', async () => {
@@ -73,7 +83,46 @@ describe('when the service says no', () => {
     expect(r).toMatchObject({ ok: false, code: 'no_endpoint' }); if (!r.ok) expect(r.message).toMatch(/SLATE_AI_DATA_COLLECTION/);
   });
   it('an error inside a 200 reply is read as well', async () => {
-    const f = fake([{ status: 200, body: { error: { code: 429, message: 'rate' } } }]); expect(await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).toMatchObject({ ok: false, code: 'busy' });
+    const f = fake([{ status: 200, body: { error: { code: 429, message: 'rate' } } }]); f.deps.sleep = noWait; expect(await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).toMatchObject({ ok: false, code: 'busy' });
+  });
+});
+
+describe('what the real free models taught us', () => {
+  const fitOk = reply(fitJson());
+  it('a model that says "not found" is skipped at once and left out for an hour', async () => {
+    const f = fakeBy((_b, n) => (n === 0 ? { status: 404, body: { error: { message: 'Provider returned error', code: 404, metadata: { raw: 'Function not found for account', provider_name: 'Nvidia' } } } } : fitOk));
+    const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(true);
+    const [first, second] = f.chat().map((c) => JSON.parse(c.init.body as string).models as string[]); expect(first[0]).toBe('nvidia/nemotron-3.5-super-vl:free'); expect(second).not.toContain('nvidia/nemotron-3.5-super-vl:free'); expect(second[0]).toBe('z-ai/glm-5.3:free');
+    const again = fakeBy(() => fitOk); again.deps.now = () => Date.now(); await runTask(env, again.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(JSON.parse(again.chat()[0].init.body as string).models).not.toContain('nvidia/nemotron-3.5-super-vl:free');
+  });
+  it('a reasoning model that spends its whole budget thinking and answers nothing is dropped for an hour, and the next attempt uses others', async () => {
+    const f = fakeBy((_b, n) => (n === 0 ? { body: { choices: [{ message: { content: null, reasoning: 'thinking…' }, finish_reason: 'length' }], model: 'prime-intellect/intellect-4:free' } } : fitOk));
+    const r = await runTask({ ...env, models: undefined }, f.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(true); expect(f.chat()).toHaveLength(2);
+  });
+  it('an answer that arrives in the thinking field is still used', async () => {
+    const f = fakeBy(() => ({ body: { choices: [{ message: { content: null, reasoning: 'My answer: ' + fitJson() }, finish_reason: 'stop' }], model: 'x/y:free' } })); expect((await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).ok).toBe(true);
+  });
+  it('an overloaded pool is retried after the wait the service asks for, on other models; the daily allowance running out is told apart and not retried', async () => {
+    const waits: number[] = []; const f = fakeBy((_b, n) => (n === 0 ? { status: 429, body: { error: { message: 'Provider returned error', metadata: { raw: 'z-ai/glm-5.3:free is temporarily rate-limited upstream' } } } } : fitOk)); f.deps.sleep = async (ms) => { waits.push(ms); };
+    expect((await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).ok).toBe(true); expect(waits).toHaveLength(1);
+    resetDiscovery(); const q = fakeBy(() => ({ status: 429, body: { error: { message: 'Rate limit exceeded: free-models-per-day' } } })); const r = await runTask(env, q.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    expect(r).toMatchObject({ ok: false, code: 'quota', http: 429 }); expect(q.chat()).toHaveLength(1); if (!r.ok) expect(r.message).toMatch(/50 requests a day/);
+  });
+  it('never starts another attempt when the time is nearly up', async () => {
+    let t = 0; const f = fakeBy(() => ({ status: 429, body: { error: { message: 'busy' } } })); f.deps.now = () => t; f.deps.sleep = async () => { t += 60_000; };
+    const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(false); expect(f.chat().length).toBeLessThanOrEqual(2);
+  });
+  it('the job description is read in two halves at the same time and joined', async () => {
+    const half = (sys: string) => (sys.includes('YOUR PART: where the right people') ? JSON.stringify({ talent_pools: [{ kind: 'company', value: 'STT GDC', why: 'same scale' }], keywords: { titles: ['Head - DC Operations'], must_skills: ['Tier III'], adjacent_skills: [], tools_and_standards: [], target_companies: ['Yotta'], exclude: [] }, boolean_strings: ['"DC Operations" AND "Tier III"'] })
+      : JSON.stringify({ headline: 'A live-campus operator', role_in_plain_words: 'Runs the site.', seniority_read: { level: 'Head', evidence: 'run a 1 million tonne', note: '' }, must_haves: [{ item: '15+ years', why: 'scale', quote: 'Must have 15+ years' }, { item: 'Union handling', why: 'site', quote: 'union handling' }], nice_to_haves: [], hidden_requirements: [], red_flags: [{ issue: 'No pay band', detail: 'x', quote: '' }], screening_rubric: Array.from({ length: 5 }, (_, i) => ({ criterion: `criterion ${i}`, importance: 'must', how_to_verify: 'ask' })), questions_for_hiring_manager: ['Pay band?'] }));
+    const f = fakeBy((b) => reply(half(b.system)));
+    const r = await runTask(env, f.deps, 'jd', { jdText: JD }); expect(r.ok).toBe(true); if (!r.ok) return; const v = r.result as { headline: string; keywords: { titles: string[] }; screening_rubric: unknown[]; boolean_strings: string[] };
+    expect(f.chat()).toHaveLength(2); expect(v.headline).toBe('A live-campus operator'); expect(v.keywords.titles).toEqual(['Head - DC Operations']); expect(v.screening_rubric).toHaveLength(5); expect(v.boolean_strings).toHaveLength(1);
+  });
+  it('if one half comes back unusable it is corrected on its own; the reason is kept for the footer', async () => {
+    let badGiven = false; const good = (sys: string) => (sys.includes('YOUR PART: where the right people') ? JSON.stringify({ talent_pools: [], keywords: { titles: ['Head'], must_skills: [], adjacent_skills: [], tools_and_standards: [], target_companies: [], exclude: [] }, boolean_strings: [] }) : JSON.stringify({ headline: 'h', role_in_plain_words: 'r', seniority_read: { level: 'l', evidence: '', note: '' }, must_haves: [{ item: 'a', why: '', quote: '' }, { item: 'b', why: '', quote: '' }], nice_to_haves: [], hidden_requirements: [], red_flags: [], screening_rubric: Array.from({ length: 4 }, (_, i) => ({ criterion: `c${i}`, importance: 'must', how_to_verify: '' })), questions_for_hiring_manager: [] }));
+    const f = fakeBy((b) => { if (b.system.includes('YOUR PART: where the right people') && !badGiven) { badGiven = true; return reply('{"keywords": {}}'); } return reply(good(b.system)); });
+    const r = await runTask(env, f.deps, 'jd', { jdText: JD }); expect(r.ok).toBe(true); if (r.ok) { expect(r.meta.repaired).toBe(true); expect(r.meta.repair_errors?.join(' ')).toMatch(/keywords/); } expect(f.chat()).toHaveLength(3);
   });
 });
 

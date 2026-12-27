@@ -166,6 +166,8 @@ export const api = {
     const q = supabase.from('ai_reviews').select('id,kind,inputs_key,result,meta,created_by,updated_at').eq('mandate_id', mandateId).eq('kind', kind);
     return (await must(candidateId ? q.eq('candidate_id', candidateId).maybeSingle() : q.is('candidate_id', null).maybeSingle())) as { id: string; kind: string; inputs_key: string; result: unknown; meta: Record<string, unknown>; created_by: string | null; updated_at: string } | null;
   },
+  /** The AI score of every candidate of a mandate that has been deep-read. */
+  aiFits: async (mandateId: string) => (await must(supabase.from('ai_reviews').select('candidate_id, inputs_key, score:result->rubric_score, band:result->>band').eq('mandate_id', mandateId).eq('kind', 'fit'))) as { candidate_id: string; inputs_key: string; score: number | null; band: string | null }[],
   saveAiReview: async (kind: 'jd' | 'fit' | 'call', mandateId: string, candidateId: string | null, key: string, result: unknown, meta: unknown) =>
     (await must(supabase.rpc('slate_save_ai_review', { p_kind: kind, p_mandate: mandateId, p_candidate: candidateId, p_key: key, p_result: result, p_meta: meta }))) as string,
   settingsRaw: async (dataUid?: string | null) => (await must(dataUid ? supabase.from('app_settings').select('data').eq('user_id', dataUid).maybeSingle() : supabase.from('app_settings').select('data').maybeSingle())) as { data: unknown } | null,

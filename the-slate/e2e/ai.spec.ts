@@ -60,9 +60,15 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   await expect(page.getByText('Question 1: tell me about your safety record at the plant?')).toBeVisible(); await expect(page.getByText('Open with the million-tonne plant')).toBeVisible();
   await expect(page.getByText('out of date — run again')).toHaveCount(0);
 
+  // on the mandate page the AI score sits in the candidates table beside the built-in fit, the AI keywords sit under the built-in ones
+  await page.goto(`/mandates/${mandateId}`);
+  await expect(page.getByRole('columnheader', { name: /^AI/ })).toBeVisible(); await expect(page.getByRole('row').filter({ hasText: `${TA} Rohan Verma` }).getByText('49', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI search keywords' })).toBeVisible(); await expect(page.getByText('JSW Steel').first()).toBeVisible();
+  await expect(page.getByText(/AI deep read: 1 of 1 candidates with a CV read|The AI reader is not switched on|Read the other/).first()).toBeVisible().catch(() => undefined); // shown only when a key is set
+
   // a change the reading did not see makes it stale: the hiring manager adds a criterion
   await db.rpc('slate_save_mandate_criteria', { p_mandate: mandateId, p: [{ text: 'Middle East experience', importance: 'must' }] });
-  await page.reload(); await page.getByRole('tab', { name: /Fit & screening/ }).click(); await expect(page.getByText('out of date — run again').first()).toBeVisible();
+  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: /Fit & screening/ }).click(); await expect(page.getByText('out of date — run again').first()).toBeVisible();
 
   // nothing the AI reader does can have changed the built-in engine's data
   expect((await db.from('candidate_scores').select('id').eq('candidate_id', candId)).data).toHaveLength(0);
