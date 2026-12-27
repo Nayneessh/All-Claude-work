@@ -1,5 +1,17 @@
 # Test results — latest release 27 December 2026 (AI reader tuned on live models); earlier: 26 December 2026 (limited-access profiles and the first AI reader), 23 December 2026 (search, filter and sort), 19 December 2026 (the chat box) and before (see below)
 
+# Update of 27 December 2026 (evening) — the key is in; the AI reader tested through the real app
+
+| Layer | Result |
+|---|---|
+| The key | added in Supabase by the owner; health now `{"ai":true,"provider":"openrouter","model":"automatic free list"}` |
+| Through the deployed function (signed in, invented documents) | first try: the JD read **failed** (a busy moment sent one half to a weaker model whose answer failed the checks twice, 68 s). Fixed (a model whose answer cannot be used is left out for ten minutes and the half is asked again from scratch; the error names the model; function **v4**), then JD 38 s and CV 46 s, both OK, 0 unverified quotes. A cosmetic flaw (the model copied the list of seniority examples into the answer) is dropped by the checker and the prompt is clearer (function **v5**) |
+| Through the real screens, real free models (`e2e/ai-live.spec.ts`, off by default) | **passed** in 4.5 min: upload the JD → *Analyse with AI* → full read and AI keywords card; upload a CV → *Deep read this CV* → AI score and criteria; *Prepare the call* → guide; the AI column on the mandate page. Results: JD rubric of 9, titles and 19 named employers; CV 100 (*strong*), 1 unverified quote; call guide aimed at the CV/statement title discrepancy and the missing profit figures |
+| Unit tests | **719** (58 AI tests, +1 for a copied example list, +2 for the retry-from-scratch behaviour) |
+| Web app | unchanged since the previous section's production deployment (`dpl_FD4E1sqRxiXCVNNmFGQB6SMkuHnu`, 65 / 65); only the edge function, tests and docs changed after it |
+| Your data | unchanged (15 / 37 / 37 / 10 / 35 / 24 / 11 / 380; 0 AI results; nothing changed by anyone else); the test account was emptied; **my copy of your key was deleted twice and is nowhere in the project** |
+| Free allowance | my live tests used part of today's 50 free requests |
+
 # Update of 27 December 2026 — the AI reader tested on live free models and tuned
 
 | Layer | Result |

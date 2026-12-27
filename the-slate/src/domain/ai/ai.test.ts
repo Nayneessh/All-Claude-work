@@ -102,6 +102,10 @@ describe('checking a JD reading', () => {
     const r = checkJd(jd, JD); expect(r.ok).toBe(true); if (!r.ok) return;
     expect(r.value.must_haves.map((m) => m.found)).toEqual([true, true, false]); expect(r.unverified).toBe(1); expect(r.value.keywords.titles).toContain('Works Head'); expect(r.value.screening_rubric).toHaveLength(5);
   });
+  it('a seniority that is just the copied list of examples is dropped, a real one kept', () => {
+    const bad = checkJd({ ...jd, seniority_read: { level: 'Head of function / GM / VP / Director / Senior Manager', evidence: '', note: 'n' } }, JD); const good = checkJd({ ...jd, seniority_read: { level: 'Head of function', evidence: '', note: '' } }, JD);
+    expect(bad.ok && bad.value.seniority_read.level).toBe(''); expect(good.ok && good.value.seniority_read.level).toBe('Head of function');
+  });
   it('rejects a reading with no rubric', () => { const r = checkJd({ ...jd, screening_rubric: [] }, JD); expect(r.ok).toBe(false); });
   it('each half is judged only on its own part, and the halves join into one reading', () => {
     const a = { ...jd, keywords: undefined, talent_pools: undefined, boolean_strings: undefined }; const b = { talent_pools: jd.talent_pools, keywords: jd.keywords, boolean_strings: jd.boolean_strings };

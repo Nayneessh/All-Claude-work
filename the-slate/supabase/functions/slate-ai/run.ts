@@ -47,7 +47,8 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
 
 // ---------------------------------------------------------------- providers
 let discovered: { at: number; ids: string[] } | null = null;
-const dead = new Map<string, number>(); // free models that just answered "not found": left out for an hour
+const dead = new Map<string, number>(); // free models that just failed ("not found", an empty answer, an unusable one): left out for a while
+const markDead = (m: string | undefined, until: number) => { if (m && m !== 'openrouter/free') dead.set(m, until); };
 export const resetDiscovery = () => { discovered = null; dead.clear(); };
 const sleepDefault = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The free models in order of preference: the owner's own list if set, otherwise the live free list from OpenRouter, ranked (remembered for 6 hours). */
@@ -111,7 +112,7 @@ async function openrouterCall(env: Env, deps: Deps, system: string, messages: Ms
     catch (e) {
       if (!(e instanceof AiError)) throw e; last = e; if (!e.opts.retryable) throw e;
       if (!env.models?.length) { // leave out, for an hour, a model that answered "not found" or spent its whole budget thinking
-        const culprit = e.opts.model ?? (e.opts.blame ? chain[0] : undefined); if (culprit && culprit !== 'openrouter/free') dead.set(culprit, now() + 3_600_000);
+        markDead(e.opts.model ?? (e.opts.blame ? chain[0] : undefined), now() + 3_600_000);
       }
       await sleep(e.opts.retryAfterMs ?? 1500);
     }
@@ -129,24 +130,32 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       return openrouterCall(env, deps, system, messages, maxTokens, deadline);
     };
     const mask = payload.mask ?? [];
-    /** One prompt: ask, check, let the model correct itself once. */
+    const now = deps.now ?? Date.now;
+    /** One prompt: ask, check, let the model correct itself once; if it still cannot be used, leave that model out for ten minutes and, when there is time, ask again from scratch (the catch-all router can hand a request to a weak model). */
     async function one<T>(part: 'a' | 'b' | undefined, check: (raw: unknown) => { ok: true; value: T; unverified: number } | { ok: false; errors: string[] }) {
       const { system, user, maxTokens } = buildPrompt(task, { ...payload, part }); const messages: Msg[] = [{ role: 'user', content: user }];
-      let reply = await ask(messages, system, maxTokens); let checked = check(extractJson(reply.text)); let repaired = false; let why: string[] = [];
-      if (!checked.ok) { repaired = true; why = checked.errors; const first = reply; reply = await ask([...messages, { role: 'assistant', content: first.text.slice(0, 12_000) }, { role: 'user', content: repairPrompt(checked.errors) }], system, maxTokens); checked = check(extractJson(reply.text)); }
-      return { checked, reply, repaired, why };
+      let out: { checked: ReturnType<typeof check>; reply: Asked; repaired: boolean; why: string[] } | null = null; const why: string[] = [];
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0 && deadline - now() < 50_000) break;
+        let reply = await ask(messages, system, maxTokens); let checked = check(extractJson(reply.text)); let repaired = false;
+        if (!checked.ok) { repaired = true; why.push(...checked.errors); const first = reply; reply = await ask([...messages, { role: 'assistant', content: first.text.slice(0, 12_000) }, { role: 'user', content: repairPrompt(checked.errors) }], system, maxTokens); checked = check(extractJson(reply.text)); }
+        out = { checked, reply, repaired: repaired || attempt > 0, why: [...why] };
+        if (checked.ok) return out;
+        if (env.provider === 'openrouter' && !env.models?.length) markDead(reply.model, now() + 600_000);
+      }
+      return out!;
     }
-    const fail = (errors: string[]): RunErr => ({ ok: false, code: 'bad_answer', message: `The AI's answer could not be used (${errors.join(' ')}). Try again, or use another model.`, http: 502 });
+    const fail = (errors: string[], model?: string): RunErr => ({ ok: false, code: 'bad_answer', message: `The AI's answer could not be used (${errors.join(' ')})${model ? ` — the model was ${model}` : ''}. Try again in a minute; the function now leaves that model out for a while.`, http: 502 });
     if (task === 'jd') { // the two halves are asked at the same time: a free model writes about 35 words a second, so one long answer would not fit the time limit
       const jdSeen = seen(payload.jdText, mask);
       const [A, B] = await Promise.all([one<JdReading>('a', (raw) => checkJd(raw, jdSeen, 'a')), one<JdReading>('b', (raw) => checkJd(raw, jdSeen, 'b'))]);
-      if (!A.checked.ok) return fail(A.checked.errors); if (!B.checked.ok) return fail(B.checked.errors);
+      if (!A.checked.ok) return fail(A.checked.errors, A.reply.model); if (!B.checked.ok) return fail(B.checked.errors, B.reply.model);
       const models = [...new Set([A.reply.model, B.reply.model])].join(' + ');
       return { ok: true, task, result: mergeJd(A.checked.value, B.checked.value), meta: { provider: env.provider, model: models, unverified: A.checked.unverified, repaired: A.repaired || B.repaired, ...(A.repaired || B.repaired ? { repair_errors: [...A.why, ...B.why].slice(0, 4) } : {}), usage: A.reply.usage } };
     }
     const cvSeen = seen(payload.cvText, mask);
     const { checked, reply, repaired, why } = await one<Result>(undefined, (raw) => (task === 'fit' ? checkFit(raw, cvSeen) : checkCall(raw)));
-    if (!checked.ok) return fail(checked.errors);
+    if (!checked.ok) return fail(checked.errors, reply.model);
     return { ok: true, task, result: checked.value, meta: { provider: env.provider, model: reply.model, unverified: checked.unverified, repaired, ...(repaired ? { repair_errors: why.slice(0, 4) } : {}), usage: reply.usage } };
   } catch (e) {
     if (e instanceof AiError) return { ok: false, code: e.code, message: e.message, http: e.http };

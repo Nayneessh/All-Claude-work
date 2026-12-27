@@ -122,6 +122,9 @@ export function rubricScore(c: { importance: Importance; verdict: Verdict }[]): 
 // ---------------------------------------------------------------- checking the model's answer
 export type Checked<T> = { ok: true; value: T; unverified: number } | { ok: false; errors: string[] };
 
+/** A model sometimes copies the list of examples it was shown instead of choosing one: that is no answer. */
+const oneLevel = (v: string): string => (/\s\/\s.*\s\/\s/.test(v) ? '' : v);
+
 /** `part`: the JD reading is asked for in two halves at the same time (a: the diagnosis and the rubric, b: where to look and the search language) so a slow free model does not run out of time. */
 export function checkJd(raw: unknown, jdText: string, part: 'a' | 'b' | 'all' = 'all'): Checked<JdReading> {
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
@@ -130,7 +133,7 @@ export function checkJd(raw: unknown, jdText: string, part: 'a' | 'b' | 'all' = 
   const kw = isObj(raw.keywords) ? raw.keywords : {};
   const v: JdReading = {
     headline: str(raw.headline, 300), role_in_plain_words: str(raw.role_in_plain_words, 900),
-    seniority_read: { level: str(isObj(raw.seniority_read) ? raw.seniority_read.level : '', 80), evidence: str(isObj(raw.seniority_read) ? raw.seniority_read.evidence : '', 300), note: str(isObj(raw.seniority_read) ? raw.seniority_read.note : '', 400) },
+    seniority_read: { level: oneLevel(str(isObj(raw.seniority_read) ? raw.seniority_read.level : '', 80)), evidence: str(isObj(raw.seniority_read) ? raw.seniority_read.evidence : '', 300), note: str(isObj(raw.seniority_read) ? raw.seniority_read.note : '', 400) },
     must_haves: arr(raw.must_haves, 14).filter(isObj).map((x) => ({ item: str(x.item, 240), why: str(x.why, 300), ...q(x.quote) })).filter((x) => x.item),
     nice_to_haves: arr(raw.nice_to_haves, 12).filter(isObj).map((x) => ({ item: str(x.item, 240), ...q(x.quote) })).filter((x) => x.item),
     hidden_requirements: arr(raw.hidden_requirements, 10).filter(isObj).map((x) => ({ item: str(x.item, 240), reasoning: str(x.reasoning, 400) })).filter((x) => x.item),
@@ -202,7 +205,7 @@ Rules you never break:
 const SCHEMA_JD_A = `{
  "headline": "one sentence: what this role REALLY is and who wins it",
  "role_in_plain_words": "3-4 sentences a candidate would understand",
- "seniority_read": { "level": "e.g. Head of function / GM / VP / Director / Senior Manager", "evidence": "verbatim quote", "note": "does the scope, reporting line and budget match the title? say plainly if not" },
+ "seniority_read": { "level": "ONE value only, for example VP", "evidence": "verbatim quote", "note": "does the scope, reporting line and budget match the title? say plainly if not" },
  "must_haves": [ { "item": "...", "why": "why this is non-negotiable", "quote": "verbatim from the JD" } ],
  "nice_to_haves": [ { "item": "...", "quote": "verbatim from the JD" } ],
  "hidden_requirements": [ { "item": "what the JD implies without saying (e.g. client-facing credibility, multi-site travel, turnaround experience)", "reasoning": "which words imply it" } ],

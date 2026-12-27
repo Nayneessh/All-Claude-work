@@ -53,7 +53,8 @@ describe('a fit reading through OpenRouter', () => {
   });
   it('gives up with a clear message after one correction and never loops', async () => {
     const f = fake([reply('not json at all')]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
-    expect(r).toMatchObject({ ok: false, code: 'bad_answer', http: 502 }); expect(f.chatCalls()).toHaveLength(2);
+    expect(r).toMatchObject({ ok: false, code: 'bad_answer', http: 502 }); expect(f.chatCalls()).toHaveLength(4); // asked, corrected, then once more from scratch with its correction
+    if (!r.ok) expect(r.message).toMatch(/the model was nvidia\/nemotron-3-ultra:free/);
   });
   it('uses the owner\'s own model list when one is set, and the privacy setting when it is strict', async () => {
     const f = fake([reply(fitJson())]); await runTask({ ...env, models: ['a/one:free', 'b/two:free', 'c/three:free', 'd/four:free'], dataCollection: 'deny' }, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
@@ -111,6 +112,12 @@ describe('what the real free models taught us', () => {
   it('never starts another attempt when the time is nearly up', async () => {
     let t = 0; const f = fakeBy(() => ({ status: 429, body: { error: { message: 'busy' } } })); f.deps.now = () => t; f.deps.sleep = async () => { t += 60_000; };
     const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(r.ok).toBe(false); expect(f.chat().length).toBeLessThanOrEqual(2);
+  });
+  it('a model whose answer cannot be used even after a correction is left out for ten minutes, and the question is asked again from scratch', async () => {
+    const weak = reply('{"summary": "thin", "criteria": []}', 'nvidia/nemotron-3.5-super-vl:free');
+    const f = fakeBy((_b, n) => (n < 2 ? weak : fitOk)); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
+    expect(r.ok).toBe(true); expect(f.chat()).toHaveLength(3); if (r.ok) expect(r.meta.repaired).toBe(true);
+    const next = fakeBy(() => fitOk); await runTask(env, next.deps, 'fit', { jdText: JD, cvText: CV, rubric }); expect(JSON.parse(next.chat()[0].init.body as string).models).not.toContain('nvidia/nemotron-3.5-super-vl:free');
   });
   it('the job description is read in two halves at the same time and joined', async () => {
     const half = (sys: string) => (sys.includes('YOUR PART: where the right people') ? JSON.stringify({ talent_pools: [{ kind: 'company', value: 'STT GDC', why: 'same scale' }], keywords: { titles: ['Head - DC Operations'], must_skills: ['Tier III'], adjacent_skills: [], tools_and_standards: [], target_companies: ['Yotta'], exclude: [] }, boolean_strings: ['"DC Operations" AND "Tier III"'] })
