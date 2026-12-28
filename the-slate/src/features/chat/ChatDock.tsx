@@ -31,14 +31,14 @@ export function ChatDock() {
 
   return (
     <>
-      {!open && <button ref={btn} type="button" className="chat-fab" aria-label="Open the assistant: ask about your work" aria-expanded={false} aria-controls="slate-chat" onClick={() => setOpen(true)}><Icon n="spark" size={22} /><span className="chat-fab-t">Ask</span></button>}
+      {!open && <button ref={btn} type="button" className="chat-fab" aria-label="Open chat: ask about your work and your data" aria-expanded={false} aria-controls="slate-chat" onClick={() => setOpen(true)}><Icon n="spark" size={22} /><span className="chat-fab-t">Ask</span></button>}
       {open && (
-        <section id="slate-chat" className="chat-panel" role="dialog" aria-label="THE SLATE assistant" aria-modal="false" onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); setTimeout(() => btn.current?.focus(), 0); } }}>
+        <section id="slate-chat" className="chat-panel" role="dialog" aria-label="Ask THE SLATE" aria-modal="false" onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); setTimeout(() => btn.current?.focus(), 0); } }}>
           <header className="chat-head">
             <div className="grow"><b>THE SLATE assistant</b><div className="tiny muted">{ai ? 'AI on · answers, plans and prepares changes for you to confirm' : 'Quick answers · from your live data'}{onPage ? ` · ${onPage} is open` : ''}</div></div>
             {aiUp && choice !== null && <button type="button" className={`chat-ai ${ai ? 'on' : ''}`} aria-pressed={ai} title={ai ? 'Free-form messages are sent to a free AI model. Click to switch off.' : 'The AI is off. Click to switch on.'} onClick={() => pick(ai ? 'off' : 'on')}><Icon n="spark" size={13} /> AI {ai ? 'on' : 'off'}</button>}
             {chat.items.length > 0 && <button type="button" className="icon-btn chat-x" aria-label="Clear the conversation" title="Clear" onClick={chat.clear}><Icon n="refresh" size={16} /></button>}
-            <button type="button" className="icon-btn chat-x" aria-label="Close the assistant" onClick={() => { setOpen(false); setTimeout(() => btn.current?.focus(), 0); }}><span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>×</span></button>
+            <button type="button" className="icon-btn chat-x" aria-label="Close chat" onClick={() => { setOpen(false); setTimeout(() => btn.current?.focus(), 0); }}><span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>×</span></button>
           </header>
           <div className="chat-log" ref={log} role="log" aria-live="polite" aria-label="Conversation">
             {needsChoice && (
@@ -56,7 +56,7 @@ export function ChatDock() {
             {chat.busy && <div className="chat-msg a"><div className="chat-bub chat-wait" role="status"><span className="spinner" /> {ai ? 'Working on it… (a free AI can take up to a minute)' : 'Looking it up…'}</div></div>}
           </div>
           <form className="chat-form" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-            <textarea ref={input} className="chat-input" rows={1} value={text} maxLength={MAX_INPUT} aria-label="Message" placeholder="Ask, or add tasks…" onChange={(e) => setText(e.target.value)}
+            <textarea ref={input} className="chat-input" rows={1} value={text} maxLength={MAX_INPUT} aria-label="Ask a question" placeholder="Ask, or add tasks…" onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(e.currentTarget.value); } }} /> {/* read from the box itself, not from a render that may be a moment old */}
             <button type="submit" className="btn primary chat-send" disabled={chat.busy || !text.trim()} aria-label="Send">Send</button>
           </form>

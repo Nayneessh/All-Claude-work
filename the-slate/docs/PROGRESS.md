@@ -14,3 +14,9 @@
 | Documentation | done — `README.md`, `docs/HANDOVER.md` |
 
 What is left is yours: `docs/HANDOVER.md` §2.
+
+## 28 Dec 2026 — assistant, call-aware AI read, two-column fit
+- **Assistant** (`docs/CHAT.md`): dashboard, search strategy, interview prep, tasks from chat (`Task - Time - Effort - Category`, several at once), notes and pipeline moves — every change shown as a preview and saved only on Confirm; free models only (OpenRouter).
+- **AI deep read** (`docs/AI.md`): your call notes are evidence (quotes verified, "your call" chip, out-of-date banner, optional auto-update); confidence is calculated by code and held down when the built-in score and the AI rubric are far apart; built-in score left / AI read right, each with a PDF.
+- **Scoring** (`docs/SCORING.md`): engine `fit-5` — more years than the JD asks for are never penalised; press *Re-score* per mandate.
+- Verified here: type-check, unit tests, build, and a browser run against a fake backend. Not run here: the Playwright suite (needs the test account) and a live free model.

@@ -52,7 +52,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
         <div className="grow"><b className="fit-label">{r.label}</b> <span className="muted small">for {mandate}</span>
           <div className="fit-track" role="img" aria-label={`${r.score} out of 100`}><i className={r.band} style={{ width: `${r.score}%` }} /></div>
           <div className="tiny muted">Calculated {fmtDateTime(fit.computed_at, settings.timezone)} on this device from the CV and the job description</div></div>
-        <button className="btn sm" onClick={pdf} title="Download this built-in score as a PDF"><Icon n="download" size={13} /> PDF</button>
+        <button className="btn sm" onClick={pdf} title="Download the full built-in score report as a PDF" aria-label="Download the built-in score as a PDF"><Icon n="download" size={13} /> PDF</button>
       </div>
       {adjustments.length > 0 && <div className="fit-moved" role="status"><b>Your findings moved this score: {r.baseScore}% → {r.score}%</b><span className={r.score >= r.baseScore ? 'up' : 'down'}> ({r.score - r.baseScore >= 0 ? '+' : '−'}{Math.abs(r.score - r.baseScore)})</span>
         <ul className="fit-list small">{adjustments.map((a) => <li key={a.key}><b>{a.topic}</b> — {a.delta === 0 ? 'no change to the score' : `${a.delta > 0 ? '+' : '−'}${Math.abs(a.delta)} points`}{a.answer.trim() ? <span className="dim">: “{a.answer.trim().slice(0, 140)}”</span> : null}{a.read ? <div className="tiny muted">{a.read}</div> : null}</li>)}</ul></div>}

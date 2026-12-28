@@ -2,7 +2,7 @@ import type { FitResult } from '../../domain/scoring';
 import type { CallGuide, FitReading } from '../../../supabase/functions/slate-ai/logic';
 import { buildReportPdf, type Block, type Tone } from '../../lib/reportPdf';
 import { slug } from '../../lib/scorecard/save';
-import { missingMusts } from '../../domain/ai/payload';
+import { missingMusts, shownConfidence } from '../../domain/ai/payload';
 
 /** The two downloadable reports of a candidate's fit: the built-in screening (left column) and the AI deep read (right column). Pure: they build the content; reportPdf.ts draws it. */
 const BAND_TONE: Record<string, Tone> = { strong: 'green', good: 'green', possible: 'gold', partial: 'gold', weak: 'red' };
@@ -30,10 +30,11 @@ export function builtInBlocks(r: FitResult, o: BuiltInOpts): Block[] {
 
 export interface AiOpts { who: string; mandate: string; engineScore?: number | null; model?: string; readOn?: string; guide?: CallGuide | null }
 export function aiBlocks(r: FitReading, o: AiOpts): Block[] {
-  const tone = BAND_TONE[r.band ?? r.verdict] ?? 'gold'; const conf = r.confidence ?? 'medium';
+  const tone = BAND_TONE[r.band ?? r.verdict] ?? 'gold'; const held = shownConfidence(r.confidence, o.engineScore, r.rubric_score); const conf = held.level;
   const b: Block[] = [{ t: 'title', text: `${o.who} — AI deep read`, sub: `for ${o.mandate}${o.readOn ? ` · read ${o.readOn}` : ''}${o.model ? ` by ${o.model}` : ''} · a second opinion beside the built-in score` },
-    { t: 'tiles', items: [{ label: `AI score from the checked rubric${r.band ? ` — ${r.band}` : ''}`, value: r.rubric_score == null ? '—' : String(r.rubric_score), tone }, { label: 'AI overall impression', value: String(r.holistic_score) }, ...(o.engineScore != null ? [{ label: 'built-in score', value: String(o.engineScore) }] : []), { label: 'confidence in this read', value: conf, tone: conf === 'high' ? 'green' as Tone : conf === 'low' ? 'red' as Tone : 'gold' as Tone }] }];
+    { t: 'tiles', items: [{ label: `AI score from the checked rubric${r.band ? ` — ${r.band}` : ''}`, value: r.rubric_score == null ? '—' : String(r.rubric_score), tone }, { label: 'AI overall impression', value: String(r.holistic_score) }, ...(o.engineScore != null ? [{ label: 'built-in score', value: String(o.engineScore) }] : []), { label: `confidence in this read${held.cappedBy ? ' (held down)' : ''}`, value: conf, tone: conf === 'high' ? 'green' as Tone : conf === 'low' ? 'red' as Tone : 'gold' as Tone }] }];
   if (r.confidence_note) b.push({ t: 'p', text: r.confidence_note, muted: true });
+  if (held.cappedBy) b.push({ t: 'p', text: `Held down to ${conf}: ${held.cappedBy}.` });
   if (r.capped) b.push({ t: 'p', text: `Held down: ${r.capped}.` });
   const miss = missingMusts(r.criteria);
   if (o.engineScore != null && r.rubric_score != null && Math.abs(o.engineScore - r.rubric_score) >= 15) b.push({ t: 'p', text: `The built-in score (${o.engineScore}) and the AI rubric (${r.rubric_score}) differ by ${Math.abs(o.engineScore - r.rubric_score)} points.${miss.length ? ` The AI found these must-haves missing: ${miss.slice(0, 4).join('; ')}.` : ''}` });

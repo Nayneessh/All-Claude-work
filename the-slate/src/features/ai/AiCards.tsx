@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { useAction, useSettings, useToday } from '../../data/hooks';
-import { aiKey, callNotesOf, callPayload, compareScores, mergeRubric, missingMusts } from '../../domain/ai/payload';
+import { aiKey, callNotesOf, callPayload, compareScores, mergeRubric, missingMusts, shownConfidence } from '../../domain/ai/payload';
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import type { Candidate, MandateRow, ScreeningFinding } from '../../domain/types';
 import { Chip, Icon, Loading, Section } from '../../ui/kit';
@@ -99,19 +99,19 @@ export function AiJdCard({ mandate, jdDoc, criteria }: { mandate: MandateRow; jd
 
 // ================================================================= a CV against the JD
 export function FitReadingView({ r, engineScore }: { r: FitReading; engineScore?: number | null }) {
-  const cmp = compareScores(engineScore, r.rubric_score);
+  const cmp = compareScores(engineScore, r.rubric_score); const conf = shownConfidence(r.confidence, engineScore, r.rubric_score);
   return (
     <div className="stack-s">
       <div className="ai-tiles">
         <div className="ai-tile main"><b>{r.rubric_score ?? '—'}</b><span>AI score from the checked rubric{r.band ? ` · ${r.band}` : ''}</span></div>
         <div className="ai-tile"><b>{r.holistic_score}</b><span>AI overall impression</span></div>
         {engineScore != null && <div className="ai-tile"><b>{engineScore}</b><span>built-in score</span></div>}
-        <div className="ai-tile" title={r.confidence_note ?? 'How sure the AI is of this read — not how good the candidate is.'}><b style={{ fontSize: 16 }}>{r.confidence}</b><span>confidence in this read</span></div>
+        <div className="ai-tile" title={r.confidence_note ?? 'How sure the AI is of this read — not how good the candidate is.'}><b style={{ fontSize: 16 }} data-testid="ai-confidence">{conf.level}</b><span>confidence in this read{conf.cappedBy ? ' · held down' : ''}</span></div>
       </div>
-      <div className="tiny muted ai-conf" data-testid="ai-confidence-note">{r.confidence_note ?? 'Confidence is how well the evidence supports this read — not how good the candidate is. A weak match can be read with high confidence.'}{(r.from_call ?? 0) > 0 ? ` ${r.from_call} criteri${r.from_call === 1 ? 'on rests' : 'a rest'} on your call notes.` : ''}</div>
+      <div className="tiny muted ai-conf" data-testid="ai-confidence-note">{r.confidence_note ?? 'Confidence is how well the evidence supports this read — not how good the candidate is. A weak match can be read with high confidence.'}{(r.from_call ?? 0) > 0 ? ` ${r.from_call} criteri${r.from_call === 1 ? 'on rests' : 'a rest'} on your call notes.` : ''}{conf.cappedBy ? <> <b>Held down to {conf.level}: </b>{conf.cappedBy}.</> : null}</div>
       {r.capped && <div className="banner warn small">Held down: {r.capped}.</div>}
       {r.disagreement && <div className="banner warn small">The AI’s overall impression ({r.holistic_score}) and its checked rubric ({r.rubric_score}) are far apart — read the criteria below before relying on either.</div>}
-      {cmp && !cmp.agree && <div className="banner warn small">The built-in score ({engineScore}) and the AI rubric ({r.rubric_score}) differ by {cmp.gap} points.{missingMusts(r.criteria).length > 0 ? <> The AI found {missingMusts(r.criteria).length === 1 ? 'a must-have' : 'must-haves'} missing: <b>{missingMusts(r.criteria).slice(0, 4).join('; ')}</b>.</> : ' '} The reasons below show where they part ways.</div>}
+      {cmp && !cmp.agree && <div className="banner warn small"><div>The built-in score ({engineScore}) and the AI rubric ({r.rubric_score}) differ by {cmp.gap} points.{missingMusts(r.criteria).length > 0 ? <> The AI found {missingMusts(r.criteria).length === 1 ? 'a must-have' : 'must-haves'} missing: <b>{missingMusts(r.criteria).slice(0, 4).join('; ')}</b>.</> : ' '} The reasons below show where they part ways.</div></div>}
       <div className="small">{r.summary}</div>
       <H>Criterion by criterion</H>
       <div className="stack-s">{r.criteria.map((c, i) => (
@@ -193,7 +193,7 @@ export function AiFitCard({ candidate, mandate, jdDoc, cv, criteria, findings, e
   return (
     <div className="ai-card pad stack-s">
       <div className="row wrap"><b><Icon n="spark" size={15} /> AI deep read</b><span className="small muted grow">a second opinion beside the built-in score — nothing there is changed</span>
-        {fitRev.data && <button className="btn sm" onClick={download} title="Download this AI read as a PDF"><Icon n="download" size={13} /> PDF</button>}
+        {fitRev.data && <button className="btn sm" onClick={download} title="Download the full AI deep read as a PDF" aria-label="Download the AI deep read as a PDF"><Icon n="download" size={13} /> PDF</button>}
         {health.data?.ai && ready && <button className="btn sm primary" onClick={read} disabled={busy} title={jdRev.data ? 'Uses one AI request' : 'Uses two AI requests: the job description first, then this CV'}>{busy ? <><span className="spinner" /> {step || 'Reading…'}</> : fitRev.data ? 'Run again' : 'Deep read this CV'}</button>}</div>
       {fitRev.data && staleFit && !busy && <div className="banner warn small" role="status" data-testid="ai-stale">
         <div>{notesOnly ? <><b>Your call notes changed</b> since this AI read was made, so it does not include them yet.{auto && health.data?.ai ? ' It updates by itself a few seconds after your last note.' : ''}</> : <><b>Out of date.</b> The CV, the job description or the rubric changed since this AI read was made.</>}</div>

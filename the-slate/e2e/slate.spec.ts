@@ -122,7 +122,7 @@ test('mandate: the priority changes with one click — Low, Medium, High, Critic
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
 test('chat box: a small button sits bottom right on every page; plain questions are answered from the live data, with no AI', async ({ page }) => {
   const db = await dbClient(); const title = `${T} Chief Financial Officer`;
-  await page.route('**/functions/v1/slate-chat', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: CORS }) : route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ ai: false, model: null }) })); // no Claude key: quick answers only
+  await page.route('**/functions/v1/slate-ai', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: CORS }) : route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ ai: false, provider: null }) })); // no AI key: quick answers only
   const m = (await db.from('v_mandate_overview').select('id').like('title', `${T}%`).single()).data!; const vp = page.viewportSize()!;
   const fab = page.getByRole('button', { name: /Open chat/ });
   for (const path of ['/', '/mandates', `/mandates/${m.id}`, '/talent', '/slate', '/sop', '/settings']) {
@@ -131,7 +131,7 @@ test('chat box: a small button sits bottom right on every page; plain questions 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} has no sideways scroll`).toBeLessThanOrEqual(1);
   }
   await page.goto('/'); await fab.click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); await expect(box).toBeVisible(); await expect(box.getByLabel('Ask a question')).toBeFocused();
-  await expect(box.getByText(/Claude is not switched on yet/)).toBeVisible(); await expect(box.getByText('Quick answers · from your live data')).toBeVisible();
+  await expect(box.getByText(/The AI is not switched on yet/)).toBeVisible(); await expect(box.getByText('Quick answers · from your live data')).toBeVisible();
   // the example from the brief: a list of the open mandates
   const open = (await db.from('v_mandate_overview').select('id,title').in('status', ['active', 'on_hold'])).data!;
   await box.getByLabel('Ask a question').fill('list of total open mandates'); await box.getByLabel('Ask a question').press('Enter');
@@ -144,57 +144,73 @@ test('chat box: a small button sits bottom right on every page; plain questions 
   await box.getByLabel('Ask a question').fill(`what is the status of ${title}`); await box.getByLabel('Ask a question').press('Enter');
   const facts = box.locator('.chat-facts').last(); await expect(facts.locator('div').filter({ hasText: /^Status/ })).toContainText(/Active|On hold/); await expect(facts.locator('div').filter({ hasText: /^Priority/ })).toContainText('Critical'); await expect(facts.locator('div').filter({ hasText: /^Company/ })).toContainText(`${T} Corp`);
   // something it cannot read says what it can do — it never makes up an answer; Escape closes it and gives the focus back
-  await box.getByLabel('Ask a question').fill('write me a poem'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/I can look up your mandates, candidates and joiners/)).toBeVisible();
+  await box.getByLabel('Ask a question').fill('write me a poem'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/I can look things up and prepare changes for you to confirm/)).toBeVisible();
   await box.getByLabel('Ask a question').press('Escape'); await expect(box).toHaveCount(0); await expect(fab).toBeFocused();
   // nothing was written: the mandate is exactly as before
   expect((await db.from('v_mandate_overview').select('urgency,status').eq('id', m.id).single()).data).toMatchObject({ urgency: 'Critical' });
 });
 
-test('chat box: with Claude switched on it asks first, sends no contact details, looks things up on your screen and follows up; without it, it still answers', async ({ page }) => {
-  const db = await dbClient(); const title = `${T} Chief Financial Officer`; const calls: { messages: { role: string; content: unknown }[]; today?: string }[] = []; let mode: 'ok' | 'down' = 'ok';
-  await page.route('**/functions/v1/slate-chat', async (route) => {
+test('chat box: with the AI switched on it asks first, sends no contact details, plans look-ups that run on your screen and follows up; without it, it still answers', async ({ page }) => {
+  const db = await dbClient(); const title = `${T} Chief Financial Officer`; const calls: { payload: { question: string; history: { role: string; content: string }[]; stages: string[]; categories: string[]; focus: string; today: string } }[] = []; let mode: 'ok' | 'down' = 'ok';
+  await page.route('**/functions/v1/slate-ai', async (route) => {
     const req = route.request(); const m = req.method(); const json = (o: unknown, status = 200) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
-    if (m === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (m === 'GET') return json({ ai: true, model: 'claude-opus-5-5' });
-    const body = req.postDataJSON(); calls.push(body); if (mode === 'down') return json({ error: 'no_key', message: 'Claude is not switched on yet — quick answers still work.' }, 503);
-    const last = body.messages[body.messages.length - 1]; const isResult = Array.isArray(last.content) && last.content.some((c: { type: string }) => c.type === 'tool_result');
-    if (!isResult && /needs me most/.test(String(last.content))) return json({ content: [{ type: 'thinking', thinking: '', signature: 'sig-abc' }, { type: 'tool_use', id: 'toolu_1', name: 'list_mandates', input: { view: 'critical' } }], stop_reason: 'tool_use' });
-    return json({ content: [{ type: 'text', text: isResult ? 'Your critical mandate is listed below.' : 'Only the Mumbai ones: see below.' }], stop_reason: 'end_turn' });
+    if (m === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (m === 'GET') return json({ ai: true, provider: 'openrouter' });
+    const body = req.postDataJSON(); calls.push(body); if (mode === 'down') return json({ error: 'no_key', message: 'The AI reader is not switched on yet. The built-in screening still works.' }, 503);
+    const q = String(body.payload.question); const meta = { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false };
+    const plan = /needs me most/.test(q) ? { reply: 'Your critical mandate is listed below.', tools: [{ name: 'list_mandates', args: { view: 'critical' } }] } : /counter-offer/.test(q) ? { reply: '- Ask early whether a counter-offer is likely.\n- Close fast after the offer.', tools: [] } : { reply: 'Only the Mumbai ones: see below.', tools: [{ name: 'list_mandates', args: { view: 'critical', location: 'Mumbai' } }] };
+    return json({ task: 'chat', result: plan, meta });
   });
   await page.goto('/'); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' });
   // the first time: an explicit choice, and what is sent is spelled out
-  const notice = box.getByRole('group', { name: 'Use Claude?' }); await expect(notice).toBeVisible(); await expect(notice).toContainText(/never phone numbers, e-mail addresses, CVs or notes/);
-  await notice.getByRole('button', { name: 'Use Claude' }).click(); await expect(notice).toHaveCount(0); await expect(box.getByRole('button', { name: /Claude on/ })).toBeVisible();
-  // a plain list never needs Claude
-  await box.getByLabel('Ask a question').fill('open mandates'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.locator('.chat-card').first()).toBeVisible(); expect(calls, 'a plain question is answered without calling Claude').toHaveLength(0);
-  // a free-form question goes to Claude; Claude asks for a look-up, the app runs it on the screen, Claude answers; the table is the real data
+  const notice = box.getByRole('group', { name: 'Use the AI?' }); await expect(notice).toBeVisible(); await expect(notice).toContainText(/Never phone numbers, e-mail addresses, CVs or notes/);
+  await notice.getByRole('button', { name: 'Use the AI' }).click(); await expect(notice).toHaveCount(0); await expect(box.getByRole('button', { name: /AI on/ })).toBeVisible();
+  // a plain list never needs the AI
+  await box.getByLabel('Ask a question').fill('open mandates'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.locator('.chat-card').first()).toBeVisible(); expect(calls, 'a plain question is answered without the AI').toHaveLength(0);
+  // a free-form question goes to the AI as ONE request; it plans a look-up, the app runs it on the screen; the table is the real data
   await box.getByLabel('Ask a question').fill('which of my mandates needs me most this week?'); await box.getByLabel('Ask a question').press('Enter');
-  await expect(box.getByText('Your critical mandate is listed below.')).toBeVisible(); await expect(box.getByText('Answered by Claude from your live data')).toBeVisible();
+  await expect(box.getByText('Your critical mandate is listed below.')).toBeVisible(); await expect(box.getByText('AI-planned · figures come from your live data')).toBeVisible();
   const critical = box.locator('.chat-card').last(); await expect(critical.locator('.chat-row').filter({ hasText: title })).toHaveCount(1);
-  expect(calls).toHaveLength(2); expect(calls[0].messages.at(-1)!.content).toBe('which of my mandates needs me most this week?'); expect(calls[0].today).toMatch(/^\d{4}-\d\d-\d\d$/);
-  const second = calls[1].messages; const assistant = second.at(-2)!; const result = second.at(-1)!;
-  expect(JSON.stringify(assistant.content), 'the model\'s own blocks go back exactly as they came, thinking included').toContain('"signature":"sig-abc"');
-  const resultText = JSON.stringify(result.content); expect(resultText).toContain('tool_result'); expect(resultText).toContain(title);
-  expect(JSON.stringify(calls), 'no phone number, e-mail address, CV text, note or click target goes to Claude').not.toMatch(/phone|e-?mail|@example|\bnotes?\b|href|\/mandates\//i);
-  // a follow-up: Claude is told what was shown, so "the ones" means something
+  expect(calls).toHaveLength(1); expect(calls[0].payload.question).toBe('which of my mandates needs me most this week?'); expect(calls[0].payload.today).toMatch(/^\d{4}-\d\d-\d\d$/); expect(JSON.stringify(calls[0].payload.history), 'the plain list answered just before is part of the conversation').toContain('open mandates');
+  expect(JSON.stringify(calls), 'no phone number, e-mail address, CV text, note or click target goes to the AI').not.toMatch(/phone|e-?mail|@example|\bnotes?\b|href|\/mandates\//i);
+  // a follow-up: the AI is told what was shown, so "the ones" means something
   await box.getByLabel('Ask a question').fill('only the ones in Mumbai please'); await box.getByLabel('Ask a question').press('Enter');
-  await expect(box.getByText('Only the Mumbai ones: see below.')).toBeVisible(); expect(calls).toHaveLength(3);
-  expect(JSON.stringify(calls[2].messages), 'the earlier answer, with what it showed, is part of the conversation').toContain('[Shown to the user]'); expect(JSON.stringify(calls[2].messages)).toContain(title);
-  expect(JSON.stringify(calls[2].messages), 'thinking and look-up blocks of earlier questions are not replayed').not.toContain('sig-abc');
+  await expect(box.getByText('Only the Mumbai ones: see below.')).toBeVisible(); expect(calls).toHaveLength(2);
+  expect(JSON.stringify(calls[1].payload.history), 'the earlier answer, with what it showed, is part of the conversation').toContain('[Shown to the user]'); expect(JSON.stringify(calls[1].payload.history)).toContain(title);
+  // recruiting advice is answered in words, with no look-up
+  await box.getByLabel('Ask a question').fill('how do I handle a counter-offer?'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/Close fast after the offer/)).toBeVisible(); expect(calls).toHaveLength(3);
   // readable, night and day
   await page.waitForTimeout(500); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the chat panel is readable at night').toEqual([]);
   await page.getByRole('button', { name: 'Switch to day mode' }).click(); await page.waitForTimeout(500); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'and by day').toEqual([]);
-  await page.screenshot({ path: 'test-results/shots/chat-claude-day.png', fullPage: false }); await page.getByRole('button', { name: 'Switch to night mode' }).click();
-  // Claude cannot answer (no key, or down): a question that can be read is still answered, and the note says so; one that cannot says what it can do
+  await page.screenshot({ path: 'test-results/shots/chat-ai-day.png', fullPage: false }); await page.getByRole('button', { name: 'Switch to night mode' }).click();
+  // the AI cannot answer (no key, or down): a question that can be read is still answered, and the note says so; one that cannot says what it can do
   mode = 'down';
   await box.getByLabel('Ask a question').fill('which mandates are idle for more than 5 days'); await box.getByLabel('Ask a question').press('Enter');
-  await expect(box.getByText(/Claude is not switched on yet — quick answers still work\. Here is the quick answer\./)).toBeVisible();
-  await box.getByLabel('Ask a question').fill('compare the pipeline health across my plants'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/I can look up your mandates, candidates and joiners/).last()).toBeVisible();
-  // Claude off: the same free-form question is not sent anywhere
-  mode = 'ok'; const before = calls.length; await box.getByRole('button', { name: /Claude on/ }).click(); await expect(box.getByRole('button', { name: /Claude off/ })).toBeVisible();
-  await box.getByLabel('Ask a question').fill('which of my mandates needs me most this week?'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText('Quick answer from your live data').last()).toBeVisible(); expect(calls.length, 'with Claude off nothing is sent').toBe(before);
-  // the choice is remembered on this device; clearing empties the conversation
-  await page.reload(); await page.getByRole('button', { name: /Open chat/ }).click(); await expect(box.getByRole('button', { name: /Claude off/ })).toBeVisible(); await expect(box.getByRole('group', { name: 'Use Claude?' })).toHaveCount(0);
+  await expect(box.getByText(/The AI reader is not switched on yet\. The built-in screening still works\. Here is the quick answer\./)).toBeVisible();
+  await box.getByLabel('Ask a question').fill('compare the pipeline health across my plants'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/I can look things up and prepare changes for you to confirm/).last()).toBeVisible();
+  // AI off: the same free-form question is not sent anywhere
+  mode = 'ok'; const before = calls.length; await box.getByRole('button', { name: /AI on/ }).click(); await expect(box.getByRole('button', { name: /AI off/ })).toBeVisible();
+  await box.getByLabel('Ask a question').fill('which of my mandates needs me most this week?'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText('Quick answer from your live data').last()).toBeVisible(); expect(calls.length, 'with the AI off nothing is sent').toBe(before);
+  // the choice is remembered on this device
+  await page.reload(); await page.getByRole('button', { name: /Open chat/ }).click(); await expect(box.getByRole('button', { name: /AI off/ })).toBeVisible(); await expect(box.getByRole('group', { name: 'Use the AI?' })).toHaveCount(0);
   expect((await db.from('v_mandate_overview').select('urgency').like('title', `${T}%`).single()).data!.urgency, 'the chat changed nothing').toBe('Critical');
+});
+
+test('chat box: tasks typed as "Task - Time - Effort - Category" are previewed, saved only on Confirm, and show in the calendar; nothing else is changed', async ({ page }) => {
+  const db = await dbClient(); const stamp = `${T} chat task`; const mine = async () => (await db.from('slate_tasks').select('title,due_time,difficulty,category,est_minutes,start_date').like('title', `${stamp}%`).order('title')).data!;
+  await page.route('**/functions/v1/slate-ai', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: CORS }) : route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ ai: false, provider: null }) }));
+  try {
+    await page.goto('/'); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); const input = box.getByLabel('Ask a question');
+    await input.fill(`${stamp} A - 4pm - easy - Calls\n${stamp} B - tomorrow 11am - focus - Sourcing`); await input.press('Enter');
+    const card = box.getByTestId('chat-action'); await expect(card).toContainText('Add 2 tasks to The Slate'); await expect(card).toContainText(`${stamp} A`); await expect(card).toContainText('Easy'); await expect(card).toContainText('Focus');
+    expect(await mine(), 'a preview saves nothing').toHaveLength(0);
+    await card.getByRole('button', { name: 'Cancel' }).click(); await expect(card).toContainText('Cancelled'); expect(await mine(), 'cancel saves nothing').toHaveLength(0);
+    await input.fill(`add tasks:\n${stamp} A - 4pm - easy - Calls\n${stamp} B - tomorrow 11am - focus - Sourcing`); await input.press('Enter');
+    const again = box.getByTestId('chat-action').last(); await again.getByRole('button', { name: 'Confirm' }).click(); await expect(again).toContainText('2 tasks added to The Slate');
+    const rows = await mine(); expect(rows).toHaveLength(2); expect(rows[0]).toMatchObject({ title: `${stamp} A`, due_time: '16:00:00', difficulty: 'easy' }); expect(rows[0].category).toMatch(/calls/i); expect(rows[1]).toMatchObject({ title: `${stamp} B`, due_time: '11:00:00', difficulty: 'focus' }); expect(rows[1].category).toMatch(/sourcing/i);
+    expect(rows[1].start_date > rows[0].start_date, 'B is tomorrow').toBe(true);
+    await page.goto('/slate'); await expect(page.getByText(`${stamp} A`).first()).toBeVisible();
+    await page.screenshot({ path: 'test-results/shots/chat-tasks-slate.png', fullPage: false });
+  } finally { await db.from('slate_tasks').delete().like('title', `${stamp}%`); }
 });
 
 const sortIds = async (db: Awaited<ReturnType<typeof dbClient>>) => {

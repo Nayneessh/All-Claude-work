@@ -42,7 +42,7 @@ npm run dev                        # http://localhost:5173
 | `docs/LISTS.md` | searching, filtering and sorting on every list: where each control is, what it offers, the rules (blanks last, defaults unchanged), the Talent Pool note |
 | `docs/MEMBERS.md` | limited-access profiles such as SUBJECT_01: what they can and cannot do, how they sign in, how to add, reset and remove one, the choices made |
 | `docs/AI.md` | the AI reader (JD diagnosis, CV-versus-JD deep read, call preparation): how its answers are checked, how to switch it on for free, limits, privacy, acceptance test |
-| `docs/CHAT.md` | the chat box (bottom right of every page): what you can ask, quick answers without AI, Claude for free-form questions, what is sent, how to switch Claude on, cost, limits |
+| `docs/CHAT.md` | the assistant (bottom right of every page): instant answers, the dashboard, search strategy, interview prep, tasks added from chat, notes and pipeline moves with Confirm, what the free AI sees, how to switch it on, limits |
 | `docs/SCORECARD.md` | the one-page PDF / image scorecard for stakeholders: what is on it, the transcript, what is stored (nothing), limits |
 | `docs/DELETE.md` | deleting anything: what goes, what stays, how to recover |
 | `docs/ARCHITECTURE.md` | how it is built and why |

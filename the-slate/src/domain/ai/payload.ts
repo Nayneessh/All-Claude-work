@@ -55,6 +55,17 @@ export const callPayload = (m: Parameters<typeof jdPayload>[0], c: { name: strin
 /** The must-haves the checked reading found missing: the usual reason a strong built-in score and a weak AI score part ways. */
 export function missingMusts(criteria: { criterion: string; importance: string; verdict: string }[] = []): string[] { return criteria.filter((c) => c.importance === 'must' && c.verdict === 'missing').map((c) => c.criterion); }
 
+export type Level = 'high' | 'medium' | 'low';
+/**
+ * The confidence to SHOW. The stored one says how well the evidence supports the AI's own read; it cannot know the built-in score. When the two methods
+ * part ways the overall verdict is not one to be sure of, whatever each is sure of on its own: 15+ points apart caps it at "medium", 40+ at "low".
+ */
+export function shownConfidence(stored: Level | undefined, engine: number | null | undefined, ai: number | null | undefined): { level: Level; cappedBy: string | null } {
+  const level: Level = stored ?? 'medium'; const cmp = compareScores(engine, ai); if (!cmp || cmp.agree) return { level, cappedBy: null };
+  const cap: Level = cmp.gap >= 40 ? 'low' : 'medium'; const order: Level[] = ['low', 'medium', 'high']; if (order.indexOf(level) <= order.indexOf(cap)) return { level, cappedBy: null };
+  return { level: cap, cappedBy: `the built-in score (${engine}) and the AI rubric (${ai}) are ${cmp.gap} points apart, so neither should be trusted alone until you check the criteria` };
+}
+
 /** The built-in score and the AI's: do they tell the same story? */
 export function compareScores(engine: number | null | undefined, ai: number | null | undefined): { gap: number; agree: boolean } | null {
   if (engine == null || ai == null) return null; const gap = Math.abs(engine - ai); return { gap, agree: gap < 15 };

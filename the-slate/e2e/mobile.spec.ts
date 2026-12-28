@@ -47,7 +47,7 @@ test('mobile profile: dashboards (with real records) fit the screen with no hori
 });
 
 test('mobile profile: the chat button and panel stay inside the screen', async ({ page }) => {
-  await page.route('**/functions/v1/slate-chat', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info' } }) : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ ai: false, model: null }) }));
+  await page.route('**/functions/v1/slate-ai', (route) => route.request().method() === 'OPTIONS' ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info' } }) : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ ai: false, model: null }) }));
   const vp = page.viewportSize()!; const fab = page.getByRole('button', { name: /Open chat/ });
   for (const url of ['/', '/mandates', '/talent', '/slate']) {
     await page.goto(url); await expect(fab, url).toBeVisible(); const b = (await fab.boundingBox())!; expect(b.x + b.width, `${url}: inside the screen`).toBeLessThanOrEqual(vp.width); expect(b.y + b.height).toBeLessThanOrEqual(vp.height);

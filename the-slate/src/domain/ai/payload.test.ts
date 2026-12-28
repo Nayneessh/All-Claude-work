@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aiKey, callNotesOf, callPayload, candidateFacts, compareScores, fitPayload, jdPayload, maskNames, mergeRubric, missingMusts, slimFit } from './payload';
+import { aiKey, callNotesOf, callPayload, candidateFacts, compareScores, fitPayload, jdPayload, maskNames, mergeRubric, missingMusts, slimFit, shownConfidence } from './payload';
 import type { FitReading } from '../../../supabase/functions/slate-ai/logic';
 
 const m = { title: 'Plant Head', company_name: 'Acme Steel', location: 'Pune', exp_min: 15, exp_max: null, confidential: false };
@@ -54,4 +54,21 @@ describe('the recruiter\'s comments as call notes', () => {
 });
 describe('the must-haves behind a gap between the two scores', () => {
   it('lists only the must-haves the AI found missing', () => { expect(missingMusts([{ criterion: '15+ years', importance: 'must', verdict: 'missing' }, { criterion: 'US hiring', importance: 'must', verdict: 'unclear' }, { criterion: 'SAP', importance: 'important', verdict: 'missing' }])).toEqual(['15+ years']); expect(missingMusts(undefined)).toEqual([]); });
+});
+
+describe('shownConfidence — a read cannot look surer than the two methods agree', () => {
+  it('leaves it alone when they agree or when there is nothing to compare', () => {
+    expect(shownConfidence('high', 70, 62)).toEqual({ level: 'high', cappedBy: null });
+    expect(shownConfidence('high', null, 20)).toEqual({ level: 'high', cappedBy: null });
+    expect(shownConfidence(undefined, 70, 70)).toEqual({ level: 'medium', cappedBy: null });
+  });
+  it('caps at medium from 15 points apart and at low from 40 (the Divya Wadhiya case: built-in 76, AI rubric 11)', () => {
+    expect(shownConfidence('high', 76, 50)).toMatchObject({ level: 'medium' });
+    const d = shownConfidence('high', 76, 11); expect(d.level).toBe('low'); expect(d.cappedBy).toMatch(/76.*11.*65 points apart/);
+  });
+  it('never raises a lower confidence', () => {
+    expect(shownConfidence('low', 76, 60)).toEqual({ level: 'low', cappedBy: null });
+    expect(shownConfidence('medium', 76, 11)).toMatchObject({ level: 'low' });
+    expect(shownConfidence('medium', 76, 55)).toEqual({ level: 'medium', cappedBy: null });
+  });
 });

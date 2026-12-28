@@ -37,6 +37,14 @@ describe('the two downloadable reports', () => {
     for (const must of ['AI deep read', 'confidence in this read', 'differ by', 'must-haves missing', '15+ years of TA leadership', 'from your call', 'Call preparation', 'How many US hires last year?', 'not how good the candidate is']) expect(text).toContain(must);
     writeFileSync(process.env.REPORT_DIR ? `${process.env.REPORT_DIR}/ai.pdf` : '/dev/null', f.bytes);
   });
+  it('the AI report never shows "high" beside a built-in score that is far away, and says why', () => {
+    const r = reading(); const rs = r.rubric_score as number; expect(rs).not.toBeNull(); expect(r.confidence).toBe('high');
+    const json = (b: unknown) => JSON.stringify(b);
+    const low = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 41 }); const medium = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 20 }); const near = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 5 }); const alone = aiBlocks(r, { who: 'D', mandate: 'M' });
+    expect(json(low)).toContain('(held down)'); expect(json(low)).toContain('Held down to low'); expect(json(low)).not.toContain('"value":"high"');
+    expect(json(medium)).toContain('Held down to medium'); expect(json(medium)).toContain('"value":"medium"');
+    for (const ok of [near, alone]) { expect(json(ok)).not.toContain('held down'); expect(json(ok)).toContain('"value":"high"'); }
+  });
   it('tolerates an older stored reading that has none of the new fields', () => {
     const old = { ...reading() } as Partial<FitReading>; delete old.confidence_note; delete old.from_call; delete old.settled; delete old.model_confidence; const c = (old.criteria ?? []).map((x) => { const { source: _s, ...rest } = x as never as Record<string, unknown>; return rest; });
     expect(() => aiBlocks({ ...(old as FitReading), criteria: c as never }, { who: 'X', mandate: 'Y' })).not.toThrow();
