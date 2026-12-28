@@ -17,7 +17,7 @@ const GROUPS: { key: 'titles' | 'skills' | 'industries' | 'degrees' | 'employers
   { key: 'avoid', label: 'Avoid', hint: 'Things you said to avoid — left out of the search' },
 ];
 /** The JD's text: the copy saved at upload if there is one, otherwise the file is read on this device. Viewing a page never writes anything. */
-async function jdText(doc: { id: string; path: string; file_name: string }): Promise<string | null> {
+export async function jdText(doc: { id: string; path: string; file_name: string }): Promise<string | null> {
   const saved = await api.fileText('jd', doc.id); if (saved) return saved;
   try {
     const blob = await jdStore.download(doc.path); const { readText } = await import('../../lib/cvImport');

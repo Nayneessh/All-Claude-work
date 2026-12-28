@@ -168,6 +168,8 @@ export const api = {
   },
   /** The AI score of every candidate of a mandate that has been deep-read. */
   aiFits: async (mandateId: string) => (await must(supabase.from('ai_reviews').select('candidate_id, inputs_key, score:result->rubric_score, band:result->>band').eq('mandate_id', mandateId).eq('kind', 'fit'))) as { candidate_id: string; inputs_key: string; score: number | null; band: string | null }[],
+  /** The AI score and confidence of one candidate on each mandate that has been deep-read. */
+  aiFitsOfCandidate: async (candidateId: string) => (await must(supabase.from('ai_reviews').select('mandate_id, score:result->rubric_score, confidence:result->>confidence').eq('candidate_id', candidateId).eq('kind', 'fit'))) as { mandate_id: string; score: number | null; confidence: string | null }[],
   saveAiReview: async (kind: 'jd' | 'fit' | 'call', mandateId: string, candidateId: string | null, key: string, result: unknown, meta: unknown) =>
     (await must(supabase.rpc('slate_save_ai_review', { p_kind: kind, p_mandate: mandateId, p_candidate: candidateId, p_key: key, p_result: result, p_meta: meta }))) as string,
   settingsRaw: async (dataUid?: string | null) => (await must(dataUid ? supabase.from('app_settings').select('data').eq('user_id', dataUid).maybeSingle() : supabase.from('app_settings').select('data').maybeSingle())) as { data: unknown } | null,
@@ -192,7 +194,7 @@ export const api = {
   saveTasks: async (list: (Partial<Task> & { title: string })[]): Promise<number> => {
     if (!list.length) return 0;
     const rows = list.map((t) => ({ title: t.title.trim(), parent_id: null, repeat: t.repeat ?? 'once', start_date: t.start_date, due_time: t.due_time ?? null, notes: t.notes ?? null, difficulty: t.difficulty ?? 'moderate',
-      est_minutes: t.est_minutes ?? 30, category: null, reminder_time: t.reminder_time ?? null, followup_minutes: t.followup_minutes ?? null, rec_days: t.repeat === 'custom' ? t.rec_days : null, rec_every_weeks: 1, end_date: null, xp: t.xp ?? 10 }));
+      est_minutes: t.est_minutes ?? 30, category: t.category?.trim() || null, reminder_time: t.reminder_time ?? null, followup_minutes: t.followup_minutes ?? null, rec_days: t.repeat === 'custom' ? t.rec_days : null, rec_every_weeks: 1, end_date: null, xp: t.xp ?? 10 }));
     const data = (await must(supabase.from('slate_tasks').insert(rows).select('id'))) as { id: string }[];
     return data.length;
   },

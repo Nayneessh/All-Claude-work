@@ -1,6 +1,7 @@
 // The AI reader's engine: validates a request, asks the chosen provider (a free model through OpenRouter, or Claude), CHECKS the answer against the
 // documents, lets the model correct itself once, and returns a result the app can trust. All network access goes through `deps`, so every path is
 // unit-tested with stand-ins (src/domain/ai/run.test.ts). No secrets are read here: the caller passes them in.
+import { checkChat, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
 import { buildPrompt, callNotesText, checkCall, checkFit, checkJd, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task } from './logic.ts';
 
 export interface Env { provider: 'openrouter' | 'anthropic'; openrouterKey?: string; models?: string[]; dataCollection: 'allow' | 'deny'; origin?: string }
@@ -38,6 +39,13 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
     rubric: list(b.rubric, 16, (x) => (typeof x.criterion === 'string' && x.criterion.trim() ? { criterion: x.criterion.slice(0, 240), importance: (IMPORTANCE.includes(String(x.importance)) ? x.importance : 'important') as Importance } : null)),
     today: typeof b.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : undefined, fit: isObj(b.fit) ? b.fit : undefined, mask: Array.isArray(b.mask) ? b.mask.filter((m): m is string => typeof m === 'string' && m.trim().length >= 3).slice(0, 12).map((m) => m.slice(0, 120)) : [],
   };
+  if (task === 'chat') {
+    const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+    const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 30).map((x) => x.trim().slice(0, 60)) : []);
+    p.question = clip(b.question, MAX_QUESTION); p.stages = names(b.stages); p.categories = names(b.categories); p.focus = clip(b.focus, 120) || undefined;
+    p.history = Array.isArray(b.history) ? b.history.filter(isObj).filter((h) => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim()).slice(-8).map((h) => ({ role: h.role as 'user' | 'assistant', content: clip(h.content, MAX_TURN) })) : [];
+    if (!p.question) return { ok: false, error: 'question_missing' };
+  }
   if (task === 'jd' && (p.jdText ?? '').trim().length < 80) return { ok: false, error: 'jd_too_short' };
   if (task === 'fit' && ((p.jdText ?? '').trim().length < 80 || (p.cvText ?? '').trim().length < 80)) return { ok: false, error: 'text_too_short' };
   if (task === 'fit' && !(p.rubric?.length)) return { ok: false, error: 'rubric_missing' };
@@ -147,6 +155,11 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       return out!;
     }
     const fail = (errors: string[], model?: string): RunErr => ({ ok: false, code: 'bad_answer', message: `The AI's answer could not be used (${errors.join(' ')})${model ? ` — the model was ${model}` : ''}. Try again in a minute; the function now leaves that model out for a while.`, http: 502 });
+    if (task === 'chat') { // one short planning answer: no document, no quotes to check
+      const { checked, reply, repaired, why } = await one<ChatPlan>(undefined, (raw) => checkChat(raw));
+      if (!checked.ok) return fail(checked.errors, reply.model);
+      return { ok: true, task, result: checked.value, meta: { provider: env.provider, model: reply.model, unverified: 0, repaired, ...(repaired ? { repair_errors: why.slice(0, 4) } : {}), usage: reply.usage } };
+    }
     if (task === 'jd') { // the two halves are asked at the same time: a free model writes about 35 words a second, so one long answer would not fit the time limit
       const jdSeen = seen(payload.jdText, mask);
       const [A, B] = await Promise.all([one<JdReading>('a', (raw) => checkJd(raw, jdSeen, 'a')), one<JdReading>('b', (raw) => checkJd(raw, jdSeen, 'b'))]);

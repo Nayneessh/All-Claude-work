@@ -17,12 +17,17 @@ export interface ToolCtx { mandates: MC[]; pipeline: PipelineRow[]; today: DateS
 export interface ChatColumn { key: string; label: string; role?: 'title' | 'sub' | 'badge' | 'meta'; prefix?: string; suffix?: string }
 export interface ChatRow { cells: Record<string, string | number>; /** where a click goes (an app route) */ href?: string }
 export interface ChatTable { title: string; columns: ChatColumn[]; rows: ChatRow[]; /** how many matched, of which `rows` shows the first ones */ total: number }
-export interface ChatFact { label: string; value: string }
+/** `local`: shown on the screen only — never put into the conversation that goes to the AI (pay, notice period…). */
+export interface ChatFact { label: string; value: string; local?: boolean }
+export interface ChatTile { label: string; value: string; tone?: 'good' | 'warn' | 'bad' }
+export interface ChatBars { title: string; rows: { label: string; value: number; color?: string }[] }
+/** A titled list: talking points, questions, keywords… `copy` is the same list as plain text, for the Copy button. */
+export interface ChatSection { title: string; items: { text: string; sub?: string; href?: string }[]; copy?: string; /** a short line under the title */ hint?: string }
 export interface ToolResult {
   ok: boolean;
   /** one plain sentence, shown if the AI is off and given to the AI as the headline */
   summary: string;
-  table?: ChatTable; facts?: ChatFact[]; factsTitle?: string;
+  table?: ChatTable; facts?: ChatFact[]; factsTitle?: string; tiles?: ChatTile[]; bars?: ChatBars[]; sections?: ChatSection[]; links?: { label: string; href: string }[];
   /** compact JSON for the AI: facts only, capped, no contact details or free text */
   data: unknown;
 }
@@ -178,6 +183,8 @@ export function runTool(name: string, input: unknown, ctx: ToolCtx): ToolResult 
 export function digestOf(r: ToolResult): string {
   const lines: string[] = [r.summary];
   if (r.table) for (const row of r.table.rows.slice(0, 40)) lines.push(`- ${Object.values(row.cells).join(' | ')}`);
-  if (r.facts) for (const f of r.facts) lines.push(`- ${f.label}: ${f.value}`);
+  if (r.facts) for (const f of r.facts) if (!f.local) lines.push(`- ${f.label}: ${f.value}`);
+  if (r.tiles) lines.push(r.tiles.map((t) => `${t.label}: ${t.value}`).join('; '));
+  if (r.sections) for (const sec of r.sections) lines.push(`${sec.title}: ${sec.items.slice(0, 8).map((i) => i.text).join(' | ')}`);
   return lines.join('\n').slice(0, 4000);
 }

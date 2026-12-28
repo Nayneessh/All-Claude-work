@@ -147,7 +147,7 @@ describe('the request itself', () => {
     expect(r.ok).toBe(true); if (r.ok) { expect(r.payload.mask).toEqual(['Rohan Verma']); expect(r.payload.criteria).toEqual([{ text: 'Needs safety record', importance: 'important' }]); }
   });
   it('refuses what cannot work, with a reason', () => {
-    expect(checkRequest({ task: 'chat', payload: {} })).toEqual({ ok: false, error: 'bad_request' }); expect(checkRequest(null)).toEqual({ ok: false, error: 'bad_request' });
+    expect(checkRequest({ task: 'nonsense', payload: {} })).toEqual({ ok: false, error: 'bad_request' }); expect(checkRequest({ task: 'chat', payload: {} })).toEqual({ ok: false, error: 'question_missing' }); expect(checkRequest(null)).toEqual({ ok: false, error: 'bad_request' });
     expect(checkRequest({ task: 'jd', payload: { jdText: 'short' } })).toEqual({ ok: false, error: 'jd_too_short' });
     expect(checkRequest({ task: 'fit', payload: { jdText: JD, cvText: CV } })).toEqual({ ok: false, error: 'rubric_missing' });
     expect(checkRequest({ task: 'call', payload: { cvText: CV } })).toEqual({ ok: false, error: 'fit_missing' });
