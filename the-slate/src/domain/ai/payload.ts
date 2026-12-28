@@ -42,10 +42,18 @@ export const jdPayload = (m: { title: string; company_name: string | null; locat
   jdText: string, criteria: { text: string; importance: string }[], comments: string[], today?: string): Payload => ({
   today, title: m.title, company: m.confidential ? undefined : m.company_name ?? undefined, location: m.location ?? undefined, level: m.level ?? undefined, jdText, criteria, comments, mask: maskNames(null, m.company_name, m.confidential),
   exp: m.exp_min != null || m.exp_max != null ? `${m.exp_min ?? ''}${m.exp_max != null ? `–${m.exp_max}` : '+'} years` : undefined });
-export const fitPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, rubric: ReturnType<typeof mergeRubric>, criteria: { text: string; importance: string }[], findings: { topic: string; answer: string }[], today?: string): Payload =>
-  ({ ...jdPayload(m, jdText, criteria, [], today), cvText, rubric, findings, candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
+export const fitPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, rubric: ReturnType<typeof mergeRubric>, criteria: { text: string; importance: string }[], findings: { topic: string; answer: string }[], today?: string, callNotes: string[] = []): Payload =>
+  ({ ...jdPayload(m, jdText, criteria, [], today), cvText, rubric, findings, callNotes, candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
+
+/** The recruiter's own free-text comments on a candidate — call notes, a pasted transcript — oldest first, for this mandate or for the candidate in general. These are first-hand evidence the AI must read beside the CV. */
+export function callNotesOf(comments: { mandate_id: string | null; candidate_id: string | null; body: string; created_at?: string }[], candidateId: string, mandateId: string): string[] {
+  return comments.filter((c) => c.candidate_id === candidateId && (c.mandate_id === null || c.mandate_id === mandateId) && c.body.trim()).sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))).map((c) => c.body.trim()).slice(-30);
+}
 export const callPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, fit: FitReading, today?: string): Payload =>
   ({ ...jdPayload(m, jdText, [], [], today), cvText, fit: slimFit(fit), candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });
+
+/** The must-haves the checked reading found missing: the usual reason a strong built-in score and a weak AI score part ways. */
+export function missingMusts(criteria: { criterion: string; importance: string; verdict: string }[] = []): string[] { return criteria.filter((c) => c.importance === 'must' && c.verdict === 'missing').map((c) => c.criterion); }
 
 /** The built-in score and the AI's: do they tell the same story? */
 export function compareScores(engine: number | null | undefined, ai: number | null | undefined): { gap: number; agree: boolean } | null {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aiKey, callPayload, candidateFacts, compareScores, fitPayload, jdPayload, maskNames, mergeRubric, slimFit } from './payload';
+import { aiKey, callNotesOf, callPayload, candidateFacts, compareScores, fitPayload, jdPayload, maskNames, mergeRubric, missingMusts, slimFit } from './payload';
 import type { FitReading } from '../../../supabase/functions/slate-ai/logic';
 
 const m = { title: 'Plant Head', company_name: 'Acme Steel', location: 'Pune', exp_min: 15, exp_max: null, confidential: false };
@@ -38,4 +38,20 @@ describe('requests', () => {
 });
 describe('built-in score against the AI\'s', () => {
   it('agrees within 15 points, flags more', () => { expect(compareScores(74, 70)).toEqual({ gap: 4, agree: true }); expect(compareScores(74, 52)).toEqual({ gap: 22, agree: false }); expect(compareScores(null, 50)).toBeNull(); });
+});
+
+describe('the recruiter\'s comments as call notes', () => {
+  const cm = (candidate_id: string | null, mandate_id: string | null, body: string, created_at: string) => ({ candidate_id, mandate_id, body, created_at });
+  it('takes this candidate\'s comments for this mandate or for no mandate in particular, oldest first, and nothing else', () => {
+    const out = callNotesOf([cm('c1', 'm1', 'second call: confirmed US hiring', '2026-12-02'), cm('c1', null, 'first call: notice 30 days', '2026-12-01'), cm('c1', 'm2', 'other mandate', '2026-12-03'), cm('c2', 'm1', 'someone else', '2026-12-01'), cm(null, 'm1', 'a note on the mandate', '2026-12-01'), cm('c1', 'm1', '   ', '2026-12-04')], 'c1', 'm1');
+    expect(out).toEqual(['first call: notice 30 days', 'second call: confirmed US hiring']);
+  });
+  it('keeps at most the latest 30', () => { expect(callNotesOf(Array.from({ length: 50 }, (_, i) => cm('c1', 'm1', `note ${i}`, `2026-12-${String(10 + (i % 18)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00`)), 'c1', 'm1')).toHaveLength(30); });
+  it('a fit request carries them', () => {
+    const p = fitPayload({ title: 'T', company_name: 'C', location: null, exp_min: null, exp_max: null, confidential: false }, { name: 'Rohan Verma' }, 'jd', 'cv', [], [], [], '2026-12-28', ['Transcript: ...']);
+    expect(p.callNotes).toEqual(['Transcript: ...']);
+  });
+});
+describe('the must-haves behind a gap between the two scores', () => {
+  it('lists only the must-haves the AI found missing', () => { expect(missingMusts([{ criterion: '15+ years', importance: 'must', verdict: 'missing' }, { criterion: 'US hiring', importance: 'must', verdict: 'unclear' }, { criterion: 'SAP', importance: 'important', verdict: 'missing' }])).toEqual(['15+ years']); expect(missingMusts(undefined)).toEqual([]); });
 });

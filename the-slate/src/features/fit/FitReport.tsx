@@ -6,6 +6,8 @@ import { screeningSheet, storedReading } from '../../domain/scoring';
 import { readProfile, type ProfileRead } from '../../domain/scoring/profile';
 import type { FitScoreFull, ScreeningFinding } from '../../domain/types';
 import { downloadText } from '../../lib/download';
+import { saveBlob } from '../../lib/scorecard/save';
+import { builtInBlocks, reportFile } from './reportDocs';
 import { fmtDateTime } from '../../lib/time';
 import { Empty, ErrorBox, Icon, Loading } from '../../ui/kit';
 import { Modal } from '../../ui/Modal';
@@ -39,6 +41,10 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
     try { await navigator.clipboard.writeText(text); toast.ok(`${what} copied`); } catch { downloadText(`${who.replace(/\s+/g, '-').toLowerCase()}-screening.txt`, text); toast.ok('Saved as a text file'); }
   }
   const sheet = () => screeningSheet(r, { name: who, mandate }, profile ? { label: profile.label, opinion: [...profile.opinion, profile.stability] } : null);
+  function pdf() {
+    const f = reportFile('builtin', who, mandate, builtInBlocks(r, { who, mandate, calculatedOn: fmtDateTime(fit.computed_at, settings.timezone), profile: profile ? { label: profile.label, opinion: [...profile.opinion, profile.stability] } : null }));
+    saveBlob(f.name, new Blob([f.bytes as BlobPart], { type: 'application/pdf' }));
+  }
   return (
     <div className="stack fit-report">
       <div className="fit-hero">
@@ -46,6 +52,7 @@ export function FitReport({ fit, who, mandate, stale, onRescore, busy, findings,
         <div className="grow"><b className="fit-label">{r.label}</b> <span className="muted small">for {mandate}</span>
           <div className="fit-track" role="img" aria-label={`${r.score} out of 100`}><i className={r.band} style={{ width: `${r.score}%` }} /></div>
           <div className="tiny muted">Calculated {fmtDateTime(fit.computed_at, settings.timezone)} on this device from the CV and the job description</div></div>
+        <button className="btn sm" onClick={pdf} title="Download this built-in score as a PDF"><Icon n="download" size={13} /> PDF</button>
       </div>
       {adjustments.length > 0 && <div className="fit-moved" role="status"><b>Your findings moved this score: {r.baseScore}% → {r.score}%</b><span className={r.score >= r.baseScore ? 'up' : 'down'}> ({r.score - r.baseScore >= 0 ? '+' : '−'}{Math.abs(r.score - r.baseScore)})</span>
         <ul className="fit-list small">{adjustments.map((a) => <li key={a.key}><b>{a.topic}</b> — {a.delta === 0 ? 'no change to the score' : `${a.delta > 0 ? '+' : '−'}${Math.abs(a.delta)} points`}{a.answer.trim() ? <span className="dim">: “{a.answer.trim().slice(0, 140)}”</span> : null}{a.read ? <div className="tiny muted">{a.read}</div> : null}</li>)}</ul></div>}

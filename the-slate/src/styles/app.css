@@ -396,3 +396,11 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 .ai-list { margin: 4px 0 0; padding-left: 18px; } .ai-list li { margin: 3px 0; }
 .ai-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .ai-q { border-top: 1px solid var(--line); padding: 8px 0; }
+
+/* a candidate's fit: the built-in score (left) and the AI deep read (right), side by side; stacked on a narrow screen */
+.fit-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.fit-col { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.fit-col-h { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; border-bottom: 2px solid var(--gold, #d4af37); }
+.fit-col .fit-hero { flex-wrap: wrap; } .fit-col .fit-num { min-width: 80px; font-size: 38px; }
+.ai-conf { margin-top: -2px; }
+@media (max-width: 1100px) { .fit-cols { grid-template-columns: minmax(0, 1fr); } }

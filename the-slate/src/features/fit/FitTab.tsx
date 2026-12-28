@@ -39,11 +39,20 @@ function FitRow({ candidate, row, cvId, cvFile, hasCv }: { candidate: Candidate;
     <div className="card pad stack">
       <div className="row wrap"><Link to={`/mandates/${row.mandate_id}`} className="bold">{row.mandate_title}</Link><span className="gold small">{row.mandate_company}</span>
         <span className="right"><FitBadge score={fit.data?.score} band={fit.data?.band} state={!hasCv ? 'no_cv' : undefined} /></span></div>
-      {!jd.data ? <div className="small muted"><Icon n="file" size={14} /> This mandate has no job description yet. <Link to={`/mandates/${row.mandate_id}`}>Upload one</Link> to score this candidate against it.</div>
-        : !hasCv && !fit.data ? <div className="small muted">Upload a CV to see how it fits “{jd.data.file_name}”.</div>
-        : !fit.data ? <div className="row wrap"><span className="small muted grow">Not scored against “{jd.data.file_name}” yet. The score is calculated on your device.</span><button className="btn primary" onClick={score} disabled={busy}>{busy ? <span className="spinner" /> : 'Score now'}</button></div>
-        : <FitLive fit={fit.data} candidateId={candidate.id} mandateId={row.mandate_id} who={candidate.name} mandate={row.mandate_title} stale={stale} />}
-      {jd.data && m.data && <AiFitCard candidate={candidate} mandate={m.data} jdDoc={jd.data} cv={cvFile} criteria={(crit.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} findings={fnd.data ?? []} engineScore={fit.data?.score ?? null} />}
+      {/* the two opinions side by side: the built-in score on the left, the AI deep read on the right (stacked on a narrow screen) */}
+      <div className="fit-cols">
+        <div className="fit-col" data-testid="col-builtin">
+          <div className="fit-col-h"><b>Built-in score</b><span className="tiny muted">fixed rules, on this device</span></div>
+          {!jd.data ? <div className="small muted"><Icon n="file" size={14} /> This mandate has no job description yet. <Link to={`/mandates/${row.mandate_id}`}>Upload one</Link> to score this candidate against it.</div>
+            : !hasCv && !fit.data ? <div className="small muted">Upload a CV to see how it fits “{jd.data.file_name}”.</div>
+            : !fit.data ? <div className="row wrap"><span className="small muted grow">Not scored against “{jd.data.file_name}” yet. The score is calculated on your device.</span><button className="btn primary" onClick={score} disabled={busy}>{busy ? <span className="spinner" /> : 'Score now'}</button></div>
+            : <FitLive fit={fit.data} candidateId={candidate.id} mandateId={row.mandate_id} who={candidate.name} mandate={row.mandate_title} stale={stale} />}
+        </div>
+        <div className="fit-col" data-testid="col-ai">
+          {jd.data && m.data ? <AiFitCard candidate={candidate} mandate={m.data} jdDoc={jd.data} cv={cvFile} criteria={(crit.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} findings={fnd.data ?? []} engineScore={fit.data?.score ?? null} />
+            : <div className="ai-card pad small muted"><b><Icon n="spark" size={15} /> AI deep read</b><div>Needs a job description on the mandate and a CV on file.</div></div>}
+        </div>
+      </div>
     </div>
   );
 }
