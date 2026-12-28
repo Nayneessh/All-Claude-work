@@ -1,7 +1,7 @@
 // The AI reader's engine: validates a request, asks the chosen provider (a free model through OpenRouter, or Claude), CHECKS the answer against the
 // documents, lets the model correct itself once, and returns a result the app can trust. All network access goes through `deps`, so every path is
 // unit-tested with stand-ins (src/domain/ai/run.test.ts). No secrets are read here: the caller passes them in.
-import { buildPrompt, checkCall, checkFit, checkJd, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task } from './logic.ts';
+import { buildPrompt, callNotesText, checkCall, checkFit, checkJd, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task } from './logic.ts';
 
 export interface Env { provider: 'openrouter' | 'anthropic'; openrouterKey?: string; models?: string[]; dataCollection: 'allow' | 'deny'; origin?: string }
 export interface Msg { role: 'user' | 'assistant'; content: string }
@@ -33,7 +33,8 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
     jdText: text(b.jdText, MAX_DOC_CHARS * 2), cvText: text(b.cvText, MAX_DOC_CHARS * 2),
     criteria: list(b.criteria, 12, (x) => (typeof x.text === 'string' && x.text.trim() ? { text: x.text.slice(0, 300), importance: IMPORTANCE.includes(String(x.importance)) ? String(x.importance) : 'important' } : null)),
     comments: Array.isArray(b.comments) ? b.comments.filter((c): c is string => typeof c === 'string').slice(0, 20).map((c) => c.slice(0, 600)) : [],
-    findings: list(b.findings, 20, (x) => (typeof x.answer === 'string' && x.answer.trim() ? { topic: String(x.topic ?? '').slice(0, 120), answer: x.answer.slice(0, 400) } : null)),
+    findings: list(b.findings, 30, (x) => (typeof x.answer === 'string' && x.answer.trim() ? { topic: String(x.topic ?? '').slice(0, 120), answer: x.answer.slice(0, 6000) } : null)),
+    callNotes: Array.isArray(b.callNotes) ? b.callNotes.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 30).map((c) => c.slice(0, 8000)) : [],
     rubric: list(b.rubric, 16, (x) => (typeof x.criterion === 'string' && x.criterion.trim() ? { criterion: x.criterion.slice(0, 240), importance: (IMPORTANCE.includes(String(x.importance)) ? x.importance : 'important') as Importance } : null)),
     today: typeof b.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : undefined, fit: isObj(b.fit) ? b.fit : undefined, mask: Array.isArray(b.mask) ? b.mask.filter((m): m is string => typeof m === 'string' && m.trim().length >= 3).slice(0, 12).map((m) => m.slice(0, 120)) : [],
   };
@@ -154,7 +155,8 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       return { ok: true, task, result: mergeJd(A.checked.value, B.checked.value), meta: { provider: env.provider, model: models, unverified: A.checked.unverified, repaired: A.repaired || B.repaired, ...(A.repaired || B.repaired ? { repair_errors: [...A.why, ...B.why].slice(0, 4) } : {}), usage: A.reply.usage } };
     }
     const cvSeen = seen(payload.cvText, mask);
-    const { checked, reply, repaired, why } = await one<Result>(undefined, (raw) => (task === 'fit' ? checkFit(raw, cvSeen) : checkCall(raw)));
+    const callSeen = callNotesText(payload);
+    const { checked, reply, repaired, why } = await one<Result>(undefined, (raw) => (task === 'fit' ? checkFit(raw, cvSeen, callSeen) : checkCall(raw)));
     if (!checked.ok) return fail(checked.errors, reply.model);
     return { ok: true, task, result: checked.value, meta: { provider: env.provider, model: reply.model, unverified: checked.unverified, repaired, ...(repaired ? { repair_errors: why.slice(0, 4) } : {}), usage: reply.usage } };
   } catch (e) {

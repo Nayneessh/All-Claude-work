@@ -161,10 +161,10 @@ describe('the fit score', () => {
       expect(exp(scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 5 }))).detail).toMatch(/against the 5\+ wanted on the mandate/);
       expect(exp(jdOnly).detail).not.toMatch(/on the mandate/);
     });
-    it('a range that fits the CV scores the experience part in full; far above the range is flagged as over-qualified', () => {
+    it('a range that fits the CV scores the experience part in full; far above the range still does, and only adds a note (more experience is never counted against)', () => {
       const y = scoreFit(cfo(CV_CFO_STRONG, who)).facts.cvYears!; expect(y).toBeGreaterThan(15);
       expect(exp(scoreFit(cfo(CV_CFO_STRONG, who, { expMin: y - 3, expMax: y + 3 }))).ratio).toBe(1);
-      const over = scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 2, expMax: 4 })); expect(exp(over).ratio!).toBeLessThan(1); expect(over.reasons.map((r) => r.title).join('|')).toMatch(/over-qualified|more than the role/i);
+      const over = scoreFit(cfo(CV_CFO_STRONG, who, { expMin: 2, expMax: 4 })); expect(exp(over).ratio).toBe(1); expect(over.reasons.map((r) => r.title).join('|')).not.toMatch(/over-qualified/i);
     });
     it('the level being hired for is read from the mandate title (there is no hiring-level field to contradict it)', () => {
       expect(scoreFit(cfo(CV_CFO_STRONG, who)).facts.jdLevel).toBe(LEVEL_LABEL[9]);
@@ -238,4 +238,28 @@ describe('the fit score', () => {
       expect(t).toMatch(/Findings from the call — score \d+% → \d+%/); expect(t).toMatch(/Yes, 4 years/); expect(t).toMatch(/Read as: counts as having/); expect(t).toMatch(/Your extra criteria for this mandate/); expect(t).toMatch(/\[not shown\] Middle East expansion/);
     });
   });
+});
+
+describe('more experience than the job asks for', () => {
+  const years = analyseCv(CV_CFO_STRONG, NOW).years as number;
+  const ask = (expMin: number, expMax: number | null) => scoreFit(cfo(CV_CFO_STRONG, { designation: 'Chief Financial Officer', current_location: 'Mumbai' }, { expMin, expMax }));
+  const expOf = (r: ReturnType<typeof scoreFit>) => r.components.find((c) => c.key === 'experience')!;
+  it('gets full marks for years, however far above the range', () => {
+    expect(years).toBeGreaterThan(14);
+    const near = expOf(ask(years - 6, years + 2)); const above = expOf(ask(Math.floor(years / 3), Math.floor(years / 3) + 2)); const open = expOf(ask(Math.floor(years / 3), null));
+    expect(near.ratio).toBe(1); expect(above.ratio).toBe(1); expect(open.ratio).toBe(1); expect(above.points).toBe(above.weight);
+    expect(above.detail).toMatch(/above the range/); expect(above.detail).toMatch(/in their favour/);
+  });
+  it('never scores lower than a candidate who sits inside the range', () => {
+    expect(ask(2, 4).score).toBeGreaterThanOrEqual(ask(years - 3, years + 3).score);
+  });
+  it('is only a note — "over-qualified" no longer takes points off or shows as a minus', () => {
+    const r = ask(2, 4); const note = r.reasons.find((x) => /More experience than the role asks for/.test(x.title));
+    if (note) { expect(note.tone).toBe('note'); expect(note.detail).toMatch(/not counted against/); }
+    expect(r.reasons.some((x) => /over-qualified/i.test(x.title))).toBe(false);
+  });
+  it('still marks a candidate who is short of the minimum', () => {
+    const r = expOf(ask(years + 8, years + 12)); expect(r.ratio).toBeLessThan(1);
+  });
+  it('is reported as a new engine so older scores show as out of date', () => { expect(ENGINE).toBe('fit-5'); });
 });

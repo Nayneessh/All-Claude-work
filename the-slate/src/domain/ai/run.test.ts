@@ -153,3 +153,11 @@ describe('the request itself', () => {
     expect(checkRequest({ task: 'call', payload: { cvText: CV } })).toEqual({ ok: false, error: 'fit_missing' });
   });
 });
+
+describe('a long call transcript and the recruiter\'s comments reach the model', () => {
+  it('keeps up to 6,000 characters of each finding and the free-text comments (they used to be cut at 400)', () => {
+    const long = 'He said he leads US tech hiring. '.repeat(100);
+    const r = checkRequest({ task: 'fit', payload: { jdText: JD, cvText: CV, rubric: [{ criterion: 'US hiring', importance: 'must' }], findings: [{ topic: 'Call 1', answer: long }], callNotes: ['Transcript: confirmed W-2 and C2C hiring', '   ', 42] } });
+    if (!r.ok) throw new Error('x'); expect(r.payload.findings![0].answer.length).toBe(long.length); expect(r.payload.callNotes).toEqual(['Transcript: confirmed W-2 and C2C hiring']);
+  });
+});

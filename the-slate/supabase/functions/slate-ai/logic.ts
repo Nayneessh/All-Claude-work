@@ -10,11 +10,14 @@ export const TASKS = ['jd', 'fit', 'call'] as const;
 export type Task = (typeof TASKS)[number];
 export const MAX_DOC_CHARS = 24_000; // about 6,000 tokens: far more than any real CV or JD
 export const MAX_NOTES_CHARS = 6_000;
+export const MAX_CALL_CHARS = 14_000; // the recruiter's call notes and transcripts: about 3,500 tokens
 
 // ---------------------------------------------------------------- results (what the model must return, and what the app shows)
 export type Importance = 'must' | 'important' | 'nice';
 export type Verdict = 'meets' | 'partly' | 'missing' | 'unclear';
 export interface Quote { quote: string; found: boolean } // `found`: the quote really is in the document (checked by code)
+/** Where a checked quote was found: the CV, or the recruiter's own call notes (first-hand, newer than the CV). */
+export type Source = 'cv' | 'call' | null;
 
 export interface JdReading {
   headline: string; role_in_plain_words: string;
@@ -30,10 +33,14 @@ export interface JdReading {
   questions_for_hiring_manager: string[];
 }
 export interface FitReading {
-  verdict: 'strong' | 'good' | 'partial' | 'weak'; holistic_score: number; confidence: 'high' | 'medium' | 'low'; summary: string;
-  criteria: { criterion: string; importance: Importance; verdict: Verdict; claimed_verdict: Verdict; evidence: string; found: boolean; note: string }[];
-  hidden_strengths: { point: string; evidence: string; found: boolean }[];
-  risks: { risk: string; severity: 'high' | 'medium' | 'low'; evidence: string; found: boolean; how_to_test: string }[];
+  verdict: 'strong' | 'good' | 'partial' | 'weak'; holistic_score: number;
+  /** How far the evidence supports THIS reading — worked out by code (not the model's own word). It says how sure the read is, never how good the candidate is. */
+  confidence: 'high' | 'medium' | 'low'; confidence_note: string; /** what the model itself said (kept for the record) */ model_confidence: 'high' | 'medium' | 'low';
+  /** how many criteria were settled by a quote that is really in the CV or the call notes, and how many of those rest on the recruiter's call */
+  settled: number; from_call: number; summary: string;
+  criteria: { criterion: string; importance: Importance; verdict: Verdict; claimed_verdict: Verdict; evidence: string; found: boolean; source: Source; note: string }[];
+  hidden_strengths: { point: string; evidence: string; found: boolean; source: Source }[];
+  risks: { risk: string; severity: 'high' | 'medium' | 'low'; evidence: string; found: boolean; source: Source; how_to_test: string }[];
   gaps_not_in_cv: string[]; career_pattern: { tenure: string; progression: string; scope: string }; motivation_hypotheses: string[];
   /** Worked out by code from the checked criteria — the number to use. */
   rubric_score: number | null; band: 'strong' | 'good' | 'partial' | 'weak' | null; capped: string | null;
@@ -59,11 +66,11 @@ const num = (v: unknown): number | null => { const n = typeof v === 'number' ? v
 /** Letters and digits only, lower case, single spaces — so a quote still matches after the model fixed a hyphen, a bullet or a line break. */
 export const normalise = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 /** Is `quote` really in `doc`? At least 12 characters of substance, and the whole quote present (ignoring punctuation, case and line breaks). */
-export function quoteFound(quote: string, docNorm: string): boolean {
-  const q = normalise(quote.replace(/^\W*\.{3}|\.{3}\W*$|…/g, ' ')); if (q.length < 12) return false;
+export function quoteFound(quote: string, docNorm: string, minLen = 12): boolean {
+  const q = normalise(quote.replace(/^\W*\.{3}|\.{3}\W*$|…/g, ' ')); if (q.length < minLen) return false;
   if (docNorm.includes(q)) return true;
   // a model sometimes joins two nearby lines with an ellipsis: accept when every piece is present
-  const parts = quote.split(/\.{3}|…/).map(normalise).filter((p) => p.length >= 6); return parts.length > 1 && parts.some((p) => p.length >= 12) && parts.every((p) => docNorm.includes(p));
+  const parts = quote.split(/\.{3}|…/).map(normalise).filter((p) => p.length >= 6); return parts.length > 1 && parts.some((p) => p.length >= minLen) && parts.every((p) => docNorm.includes(p));
 }
 
 /** Pulls the JSON object out of a reply that may be wrapped in a code fence, a <think> block or a sentence. */
@@ -153,24 +160,51 @@ export function checkJd(raw: unknown, jdText: string, part: 'a' | 'b' | 'all' = 
 /** Joins the two halves of a JD reading. */
 export const mergeJd = (a: JdReading, b: JdReading): JdReading => ({ ...a, talent_pools: b.talent_pools, keywords: b.keywords, boolean_strings: b.boolean_strings });
 
-export function checkFit(raw: unknown, cvText: string): Checked<FitReading> {
+/** What the recruiter learned on calls, as one text: each saved finding ("topic: what was said") and each free-text comment on the candidate. De-identified like the CV; this is the text a "from the call" quote is checked against. */
+export function callNotesText(p: Pick<Payload, 'findings' | 'callNotes' | 'mask'>): string {
+  const mask = p.mask ?? [];
+  const lines = [...(p.findings ?? []).map((f) => `${f.topic}: ${f.answer}`), ...(p.callNotes ?? [])].map((x) => deidentify(x, mask).trim()).filter(Boolean);
+  const out: string[] = []; let used = 0;
+  for (const l of lines) { if (used + l.length > MAX_CALL_CHARS) { out.push(l.slice(0, Math.max(0, MAX_CALL_CHARS - used))); break; } out.push(l); used += l.length + 1; }
+  return out.join('\n').trim();
+}
+
+/**
+ * How sure the READ is, worked out from the evidence — it is not the model's own word, and it is NOT how good the candidate is: a weak match can be read with high confidence.
+ * high = nearly every criterion was settled by a quote that is really in the CV or the call notes, no quote was invented, and the checked rubric and the model's overall impression agree;
+ * low = most criteria are unsettled, or several quotes were not found.
+ */
+export function confidenceOf(c: { importance: Importance; verdict: Verdict }[], o: { unverified: number; disagreement: boolean; modelSaid: 'high' | 'medium' | 'low'; hasCall: boolean }): { level: 'high' | 'medium' | 'low'; note: string; settled: number } {
+  const total = c.length; const settled = c.filter((k) => k.verdict !== 'unclear').length; const must = c.filter((k) => k.importance === 'must'); const mustSettled = must.filter((k) => k.verdict !== 'unclear').length;
+  const share = total ? settled / total : 0; const why: string[] = [`${settled} of ${total} criteria settled by a quote from the ${o.hasCall ? 'CV or your call notes' : 'CV'}`];
+  if (must.length) why.push(`${mustSettled} of ${must.length} must-haves`);
+  if (o.unverified > 0) why.push(`${o.unverified} quote${o.unverified === 1 ? '' : 's'} not found in the documents`);
+  if (o.disagreement) why.push("the AI's overall impression and its checked rubric are far apart");
+  let level: 'high' | 'medium' | 'low' = share >= 0.75 && (!must.length || mustSettled / must.length >= 0.75) && o.unverified === 0 && !o.disagreement ? 'high' : share >= 0.45 && o.unverified <= 2 ? 'medium' : 'low';
+  if (o.modelSaid === 'low' && level === 'high') level = 'medium'; // the model flagged a thin CV or a vague JD: never claim more certainty than it did
+  return { level, note: `${why.join('; ')}. This is how well the evidence supports the read, not how good the candidate is.`, settled };
+}
+
+export function checkFit(raw: unknown, cvText: string, callText = ''): Checked<FitReading> {
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
-  const doc = normalise(cvText); let unverified = 0;
-  const ev = (v: unknown): { evidence: string; found: boolean } => { const evidence = str(v, 300); const found = evidence ? quoteFound(evidence, doc) : false; if (evidence && !found) unverified++; return { evidence, found }; };
+  const doc = normalise(cvText); const callDoc = normalise(callText); let unverified = 0;
+  // a quote may come from the CV or from the recruiter's own call notes (first-hand, newer than the CV); where it was found is decided here, by code, not by the model
+  const ev = (v: unknown): { evidence: string; found: boolean; source: Source } => { const evidence = str(v, 300); const source: Source = !evidence ? null : quoteFound(evidence, doc) ? 'cv' : callDoc && quoteFound(evidence, callDoc, 8) ? 'call' : null; if (evidence && !source) unverified++; return { evidence, found: source !== null, source }; };
   const criteria = arr(raw.criteria, 16).filter(isObj).map((x) => {
     const claimed = oneOf(x.verdict, ['meets', 'partly', 'missing', 'unclear'] as const, 'unclear'); const e = ev(x.evidence);
     // "meets" and "partly" stand only on a quote that is really in the CV; without one the claim is treated as unclear
     const verdict: Verdict = (claimed === 'meets' || claimed === 'partly') && !e.found ? 'unclear' : claimed;
     return { criterion: str(x.criterion, 240), importance: oneOf(x.importance, ['must', 'important', 'nice'] as const, 'important'), verdict, claimed_verdict: claimed, ...e, note: str(x.note, 400) };
   }).filter((x) => x.criterion);
-  const rs = rubricScore(criteria); const holistic = num(raw.holistic_score) ?? rs.score ?? 0;
+  const rs = rubricScore(criteria); const holistic = num(raw.holistic_score) ?? rs.score ?? 0; const disagreement = rs.score !== null && Math.abs(holistic - rs.score) >= 15; const modelSaid = oneOf(raw.confidence, ['high', 'medium', 'low'] as const, 'medium');
+  const conf = confidenceOf(criteria, { unverified, disagreement, modelSaid, hasCall: !!callDoc });
   const cp = isObj(raw.career_pattern) ? raw.career_pattern : {};
   const v: FitReading = {
-    verdict: oneOf(raw.verdict, ['strong', 'good', 'partial', 'weak'] as const, 'partial'), holistic_score: holistic, confidence: oneOf(raw.confidence, ['high', 'medium', 'low'] as const, 'medium'), summary: str(raw.summary, 1400), criteria,
+    verdict: oneOf(raw.verdict, ['strong', 'good', 'partial', 'weak'] as const, 'partial'), holistic_score: holistic, confidence: conf.level, confidence_note: conf.note, model_confidence: modelSaid, settled: conf.settled, from_call: criteria.filter((k) => k.source === 'call').length, summary: str(raw.summary, 1400), criteria,
     hidden_strengths: arr(raw.hidden_strengths, 8).filter(isObj).map((x) => ({ point: str(x.point, 300), ...ev(x.evidence) })).filter((x) => x.point),
     risks: arr(raw.risks, 10).filter(isObj).map((x) => ({ risk: str(x.risk, 300), severity: oneOf(x.severity, ['high', 'medium', 'low'] as const, 'medium'), ...ev(x.evidence), how_to_test: str(x.how_to_test, 300) })).filter((x) => x.risk),
     gaps_not_in_cv: strs(raw.gaps_not_in_cv, 10, 300), career_pattern: { tenure: str(cp.tenure, 400), progression: str(cp.progression, 400), scope: str(cp.scope, 400) }, motivation_hypotheses: strs(raw.motivation_hypotheses, 6, 300),
-    rubric_score: rs.score, band: rs.score === null ? null : bandOf(rs.score), capped: rs.capped, disagreement: rs.score !== null && Math.abs(holistic - rs.score) >= 15, unverified,
+    rubric_score: rs.score, band: rs.score === null ? null : bandOf(rs.score), capped: rs.capped, disagreement, unverified,
   };
   const errors: string[] = [];
   if (!v.summary) errors.push('"summary" is missing.'); if (v.criteria.length < 4) errors.push('"criteria" needs at least 4 items.');
@@ -223,8 +257,8 @@ const SCHEMA_FIT = `{
  "holistic_score": 0-100,
  "confidence": "high | medium | low (low when the CV is thin or the JD is vague)",
  "summary": "4-5 sentences: the case for, the case against, and your call",
- "criteria": [ { "criterion": "copy each criterion of the rubric given, one by one, in the same words (at most 12)", "importance": "must | important | nice", "verdict": "meets | partly | missing | unclear", "evidence": "verbatim quote from the CV that proves it (empty when missing or unclear)", "note": "one line of reasoning" } ],
- "hidden_strengths": [ { "point": "at most 4: what a keyword match would miss: transferable scope, a turnaround, a rare combination", "evidence": "verbatim quote" } ],
+ "criteria": [ { "criterion": "copy each criterion of the rubric given, one by one, in the same words (at most 12)", "importance": "must | important | nice", "verdict": "meets | partly | missing | unclear", "evidence": "verbatim quote that proves it, copied exactly from the CV or from the RECRUITER'S CALL NOTES (empty when unclear)", "note": "one line of reasoning; say \"from the call\" when the call notes decide it" } ],
+ "hidden_strengths": [ { "point": "at most 4: what a keyword match would miss: transferable scope, a turnaround, a rare combination", "evidence": "verbatim quote from the CV or the call notes" } ],
  "risks": [ { "risk": "at most 5: job-hopping, gaps, title inflation, scope smaller than the role, wrong industry, stagnation, over-qualified, relocation, pay mismatch", "severity": "high | medium | low", "evidence": "verbatim quote or empty", "how_to_test": "the question that exposes it" } ],
  "gaps_not_in_cv": ["at most 5 important things the CV does not say and the call must establish"],
  "career_pattern": { "tenure": "average stay and what it signals", "progression": "pace and quality of promotions", "scope": "growth or shrinkage in team, budget, sites" },
@@ -240,7 +274,7 @@ const SCHEMA_CALL = `{
  "close": "how to end the call and the next step"
 }`;
 
-export interface Payload { title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string }
+export interface Payload { title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; /** the recruiter's free-text comments on the candidate (call notes, transcripts) */ callNotes?: string[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string }
 const block = (label: string, t: string) => `<<<${label}\n${t}\n${label}>>>`;
 const facts = (p: Payload) => [`Today's date: ${p.today ?? new Date().toISOString().slice(0, 10)}`, p.title && `Title: ${p.title}`, p.company && `Employer: ${p.company}`, p.location && `Location: ${p.location}`, p.exp && `Experience asked: ${p.exp}`].filter(Boolean).join('\n');
 
@@ -260,9 +294,9 @@ export function buildPrompt(task: Task, p: Payload): { system: string; user: str
   }
   if (task === 'fit') {
     const rubric = (p.rubric ?? []).map((r, i) => `${i + 1}. [${r.importance}] ${r.criterion}`).join('\n');
-    const found = (p.findings ?? []).map((f) => `- ${f.topic}: ${f.answer}`).join('\n');
-    return { maxTokens: 4200, system: `${COMMON}\n\nTASK: judge how well ONE CV fits ONE job description, the way a partner would before a client submission. Go criterion by criterion through the rubric given: for each, decide meets / partly / missing / unclear and quote the CV. "meets" REQUIRES a verbatim quote that shows it; if the CV is silent it is "unclear", not "missing" — "missing" is for when the CV shows the opposite or a clear absence (for example a whole career in the wrong industry). Then look beyond the rubric: strengths a keyword match would miss (transferable scope, turnarounds, rare combinations), risks (tenure pattern, gaps, title inflation, scope smaller than the role, industry mismatch), and what the call must establish. Judge scope and outcomes over titles and buzzwords. Do not reward length or polish. Be fair: do not punish a short stay that the CV explains.\n\nReturn this JSON shape:\n${SCHEMA_FIT}`,
-      user: [facts(p), rubric && `RUBRIC (judge each, in this order):\n${rubric}`, extra && `EXTRA CRITERIA FROM THE HIRING MANAGER (treat as binding):\n${extra}`, found && `WHAT THE RECRUITER ALREADY LEARNED ON CALLS:\n${found}`, p.candidateFacts && `STATED BY THE CANDIDATE (not on the CV): ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
+    const found = callNotesText(p);
+    return { maxTokens: 4200, system: `${COMMON}\n\nTASK: judge how well ONE CV fits ONE job description, the way a partner would before a client submission. Go criterion by criterion through the rubric given: for each, decide meets / partly / missing / unclear and quote the CV. "meets" REQUIRES a verbatim quote that shows it; if the CV is silent it is "unclear", not "missing" — "missing" is for when the CV shows the opposite or a clear absence (for example a whole career in the wrong industry). Then look beyond the rubric: strengths a keyword match would miss (transferable scope, turnarounds, rare combinations), risks (tenure pattern, gaps, title inflation, scope smaller than the role, industry mismatch), and what the call must establish. Judge scope and outcomes over titles and buzzwords. Do not reward length or polish. Be fair: do not punish a short stay that the CV explains.\n\nTHE RECRUITER'S CALL NOTES (when given) are first-hand and newer than the CV. They can settle a criterion the CV is silent on, confirm a claim, or contradict it. When a call note and the CV disagree, the call note wins, and you say so in the criterion's note and in the risks. Read every call note, however long (a pasted transcript included), before deciding any criterion, and quote the recruiter's own words as evidence when a call note decides it. A note that only records what the recruiter TOLD the candidate says nothing about the candidate.\n\nYEARS OF EXPERIENCE: a figure such as \"10+\" or \"8 to 12 years\" is the MINIMUM the role needs. A candidate with at least that many years meets it, and MORE years are better, never a reason to mark a criterion missing or partly met. Count years from the dates, up to today. Over-qualification is only a risk to test (why this role now, pay expectations); it is never a verdict and never lowers a score.\n\nReturn this JSON shape:\n${SCHEMA_FIT}`,
+      user: [facts(p), rubric && `RUBRIC (judge each, in this order):\n${rubric}`, extra && `EXTRA CRITERIA FROM THE HIRING MANAGER (treat as binding):\n${extra}`, found && block("RECRUITER'S CALL NOTES", found), p.candidateFacts && `STATED BY THE CANDIDATE (not on the CV): ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
   }
   const fit = p.fit ? JSON.stringify(p.fit).slice(0, 9000) : '';
   return { maxTokens: 3600, system: `${COMMON}\n\nTASK: prepare the recruiter for the first call with this candidate. Use the fit analysis already done: every question must target a risk, a gap or an unproven criterion from it — no generic questions ("tell me about yourself", "where do you see yourself in five years"). Ask in the order a skilled recruiter would: rapport and context, then scope and outcomes, then the exposed gaps, then motivation, then pay and notice. 8 to 10 questions. Tell the recruiter what a good answer and a worrying answer sound like. Be honest about the role's weak points: a good call answers the candidate's objections.\n\nReturn this JSON shape:\n${SCHEMA_CALL}`,

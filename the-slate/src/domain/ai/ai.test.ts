@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPrompt, bandOf, checkCall, checkFit, checkJd, deidentify, mergeJd, extractJson, normalise, pickFreeModels, quoteFound, repairPrompt, rubricScore, type ModelInfo } from '../../../supabase/functions/slate-ai/logic';
+import { buildPrompt, bandOf, callNotesText, checkCall, checkFit, confidenceOf, checkJd, deidentify, mergeJd, extractJson, normalise, pickFreeModels, quoteFound, repairPrompt, rubricScore, type ModelInfo } from '../../../supabase/functions/slate-ai/logic';
 
 // invented documents only
 const CV = `Rohan Verma
@@ -151,5 +151,57 @@ describe('what the model is told about time and length', () => {
     const a = buildPrompt('jd', { jdText: JD, part: 'a' }); const b = buildPrompt('jd', { jdText: JD, part: 'b' });
     expect(a.system).toContain('screening_rubric'); expect(a.system).not.toContain('boolean_strings'); expect(b.system).toContain('boolean_strings'); expect(b.system).not.toContain('screening_rubric');
     expect(a.maxTokens).toBeLessThan(4000); expect(b.maxTokens).toBeLessThan(4000);
+  });
+});
+
+describe('the recruiter\'s call notes count as evidence (a quote may come from the CV or from the call)', () => {
+  const NOTE = 'Spoke on 26 Dec. He confirmed he hires directly for US tech roles and runs W-2 and C2C offers for a Texas client.';
+  const answer = () => fitAnswer({ criteria: [
+    { criterion: 'US technology hiring', importance: 'must', verdict: 'meets', evidence: 'he hires directly for US tech roles and runs W-2 and C2C offers', note: 'from the call' },
+    { criterion: 'Runs a plant of 1 million tonnes or more', importance: 'must', verdict: 'meets', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year', note: '' },
+    { criterion: 'Owns the budget', importance: 'important', verdict: 'meets', evidence: 'Owned the Rs 180 crore opex budget', note: '' },
+    { criterion: 'Union handling', importance: 'important', verdict: 'meets', evidence: 'the union relationship across three sites', note: '' },
+  ], holistic_score: 100 });
+  it('a quote found only in the call notes settles the criterion and says it came from the call', () => {
+    const r = checkFit(answer(), CV, NOTE); if (!r.ok) throw new Error('x'); const k = r.value.criteria;
+    expect(k[0].verdict).toBe('meets'); expect(k[0].source).toBe('call'); expect(k[1].source).toBe('cv'); expect(r.value.from_call).toBe(1); expect(r.value.unverified).toBe(0); expect(r.value.rubric_score).toBe(100);
+  });
+  it('without the call notes the same answer is NOT accepted — the quote is nowhere in the CV (this was the bug)', () => {
+    const r = checkFit(answer(), CV); if (!r.ok) throw new Error('x'); expect(r.value.criteria[0].verdict).toBe('unclear'); expect(r.value.criteria[0].source).toBeNull(); expect(r.value.unverified).toBe(1);
+  });
+  it('a call note can also settle a criterion as missing', () => {
+    const a = fitAnswer({ criteria: [{ criterion: 'Open to relocate to Mumbai', importance: 'must', verdict: 'missing', evidence: 'will not relocate before his daughter finishes school', note: 'from the call' }, ...fitAnswer().criteria.slice(0, 3)] });
+    const r = checkFit(a, CV, 'He said he will not relocate before his daughter finishes school.'); if (!r.ok) throw new Error('x'); expect(r.value.criteria[0].verdict).toBe('missing'); expect(r.value.criteria[0].source).toBe('call');
+  });
+  it('the call text is findings plus comments, with names removed, and capped', () => {
+    const t = callNotesText({ findings: [{ topic: 'Notice period', answer: 'Rohan Verma can join in 30 days' }], callNotes: ['Call transcript: he said rohan.verma@example.com is his mail'], mask: ['Rohan Verma'] });
+    expect(t).toContain('Notice period: [name] [name] can join in 30 days'); expect(t).not.toMatch(/Rohan|example\.com/); expect(t).toContain('[email]');
+    expect(callNotesText({ callNotes: ['x'.repeat(30000)] }).length).toBeLessThanOrEqual(14000); expect(callNotesText({})).toBe('');
+  });
+  it('the prompt carries the call notes, says they win over the CV, and says more years are never a minus', () => {
+    const { system, user } = buildPrompt('fit', { jdText: JD, cvText: CV, rubric: [{ criterion: 'US technology hiring', importance: 'must' }], findings: [{ topic: 'US hiring', answer: 'Confirmed on the call' }], callNotes: ['Transcript line one'] });
+    expect(user).toContain("<<<RECRUITER'S CALL NOTES"); expect(user).toContain('US hiring: Confirmed on the call'); expect(user).toContain('Transcript line one'); expect(system).toMatch(/call note wins/i);
+    expect(system).toMatch(/MINIMUM/); expect(system).toMatch(/MORE years are better/); expect(system).toMatch(/never lowers a score/);
+  });
+});
+
+describe('confidence is how well the evidence supports the read — not how good the candidate is', () => {
+  const crit = (verdicts: ('meets' | 'partly' | 'missing' | 'unclear')[]) => verdicts.map((verdict, i) => ({ importance: (i < 2 ? 'must' : 'important') as 'must' | 'important', verdict }));
+  it('a weak match whose criteria are all settled by real quotes is read with HIGH confidence (the Divya case)', () => {
+    const c = confidenceOf(crit(['missing', 'missing', 'partly', 'missing', 'meets', 'missing']), { unverified: 0, disagreement: false, modelSaid: 'high', hasCall: false });
+    expect(c.level).toBe('high'); expect(c.settled).toBe(6); expect(c.note).toMatch(/not how good the candidate is/);
+  });
+  it('is not high when much is unsettled, a quote was invented, or the two readings disagree', () => {
+    expect(confidenceOf(crit(['unclear', 'unclear', 'meets', 'unclear', 'unclear', 'meets']), { unverified: 0, disagreement: false, modelSaid: 'high', hasCall: false }).level).toBe('low');
+    expect(confidenceOf(crit(['meets', 'meets', 'meets', 'meets', 'meets', 'meets']), { unverified: 1, disagreement: false, modelSaid: 'high', hasCall: false }).level).toBe('medium');
+    expect(confidenceOf(crit(['meets', 'meets', 'meets', 'meets', 'meets', 'meets']), { unverified: 0, disagreement: true, modelSaid: 'high', hasCall: false }).level).toBe('medium');
+  });
+  it('never claims more certainty than the model itself did, and the model\'s own word is kept for the record', () => {
+    const r = checkFit(fitAnswer({ confidence: 'low', criteria: [...fitAnswer().criteria.slice(0, 3), { criterion: 'Predictive maintenance', importance: 'nice', verdict: 'meets', evidence: 'Introduced predictive maintenance on 40 critical assets', note: '' }], holistic_score: 90 }), CV); if (!r.ok) throw new Error('x');
+    expect(r.value.model_confidence).toBe('low'); expect(r.value.confidence).not.toBe('high');
+  });
+  it('is worked out by code even when the model says "high" on a thin answer', () => {
+    const thin = fitAnswer({ confidence: 'high', criteria: fitAnswer().criteria.map((k) => ({ ...k, verdict: 'unclear', evidence: '' })) }); const r = checkFit(thin, CV); if (!r.ok) throw new Error('x');
+    expect(r.value.model_confidence).toBe('high'); expect(r.value.confidence).toBe('low'); expect(r.value.confidence_note).toMatch(/0 of 4 criteria settled/);
   });
 });

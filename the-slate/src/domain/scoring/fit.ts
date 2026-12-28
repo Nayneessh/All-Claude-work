@@ -10,7 +10,7 @@ import { MORE_FUNCTIONS } from './glossary';
 import { domainYears } from './domainYears';
 
 /** Bump when the scoring rules change: a stored score from an older engine is shown as out of date and can be recomputed. */
-export const ENGINE = 'fit-4';
+export const ENGINE = 'fit-5';
 
 /**
  * What the recruiter found out after speaking to the candidate, in their own words. The words are what counts: the engine reads them like a second CV
@@ -163,7 +163,8 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   const rmin = mandateExp ? (input.mandate.expMin ?? 0) : jd.years.min; const rmax = mandateExp ? (input.mandate.expMax ?? null) : jd.years.max; const askedBy = mandateExp ? 'The mandate asks for' : 'The JD wants'; let expRatio: number | null = null; let expDetail: string;
   if (rmin === null) { expRatio = null; expDetail = 'Neither the mandate nor the job description states the years of experience wanted.'; }
   else if (y === null) { expRatio = 0.5; expDetail = `${askedBy} ${rmin}${rmax ? `–${rmax}` : '+'} years; the CV has no dates or statement to count them from.`; }
-  else if (y >= rmin) { const over = rmax !== null ? y - rmax : y - rmin * 1.6; expRatio = rmax !== null && y > rmax + 8 ? 0.55 : over > 3 && rmax !== null ? 0.8 : 1; expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''}.`; }
+  // at or above the minimum is full marks, and more years are never counted against the candidate (the range's top end is a guide, not a ceiling)
+  else if (y >= rmin) { expRatio = 1; expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''}${rmax !== null && y > rmax ? ' — above the range, which counts in their favour, not against them' : ''}.`; }
   else { expRatio = clamp(1 - ((rmin - y) / rmin) * 1.25); expDetail = `${y} years against the ${rmin}${rmax ? `–${rmax}` : '+'} wanted${mandateExp ? ' on the mandate' : ''} (${round1(rmin - y)} short).`; }
   // the years that count are the ones in the field the job is about ("15 years of power electronics"), not every year of a long career
   const coreTerms = skills.filter((x) => !x.soft && x.kind === 'skill' && x.inTitle).slice(0, 4); // only a field the job title itself names ("Power electronics"); a long list of skills says nothing about which years matter
@@ -244,7 +245,7 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
       `${mustMiss.length ? 'The JD lists these as requirements. ' : respMiss.length ? 'The JD names these among the job\'s responsibilities. ' : ''}Not in the CV: ${list(missNames, 8)}. They may simply be unwritten — worth asking.`, sk.weight - sk.points);
   } else add('note', 'Skills could not be compared', sk.detail, 0.6);
   const ro = get('role'); if (roleRatio !== null) add(roleRatio >= 0.65 ? 'plus' : 'minus', roleRatio >= 1 ? 'Same kind of work today' : roleRatio >= 0.65 ? 'Same function earlier in the career' : 'Different kind of role', ro.detail, roleRatio >= 0.65 ? ro.points : ro.weight - ro.points);
-  const ex = get('experience'); if (expRatio !== null) add(expRatio >= 0.8 ? 'plus' : 'minus', y !== null ? (expRatio >= 0.8 ? `${y} years of experience — enough for this role` : y >= (rmin ?? 0) ? `${y} years — more than the role is built for` : `Only ${y} years against ${rmin}+ asked`) : 'Experience could not be counted', ex.detail, expRatio >= 0.8 ? ex.points : ex.weight - ex.points);
+  const ex = get('experience'); if (expRatio !== null) add(expRatio >= 0.8 ? 'plus' : 'minus', y !== null ? (expRatio >= 0.8 ? `${y} years of experience — enough for this role` : y >= (rmin ?? 0) ? `${y} years, but much of it in other kinds of work` : `Only ${y} years against ${rmin}+ asked`) : 'Experience could not be counted', ex.detail, expRatio >= 0.8 ? ex.points : ex.weight - ex.points);
   const se = get('seniority'); if (senRatio !== null) add(senRatio >= 0.7 ? 'plus' : 'minus', senRatio >= 1 ? 'Seniority matches' : senRatio >= 0.7 ? 'Seniority is close' : candLvl! < reqLvl! ? 'Currently at a lower level than the role' : 'Currently at a higher level than the role', se.detail, senRatio >= 0.7 ? se.points : se.weight - se.points);
   if (noLead) add('minus', 'No sign of leading a team', 'The job is about building and leading an organisation; the CV does not show a team they led or how large it was. Ask for the largest team they have led.', 2);
   const id = get('industry'); if (indRatio !== null) add(indRatio >= 0.7 ? 'plus' : 'minus', indRatio >= 0.7 ? `Has worked in ${list(indHits.map((t) => t.label), 3)}` : `No sign of ${list(ind.filter((t) => !indHits.includes(t)).map((t) => t.label), 3)} experience`, id.detail, indRatio >= 0.7 ? id.points : id.weight - id.points);
@@ -265,7 +266,7 @@ function build(input: FitInput, findings: Finding[], deltas: Map<string, number>
   });
   // things that are not in the score but matter
   const over = y !== null && rmax !== null && y > rmax + 8 || (reqLvl !== null && candLvl !== null && candLvl - reqLvl >= 2);
-  if (over) add('minus', 'May be over-qualified', `More senior or longer-serving than the role is built for (${y ?? '?'} years; ${candLvl ? LEVEL_LABEL[candLvl] : 'level unknown'}). Check motivation and budget.`, 2.5);
+  if (over) add('note', 'More experience than the role asks for', `${y ?? '?'} years; ${candLvl ? LEVEL_LABEL[candLvl] : 'level unknown'}. This is not counted against them — it only means checking why they would want this role, and their budget.`, 0.6);
   // job changes: the tenure read looks at every stint in the last ten years (under 18 months counts as short) — it only adds the reason, the question and the probe, never points
   const tenure = readTenure(cv, now); const hopper = tenure.flag !== 'none';
   if (hopper) add('minus', tenure.flag === 'high' ? 'Frequent job changes' : 'Several short stints', tenure.summary, tenure.flag === 'high' ? 3 : 2);
