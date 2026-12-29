@@ -34,6 +34,17 @@ Each working page starts with a thin gold strip: **AI · Ask the AI about this p
 
 **The day's free requests.** The assistant's header and the strip show *N of 50 free AI requests left today* (OpenRouter's own count, read by the `slate-ai` health call for a signed-in user only; nothing else about the account is shown). Instant answers cost nothing; a free-form message, a chip marked as AI, a job-description read, a CV read and a call guide cost one each (a busy model that is retried can cost a little more). Buying $10 of OpenRouter credit once raises the free allowance to 1,000 a day.
 
+## How a message is understood (30 Dec 2026)
+
+In this order — the first that applies answers:
+1. **A list of tasks to lay out in a time window** — e.g. *"Put all the below tasks in The Slate. Starting from 11 AM until 7:30 PM today. Roughly give 30 mins to each task."* followed by one task per line with its effort at the end (`Quick meeting with Aniket - focus`). The tasks are placed one after another by code (17 tasks × 30 min = 11:00 AM to 7:30 PM), a title may contain dashes (`Interview - Divya - CHRO office - extra focus`), and you get one preview card with the layout, a note if they do not fit the window and a note for lines with no effort (saved as Moderate). Nothing is saved until **Confirm**. Needs a start time; length defaults to 30 min; "tomorrow" / a weekday and "45 minutes each" work.
+2. **Tasks typed as `Task - Time - Effort - Category`** (below).
+3. **An offer brief** (below) — only when the message is short or carries amounts; one line of a long list that says "prepare offer proposal" is not a request to work out an offer.
+4. **Short phrases the app understands itself** ("my tasks today", "keywords for CFO", "who is joining soon") — only for a message that is one short sentence. A long or multi-line message, or one with two requests in it ("…and also add a task…"), is **never** decided by a keyword: with the AI on it goes to the AI, which reads the whole of it.
+5. **Everything else → the AI**, which can answer in words, write (see above), look things up on your screen and prepare changes for you to confirm — several in one go ("how should I handle this, and add a task to call him back tomorrow at 10").
+
+**Two steps for a question that asks for a view.** "Who among the joiners might drop out? Give me a view." / "Which mandate needs me most, and why?": the AI first plans the look-ups, the app runs them, then the AI is asked once more **with what they found** (names, stages, statuses, scores — never contact details or pay) and answers from it, with the real rows still shown underneath. A plain list request ("list open mandates") needs one request or none. Each AI step uses one of the day's free requests.
+
 ## Offer proposals — worked out by code, not by the AI
 
 Type (or press **Prepare an offer** on a candidate page and follow the example) something like:

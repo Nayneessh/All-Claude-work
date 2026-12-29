@@ -3,11 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { ALL_RECRUITMENT_KEYS, K, useSettings, useToday } from '../../data/hooks';
 import { withClocks } from '../../domain/analytics';
+import { wantsAnalysis } from '../../domain/chat/analysis';
 import { confidentialNames, gatherFacts } from '../../domain/chat/facts';
 import { execCall, type ChatData, type ExecEnv, type Focus, type Outcome, type PendingAction } from '../../domain/chat/exec';
 import { routeIntent } from '../../domain/chat/intents';
 import { routeQuestion } from '../../domain/chat/router';
 import { offerResult } from '../../domain/chat/offerCard';
+import { readTaskBatch } from '../../domain/chat/taskBatch';
 import { readTaskLines } from '../../domain/chat/taskLines';
 import { asksForOffer, readOfferBrief } from '../../domain/offer';
 import { digestOf, runTool, type ToolCtx, type ToolResult } from '../../domain/chat/tools';
@@ -62,6 +64,9 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
         if (!lines.tasks.length) { show(q, [], 'quick', 'I could not find a task in that. Write them one per line as “Task name - Time - Effort - Category”, for example “Call Rahul - 4pm - easy - Calls”.'); return; }
         show(q, [{ kind: 'action', action: { kind: 'add_tasks', tasks: lines.tasks, skipped: lines.skipped } }], 'quick'); return;
       }
+      // 1a. a list of tasks to lay out in a time window ("from 11 AM until 7:30 PM, 30 mins each"): placed one after another by code, shown as a preview
+      const batch = readTaskBatch(q, env.today);
+      if (batch) { show(q, [{ kind: 'action', action: { kind: 'add_tasks', tasks: batch.tasks, skipped: batch.skipped, notes: batch.notes } }], 'quick'); return; }
       // 1b. an offer to work out: the arithmetic is done by code (never by the AI, which cannot be trusted to add), and the figures — the candidate's pay — stay on this screen
       if (asksForOffer(q)) {
         const result = offerResult(readOfferBrief(q), await offerWho(env)); add({ role: 'assistant', text: result.summary, results: [result], via: 'calc' });
@@ -74,13 +79,22 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
         if (routed) { const r = runTool(routed.name, routed.input, env.ctx); show(q, [{ kind: 'result', result: r }], 'quick', '', note); return true; }
         return false;
       };
-      if (intent?.exact || (!intent && routed?.exact) || !live.current.ai) { if (await direct()) return; show(q, [], 'quick', HELP); return; }
+      // the instant readers are made for short phrases ("my tasks today", "keywords for CFO"): a long or multi-line message is understood by the AI, which reads the whole of it — a keyword inside a longer request must not decide what it means
+      const simple = q.length <= 160 && !/\n/.test(q.trim()) && !/\b(and also|and then|also|then|plus|as well as|after that)\b|[.?!]\s+\S/i.test(q);
+      if ((simple && (intent?.exact || (!intent && routed?.exact))) || !live.current.ai) { if (await direct()) return; show(q, [], 'quick', HELP); return; }
 
       // 3. everything else goes to the AI: one request that plans what to look up or prepare
       try {
         const plan = await askPlan(q, history.current, env, live.current.focus);
         const outs: Outcome[] = []; for (const t of plan.tools) outs.push(await execCall(t.name, t.args, env));
-        show(q, outs, 'ai', plan.reply); return;
+        // a question that asks for a view ("who might drop out?") needs the results thought over: one more request, with the results as facts
+        const found = outs.flatMap((o) => (o.kind === 'result' && o.result.ok ? [o.result] : []));
+        let said = plan.reply; let note: string | undefined;
+        if (found.length && wantsAnalysis(q)) {
+          try { said = (await askAnswer(q, history.current, env, live.current.focus, found.map(digestOf).join('\n\n').slice(0, 5500))).reply || plan.reply; }
+          catch (e) { note = `${e instanceof AiError ? e.message : 'The AI did not answer the second step.'} The look-ups are shown without the analysis.`; }
+        }
+        show(q, outs, 'ai', said, note); return;
       } catch (e) {
         const why = e instanceof AiError ? e.message : 'The AI did not answer.'; // the plain readers answer when they can, so a busy free model never leaves the recruiter with nothing
         if (await direct(`${why} Here is the quick answer.`)) return;
@@ -100,6 +114,14 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
   const cancel = useCallback((id: number, i: number) => patch(id, i, { state: 'cancelled' }), []);
   const clear = useCallback(() => { setItems([]); history.current = []; }, []);
   return { items, busy, send, clear, confirm, cancel };
+}
+
+/** The second step: the same question again, now with what the look-ups found, so the AI can answer from it. */
+async function askAnswer(q: string, hist: { role: 'user' | 'assistant'; content: string }[], env: ExecEnv, focus: Focus, results: string): Promise<ChatPlan> {
+  const where = focus.candidateId ? 'a candidate\'s page (“this candidate” means them)' : focus.mandateId ? 'a mandate\'s page (“this mandate” means it)' : '';
+  const facts = `## WHAT THE LOOK-UPS FOUND (shown to the recruiter under your answer)\n${results}`;
+  const { result } = await runAi<ChatPlan>('chat', { question: q.slice(0, 1200), history: hist.slice(-4), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, facts, mask: confidentialNames(env) });
+  return result;
 }
 
 /** Who an offer is for: the first name and the one live role of the candidate whose page is open (both optional — the draft then shows [Name] and [role]). */

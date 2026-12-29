@@ -31,3 +31,7 @@ What is left is yours: `docs/HANDOVER.md` §2.
 
 ## 29 Dec 2026 (later) — offer proposals
 - *"Prepare an offer proposal …"* used to be answered with interview prep for the candidate on screen (the word "prepare" was caught by the instant reader before the AI was asked) — it was not the AI model. Now an offer brief is recognised first and **worked out by code**: fixed / variable by the company rule, ESOP grant and yearly vesting, the comparison with what the candidate draws now, the fixed-pay problem and three ways to solve it, talking points, a draft message with *Copy all*, and the checks. `docs/CHAT.md`, "Offer proposals".
+
+## 30 Dec 2026 — the chat reads the whole message
+- *"Put all the below tasks in The Slate. Starting from 11 AM until 7:30 PM today…"* with 17 lines was answered with the offer proposal: one line said "Prepare offer proposal for Dinesh" and my offer reader (29 Dec) took the word, not the message. Fixed three ways: (1) a list of tasks with a window is laid out by code, (2) the offer reader only answers a short request or a brief with amounts, (3) the instant keyword readers only decide for one short sentence — a long, multi-line or double request goes to the AI. `docs/CHAT.md`, "How a message is understood".
+- **Two-step answers**: a question that asks for a view is answered from what the look-ups found.

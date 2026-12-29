@@ -147,6 +147,7 @@ function ActionCard({ a, onConfirm, onCancel }: { a: ChatAction; onConfirm: () =
               {t.category ? <span className={`chip ${t.newCategory ? 'amber' : 'green'}`} title={t.newCategory ? 'Not one of your categories — it will be saved as typed' : undefined}>{t.category}{t.newCategory ? ' (new)' : ''}</span> : <span className="chat-meta">no category</span>}
               {t.repeat !== 'once' && <span className="chip green">repeats</span>}</span>
             {t.notes && <span className="chat-row-s">Note: {t.notes}</span>}</li>))}</ul>
+        {p.notes?.map((n, i) => <div key={i} className="small chat-note-line">{n}</div>)}
         {p.skipped.length > 0 && <div className="tiny muted">Skipped: {p.skipped.slice(0, 3).map((s) => `“${s.line.slice(0, 40)}” (${s.why})`).join(' · ')}</div>}</>}
       {p.kind === 'add_note' && <div className="chat-quote">“{p.text}”<div className="tiny muted">{p.mandateTitle ? `On ${p.mandateTitle}.` : 'On the candidate, for every mandate they are on.'} It counts as a call note for the built-in score and the AI deep read.</div></div>}
       {p.kind === 'move_stage' && <div className="small">{p.mandateTitle}: <b>{p.fromLabel}</b> → <b>{p.toLabel}</b></div>}

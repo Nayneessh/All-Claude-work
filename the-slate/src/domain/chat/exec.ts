@@ -14,7 +14,7 @@ import { findMandates, runTool, type ToolCtx, type ToolResult } from './tools';
  * or a PREVIEW of a change. Nothing here writes: a change is only described (`PendingAction`), and the chat saves it when the recruiter presses Confirm.
  */
 export type PendingAction =
-  | { kind: 'add_tasks'; tasks: ChatTask[]; skipped: { line: string; why: string }[] }
+  | { kind: 'add_tasks'; tasks: ChatTask[]; skipped: { line: string; why: string }[]; /** what the recruiter should know before confirming (how the tasks were laid out, what does not fit) */ notes?: string[] }
   | { kind: 'add_note'; candidateId: string; candidateName: string; mandateId: string | null; mandateTitle: string | null; text: string }
   | { kind: 'move_stage'; candidateId: string; candidateName: string; mandateId: string; mandateTitle: string; fromLabel: string; toKey: string; toLabel: string };
 export type Outcome = { kind: 'result'; result: ToolResult } | { kind: 'action'; action: PendingAction };

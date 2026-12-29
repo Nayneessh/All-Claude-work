@@ -70,7 +70,10 @@ const QUESTION = /^\s*(how|what|why|when|which|should|can|could|does|do|is|are|w
 /** Does this message ask for an offer to be worked out? (A bare question about offers — "how do I handle an offer?" — is not one.) */
 export function asksForOffer(text: string): boolean {
   if (!OFFER_ASK.test(text)) return false;
-  if (QUESTION.test(text) && amountsIn(text).length === 0 && !/%/.test(text)) return false;
+  const hasFigures = amountsIn(text).length > 0 || /%/.test(text);
+  if (QUESTION.test(text) && !hasFigures) return false;
+  // one of the lines of a longer list of tasks or notes ("16. Prepare offer proposal for Dinesh - focus") is not a request to work out an offer: a request is short, or it carries the figures
+  const lines = text.split(/\n/).filter((l) => l.trim()).length; if (!hasFigures && (lines > 3 || text.length > 240)) return false;
   return true;
 }
 

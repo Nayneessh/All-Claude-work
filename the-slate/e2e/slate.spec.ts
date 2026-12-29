@@ -170,14 +170,14 @@ test('chat box: with the AI switched on it asks first, sends no contact details,
   await box.getByLabel('Ask a question').fill('which of my mandates needs me most this week?'); await box.getByLabel('Ask a question').press('Enter');
   await expect(box.getByText('Your critical mandate is listed below.')).toBeVisible(); await expect(box.getByText('AI-planned · figures come from your live data')).toBeVisible();
   const critical = box.locator('.chat-card').last(); await expect(critical.locator('.chat-row').filter({ hasText: title })).toHaveCount(1);
-  expect(calls).toHaveLength(1); expect(calls[0].payload.question).toBe('which of my mandates needs me most this week?'); expect(calls[0].payload.today).toMatch(/^\d{4}-\d\d-\d\d$/); expect(JSON.stringify(calls[0].payload.history), 'the plain list answered just before is part of the conversation').toContain('open mandates');
+  expect(calls, 'a ranking question is answered in two steps: plan the look-up, then read what it found').toHaveLength(2); expect(calls[0].payload.question).toBe('which of my mandates needs me most this week?'); expect(calls[0].payload.today).toMatch(/^\d{4}-\d\d-\d\d$/); expect(JSON.stringify(calls[0].payload.history), 'the plain list answered just before is part of the conversation').toContain('open mandates');
   expect(JSON.stringify(calls), 'no phone number, e-mail address, CV text, note or click target goes to the AI').not.toMatch(/phone|e-?mail|@example|\bnotes?\b|href|\/mandates\//i);
   // a follow-up: the AI is told what was shown, so "the ones" means something
   await box.getByLabel('Ask a question').fill('only the ones in Mumbai please'); await box.getByLabel('Ask a question').press('Enter');
-  await expect(box.getByText('Only the Mumbai ones: see below.')).toBeVisible(); expect(calls).toHaveLength(2);
-  expect(JSON.stringify(calls[1].payload.history), 'the earlier answer, with what it showed, is part of the conversation').toContain('[Shown to the user]'); expect(JSON.stringify(calls[1].payload.history)).toContain(title);
+  await expect(box.getByText('Only the Mumbai ones: see below.')).toBeVisible(); expect(calls).toHaveLength(3);
+  expect(JSON.stringify(calls[2].payload.history), 'the earlier answer, with what it showed, is part of the conversation').toContain('[Shown to the user]'); expect(JSON.stringify(calls[2].payload.history)).toContain(title);
   // recruiting advice is answered in words, with no look-up
-  await box.getByLabel('Ask a question').fill('how do I handle a counter-offer?'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/Close fast after the offer/)).toBeVisible(); expect(calls).toHaveLength(3);
+  await box.getByLabel('Ask a question').fill('how do I handle a counter-offer?'); await box.getByLabel('Ask a question').press('Enter'); await expect(box.getByText(/Close fast after the offer/)).toBeVisible(); expect(calls).toHaveLength(4);
   // readable, night and day
   await page.waitForTimeout(500); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the chat panel is readable at night').toEqual([]);
   await page.getByRole('button', { name: 'Switch to day mode' }).click(); await page.waitForTimeout(500); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'and by day').toEqual([]);
@@ -316,6 +316,50 @@ test('chat box: an offer brief is worked out by code — with a candidate page o
     // "offered", "offers" and advice questions are not offer requests: a plain list still answers as before
     await input.fill('list candidates who are offered'); await input.press('Enter'); await expect(box.getByText('Quick answer from your live data').last()).toBeVisible(); expect(calls).toHaveLength(0);
   } finally { await db.from('candidates').delete().eq('id', cid); }
+});
+
+test('chat box: a list of tasks to lay out in a time window — 17 tasks from 11 AM to 7:30 PM, 30 minutes each — is previewed, saved only on Confirm, and is not mistaken for an offer request', async ({ page }) => {
+  const db = await dbClient(); const calls: unknown[] = [];
+  await page.route('**/functions/v1/slate-ai', async (route) => {
+    const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    calls.push(req.postDataJSON()); return json({ task: 'chat', result: { reply: 'The AI should not have been asked.', tools: [] }, meta: { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false } });
+  });
+  const names = ['Quick meeting with Aniket - focus', 'Quick connect Nelson & Dinesh- focus', 'Interview - Divya - CHRO office US Rec - extra focus', 'Coordination with Pinky - focus', 'Called Bipul - easy', 'Call with Nelson - extra focus', 'Quick meeting with Meenakshi - extra focus', 'Meeting with Biswajit, Aniket - extra focus', 'Send invite to Mehul & Meenakshi - moderate', 'Speak to Jaidit about Dinesh & Mapping - moderate', 'Send invite to Ram & Ninad - moderate', 'Send invoice to AP team & Ninad - easy', 'Send mapping to Mr. Pant - focus', 'Interview coordination - moderate', 'Screening with Aniket - focus', 'Prepare offer proposal for Dinesh - focus', 'Contract signing - Nikhil - moderate'];
+  const msg = `Put all the below tasks in The Slate. Starting from 11 AM until 7:30 PM today. Roughly give 30 mins to each task. Efforts I have mentioned so carry on as guided.\n${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}`;
+  const titles = ['Quick meeting with Aniket', 'Quick connect Nelson & Dinesh', 'Interview - Divya - CHRO office US Rec', 'Contract signing - Nikhil'];
+  try {
+    await page.goto('/slate'); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' });
+    await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click();
+    const input = box.getByLabel('Ask a question'); await input.fill(msg); await input.press('Enter');
+    const card = box.getByTestId('chat-action'); await expect(card).toContainText('Add 17 tasks to The Slate'); await expect(box.getByText(/Offer proposal worked out/), 'not an offer').toHaveCount(0); expect(calls, 'laid out by code, no AI request').toHaveLength(0);
+    await expect(card).toContainText('17 tasks laid out one after another, 11:00 AM to 7:30 PM today, 30 min each.'); await expect(card).toContainText('Quick meeting with Aniket'); await expect(card).toContainText('Interview - Divya - CHRO office US Rec'); await expect(card).toContainText('11:00 AM'); await expect(card).toContainText('7:00 PM'); await expect(card).toContainText('Extra focus');
+    expect((await db.from('slate_tasks').select('id').in('title', titles)).data, 'a preview saves nothing').toHaveLength(0);
+    await card.getByRole('button', { name: 'Confirm' }).click(); await expect(card).toContainText('17 tasks added to The Slate');
+    const rows = (await db.from('slate_tasks').select('title,due_time,est_minutes,difficulty,start_date,category').in('title', [...titles, 'Called Bipul', 'Prepare offer proposal for Dinesh']).order('due_time')).data!; expect(rows).toHaveLength(6);
+    const first = rows[0]; expect(first).toMatchObject({ title: 'Quick meeting with Aniket', due_time: '11:00:00', est_minutes: 30, difficulty: 'focus' }); const last = rows.at(-1)!; expect(last).toMatchObject({ title: 'Contract signing - Nikhil', due_time: '19:00:00', est_minutes: 30, difficulty: 'moderate' });
+    expect(rows.find((r) => r.title === 'Interview - Divya - CHRO office US Rec')).toMatchObject({ due_time: '12:00:00', difficulty: 'extra_focus' }); expect(rows.find((r) => r.title === 'Called Bipul')).toMatchObject({ due_time: '13:30:00', difficulty: 'easy' });
+    const all = (await db.from('slate_tasks').select('start_date,due_time').in('title', names.map((n) => n.replace(/\s*-\s*(extra focus|focus|easy|moderate)\s*$/i, '')))).data!; expect(all).toHaveLength(17); expect(new Set(all.map((r) => r.start_date)).size, 'all on one day').toBe(1);
+    await page.goto('/slate'); await expect(page.getByText('Quick meeting with Aniket').first()).toBeVisible();
+  } finally { await db.from('slate_tasks').delete().in('title', names.map((n) => n.replace(/\s*-\s*(extra focus|focus|easy|moderate)\s*$/i, ''))); }
+});
+
+test('chat box: a question that asks for a view is answered in two steps — the look-ups run on your screen, then the AI reads what they found; a plain list needs only one request', async ({ page }) => {
+  const db = await dbClient(); const title = `${T} Chief Financial Officer`; const calls: { payload: { question: string; facts?: string } }[] = [];
+  await page.route('**/functions/v1/slate-ai', async (route) => {
+    const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    const body = req.postDataJSON(); calls.push(body); const meta = { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false };
+    return json({ task: 'chat', meta, result: body.payload.facts ? { reply: 'My view: the Chief Financial Officer search is the one that needs you most — it is critical and nothing is moving.', tools: [] } : { reply: 'I will look at your critical mandates.', tools: [{ name: 'list_mandates', args: { view: 'critical' } }] } });
+  });
+  await page.goto('/'); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' });
+  await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click(); const input = box.getByLabel('Ask a question');
+  await input.fill('Which of my critical mandates needs me most this week, and why? Give me your view.'); await input.press('Enter');
+  await expect(box.getByText(/My view: the Chief Financial Officer search is the one that needs you most/)).toBeVisible();
+  expect(calls, 'step one plans the look-ups, step two reads what they found').toHaveLength(2); expect(calls[0].payload.facts ?? '', 'the first step has no results to read').not.toContain(title);
+  expect(calls[1].payload.facts, 'the second step is given what the look-up found').toContain('WHAT THE LOOK-UPS FOUND'); expect(calls[1].payload.facts).toContain(title); expect(JSON.stringify(calls[1]), 'no contact detail or pay goes with it').not.toMatch(/@|\+91|\bCTC\b|\bLPA\b/i);
+  await expect(box.locator('.chat-card').last().locator('.chat-row').filter({ hasText: title })).toHaveCount(1); // the real rows are still shown under the view
+  expect((await db.from('v_mandate_overview').select('urgency').like('title', `${T}%`).single()).data!.urgency, 'the chat changed nothing').toBe('Critical');
 });
 
 test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
