@@ -31,6 +31,10 @@ describe('what the assistant may write from', () => {
     expect(f).toMatch(/THE CANDIDATE ON SCREEN/); expect(f).toContain('Divya Wadhiya'); expect(f).toContain('Head of TA'); expect(f).toContain('VP Sales'); expect(f).toMatch(/76/);
     expect(f).not.toMatch(/\+91|98765|@example|LPA|60 days|notice|CTC/i);
   });
+  it('a candidate on no mandate yet: name, role and place only', async () => {
+    const f = await gatherFacts('write a follow-up', env({ focus: { candidateId: 'nobody' }, data: data({ candidateBasic: async () => ({ name: 'Zoya Khan', role: 'Plant Manager at Orchid Steel', location: 'Nagpur' }) }) }));
+    expect(f).toMatch(/THE CANDIDATE ON SCREEN\nZoya Khan — Plant Manager at Orchid Steel; based in Nagpur\. Not on any mandate yet\./); expect(await gatherFacts('write a follow-up', env({ focus: { candidateId: 'nobody' } }))).toBe('');
+  });
   it('a mandate page: the mandate, its candidates, their scores and — when one was made — the AI reading of the job', async () => {
     const e = env({ focus: { mandateId: 'a' }, data: data({ strategy: async () => ({ jd: { headline: 'A revenue leader for B2B software in India', must_haves: [{ item: 'Ten years closing enterprise deals', why: '', quote: '', found: true }] } as never, builtin: null }) }) });
     const f = await gatherFacts('who should I push first?', e);

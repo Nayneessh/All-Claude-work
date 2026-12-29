@@ -45,6 +45,11 @@ Candidate → *Fit & screening*: the **built-in score on the left, the AI deep r
 ### The assistant box
 The chat box uses the same machinery — the `chat` task of `slate-ai`. See `docs/CHAT.md`. Its requests share the same free daily allowance as the reads above.
 
+### Where the AI shows (29 Dec 2026)
+- **A gold AI strip on every working page** (Dashboard, Mandates, a mandate, Talent Pool, a candidate, The Slate, SOP) with ready-made questions for that page; **Ask AI** at the bottom right of every page; **Settings → Preferences → AI assistant** says whether it is on and how many free requests are left.
+- **Writing from your own records:** a question that goes to the AI carries a short digest of the page that is open (names, titles, stages, statuses, fit scores, task titles — never contact details, pay, notice, CVs or notes) so it can write a client update, a follow-up, a submission note or a plan for the day; replies have a **Copy** button. `docs/CHAT.md`.
+- **The day's free requests:** the health call (`GET slate-ai`) returns `allowance: {used, limit}` for a signed-in user (OpenRouter's own count, asked at most once a minute); anonymous callers get `null`.
+
 ## Switching it on (about 10 minutes, free)
 
 1. Create an account at https://openrouter.ai and an API key (https://openrouter.ai/keys).
@@ -85,7 +90,7 @@ What the live tests changed in the code: the free models are mostly **reasoning 
 
 | Message | Meaning |
 |---|---|
-| "not switched on yet" | no key secret is set |
+| "not switched on yet" | no key secret is set (or the page is an old copy: reload; the address must serve THE SLATE of 28–29 Dec or later) |
 | "The OpenRouter key on the server was refused" | wrong or revoked `OPENROUTER_API_KEY` |
 | "the free models are overloaded just now" | the shared free capacity is busy (not your allowance); the function already retried — wait a minute and press the button again |
 | "today's free allowance is used up" | 50 free requests a day reached (1,000 after $10 of credit has ever been bought); resets at midnight UTC |

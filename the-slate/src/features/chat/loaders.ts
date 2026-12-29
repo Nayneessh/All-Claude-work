@@ -32,6 +32,7 @@ export function makeChatData(qc: QueryClient): ChatData {
       const ids = new Set([...built.map((b) => b.mandate_id), ...ai.map((a) => a.mandate_id)]);
       return [...ids].map((id) => ({ mandate_id: id, builtIn: built.find((b) => b.mandate_id === id)?.score ?? null, ai: ai.find((a) => a.mandate_id === id)?.score ?? null, aiConfidence: ai.find((a) => a.mandate_id === id)?.confidence ?? null }));
     },
+    async candidateBasic(id) { const c = await q(['chat', 'cand', id], () => api.candidate(id)); return c ? { name: c.name, role: [c.designation, c.current_company].filter(Boolean).join(' at ') || null, location: c.current_location } : null; },
     async mandateScores(mandateId) {
       const [built, ai] = await Promise.all([q(['chat', 'm-scores', mandateId], () => api.mandateScores(mandateId)), q(['chat', 'm-ai-scores', mandateId], () => api.aiFits(mandateId))]);
       const ids = new Set([...built.map((b) => b.candidate_id), ...ai.map((a) => a.candidate_id)]);

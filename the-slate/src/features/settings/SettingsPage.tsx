@@ -9,6 +9,7 @@ import { AgenciesEditor, CompaniesEditor } from './AgenciesEditor';
 import { ConfigEditor } from './ConfigEditor';
 import { DataTab } from './DataTab';
 import { useAuth } from '../auth/AuthProvider';
+import { AiStatus } from '../ai/AiStatus';
 import { cvAiAvailable, cvAiEnabled, setCvAiEnabled } from '../../lib/cvAi';
 
 type Tab = 'prefs' | 'notify' | 'lists' | 'agencies' | 'data';
@@ -73,6 +74,7 @@ function Prefs() {
         <label className="check full"><input type="checkbox" checked={f.notifyInApp} onChange={(e) => set('notifyInApp', e.target.checked)} /><span><b>Show reminders on screen while THE SLATE is open</b></span></label>
       </div>
     </Section>
+    <AiStatus />
     <CvReader />
     </div>
   );

@@ -19,7 +19,11 @@ const take = (parts: string[], title: string, o: Outcome) => { if (o.kind === 'r
 export async function gatherFacts(question: string, env: ExecEnv): Promise<string> {
   const parts: string[] = []; const { candidateId, mandateId } = env.focus;
   try {
-    if (candidateId) take(parts, 'THE CANDIDATE ON SCREEN', await execCall('get_candidate', {}, env));
+    if (candidateId) {
+      const o = await execCall('get_candidate', {}, env);
+      if (o.kind === 'result' && o.result.ok) take(parts, 'THE CANDIDATE ON SCREEN', o);
+      else { const c = await env.data.candidateBasic?.(candidateId).catch(() => null); if (c) parts.push(`## THE CANDIDATE ON SCREEN\n${c.name}${c.role ? ` — ${c.role}` : ''}${c.location ? `; based in ${c.location}` : ''}. Not on any mandate yet.`); } // someone in the Talent Pool who is on no mandate has no pipeline row
+    }
     if (mandateId) {
       const m = env.ctx.mandates.find((x) => x.m.id === mandateId);
       take(parts, 'THE MANDATE ON SCREEN', await execCall('get_mandate', {}, env));
