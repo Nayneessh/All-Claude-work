@@ -303,7 +303,7 @@ test('chat box: an offer brief is worked out by code — with a candidate page o
     const card = box.locator('.chat-card').filter({ has: page.locator('.chat-rows') }).last();
     await expect(card).toContainText('Fixed'); await expect(card).toContainText('1.35 Cr'); await expect(card).toContainText('1.43 Cr'); await expect(card).toContainText('−8 Lac (−5.59%)'); await expect(card).toContainText('+11 Lac (+32.35%)'); await expect(card).toContainText('2.07 Cr'); await expect(card).toContainText('81 Lac');
     await expect(box.getByText('The problem to fix before you send it')).toBeVisible(); await expect(box.getByText(/1\.43 Cr fixed, 37 Lac variable \(79\.44 \/ 20\.56\)/)).toBeVisible(); await expect(box.getByText(/one-time joining bonus of 8 Lac/)).toBeVisible();
-    await expect(box.getByText(/add up to 1\.77 Cr/)).toBeVisible(); await expect(box.getByText('Worked out by the app from the figures you gave — no AI, nothing sent anywhere')).toBeVisible();
+    await expect(box.getByText(/add up to 1\.77 Cr/)).toBeVisible(); await expect(box.getByText('Worked out by the app from the figures you gave — no AI, nothing sent anywhere').last()).toBeVisible();
     // the draft is addressed to the candidate and copies as text, without their current pay
     const draftCard = box.locator('.chat-sec').filter({ hasText: 'Draft message to the candidate' }); await draftCard.getByRole('button', { name: 'Copy all' }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText()); expect(copied).toContain(`Hi ${TA},`); expect(copied).toContain('Fixed pay: 1.35 Cr a year'); expect(copied).toContain('27 Lac a year'); expect(copied).not.toMatch(/1\.43|1\.77|1\.78|34 Lac/);
