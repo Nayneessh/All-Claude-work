@@ -62,3 +62,22 @@ describe('a chat request through a free model', () => {
     const r = await runTask(env, f.deps, 'chat', payload()); expect(r.ok).toBe(true); expect(f.chat()).toHaveLength(2); expect(r.ok && r.meta.repaired).toBe(true);
   });
 });
+
+describe('the chat assistant writing from the recruiter\'s own records', () => {
+  const facts = '## THE CANDIDATE ON SCREEN\nDivya Wadhiya — Head of TA at Infinx; on 1 mandate.\n- VP Sales | Acme | Screened | in process | 76\nreach her at divya@example.com or +91 98765 43210';
+  it('carries the facts in their own block, de-identified once more, and says what they are for', () => {
+    const r = checkRequest({ task: 'chat', payload: { ...base, facts } }); if (!r.ok) throw new Error(); expect(r.payload.facts).toContain('Divya Wadhiya');
+    const { system, user } = buildPrompt('chat', r.payload); expect(user).toMatch(/FACTS FROM THE RECRUITER'S OWN RECORDS/); expect(user).toMatch(/<<<FACTS[\s\S]*Head of TA at Infinx[\s\S]*FACTS>>>/); expect(user).not.toMatch(/divya@example|98765/);
+    expect(system).toMatch(/WRITING FROM FACTS/); expect(system).toMatch(/Use ONLY what the FACTS/); expect(system).toMatch(/Never put a phone number, e-mail address or pay figure/);
+  });
+  it('without facts there is no block; a very long digest is cut; the name of a confidential client is masked', () => {
+    const none = checkRequest({ task: 'chat', payload: base }); if (!none.ok) throw new Error(); expect(buildPrompt('chat', none.payload).user).not.toMatch(/<<<FACTS/);
+    const long = checkRequest({ task: 'chat', payload: { ...base, facts: 'x'.repeat(20_000) } }); if (!long.ok) throw new Error(); expect(long.payload.facts!.length).toBe(6000);
+    const masked = checkRequest({ task: 'chat', payload: { ...base, facts: 'Plant Head at Secret Steel Pvt', mask: ['Secret Steel Pvt'] } }); if (!masked.ok) throw new Error(); expect(buildPrompt('chat', masked.payload).user).not.toMatch(/Secret Steel/);
+  });
+  it('a written message comes back as a reply with no tool, exactly as a plan', async () => {
+    const f = fake([JSON.stringify({ reply: 'Hi Divya, thanks for your time on our call. Shall we speak again on Thursday?\n- Keep it short.', tools: [] })]);
+    const r = await runTask(env, f.deps, 'chat', (() => { const x = checkRequest({ task: 'chat', payload: { ...base, facts } }); if (!x.ok) throw new Error(); return x.payload; })());
+    expect(r.ok).toBe(true); if (!r.ok) return; expect((r.result as { reply: string }).reply).toMatch(/^Hi Divya/); expect((r.result as { tools: unknown[] }).tools).toEqual([]); expect(f.chat()[0].body).toMatch(/Head of TA at Infinx/); expect(f.chat()[0].body).not.toMatch(/98765|divya@example/);
+  });
+});

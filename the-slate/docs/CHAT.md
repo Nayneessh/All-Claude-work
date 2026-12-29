@@ -1,6 +1,6 @@
 # The assistant — a small recruiting chatbot inside The Slate
 
-A round **Ask** button sits at the bottom right of **every page**. Open it and type. It answers from your live records, prepares call plans, builds search strategies, shows the dashboard, and can add tasks, notes and pipeline moves — **but nothing is saved until you press Confirm**.
+A round **Ask AI** button sits at the bottom right of **every page**, and a gold **AI strip** at the top of every working page (Dashboard, Mandates, a mandate, Talent Pool, a candidate, The Slate, SOP) offers ready-made questions for that page. Open it and type. It answers from your live records, prepares call plans, builds search strategies, shows the dashboard, and can add tasks, notes and pipeline moves — **but nothing is saved until you press Confirm**.
 
 On a candidate page or a mandate page it knows where you are: "this candidate", "this mandate" and "her" refer to what is on screen.
 
@@ -15,6 +15,24 @@ On a candidate page or a mandate page it knows where you are: "this candidate", 
 | *list open mandates* · *critical mandates in Mumbai* · *what is the status of VP Sales* · *who is joining this month* | the same lists the Mandates page and Dashboard show (the chat uses their own functions, so the numbers always agree) |
 | *my tasks today* · *what is overdue* | your Slate tasks, including repeating ones for that day |
 | *how do I handle a counter-offer?* · *how do I read a CV with job hops?* | recruiting advice in words (needs the AI) |
+
+## The AI strip, and asking the AI to write
+
+Each working page starts with a thin gold strip: **AI · Ask the AI about this page** and a few chips. A chip is just a ready-made question — it opens the assistant and sends it, so nothing is hidden behind a small button. The first time, the assistant asks the one-time choice (*Use the AI* / *Quick answers only*) and then sends the question by itself. Chips marked as plain look-ups (e.g. *Search strategy*, *Prep me for the call*, *My tasks today*) are answered at once from your records and use **no** AI request; the others use one.
+
+| Page | Chips |
+|---|---|
+| Dashboard | Brief me for today · Which mandate needs me most? · Who is joining soon? |
+| Mandates | Where am I falling behind? · Critical mandates · Who is joining soon? |
+| A mandate | Search strategy · Who to push first? · Write a client update · Write an outreach message |
+| Talent Pool | Candidates in process · Who is joining soon? · Reading a CV with job hops |
+| A candidate | Prep me for the call · Write a follow-up · Write a submission note · Give me an honest read |
+| The Slate | Plan my day · What is overdue? · My tasks today |
+| SOP | Move a candidate to the next stage · Add many tasks at once |
+
+**Writing from your own records.** When a message goes to the AI, the app attaches a short digest of the page that is open (`src/domain/chat/facts.ts`): the candidate or the mandate on screen with its candidates, stages, statuses and fit scores, the AI reading of the job description if one was made, your tasks for today and overdue when you ask about your day, the dashboard when you ask for a brief. It is built from the same look-ups that fill the chat's cards, so it holds only what you are looking at — **never phone numbers, e-mail addresses, pay, notice periods, CVs, notes or comments**; the server removes identifiers once more and masks the name of a confidential client. The model may write from those facts and from nothing else (a summary, a plan for the day, who to push first, a WhatsApp or e-mail message, a client update, a submission note) and says what is missing instead of inventing it. The finished text appears as the reply with a **Copy** button.
+
+**The day's free requests.** The assistant's header and the strip show *N of 50 free AI requests left today* (OpenRouter's own count, read by the `slate-ai` health call for a signed-in user only; nothing else about the account is shown). Instant answers cost nothing; a free-form message, a chip marked as AI, a job-description read, a CV read and a call guide cost one each (a busy model that is retried can cost a little more). Buying $10 of OpenRouter credit once raises the free allowance to 1,000 a day.
 
 ## Adding tasks — several at once
 
@@ -48,6 +66,7 @@ If the AI fails (busy, over its daily limit, no key), the plain readers answer w
 Only when the AI is on **and** the message is not one of the instant kinds. The first time, the box asks (*Use the AI* / *Quick answers only*); the choice is remembered on this device and the **AI on / off** switch at the top changes it.
 
 - **Sent:** your message (any phone number, e-mail address or link you type is removed first; **names are not masked** — the model needs them to understand "move Divya"), the last few exchanges including what was shown (names, titles, companies, places, statuses, dates, counts), the names of your pipeline stages and task categories, which page you are on (a name, not an id), today's date.
+- **Also sent, for questions that need it:** the page digest described above (names, titles, companies, places, stages, statuses, fit scores, task titles and times).
 - **Never sent:** phone numbers, e-mail addresses, CVs, notes or comments, links or record ids, offered CTC, pay and notice facts (those appear on your screen only).
 - Free models may keep what they are sent. For a candidate you must not expose, use the instant answers or switch the AI off.
 - Confirmed changes are saved by the app with your own sign-in, under the same security rules as the rest of The Slate.

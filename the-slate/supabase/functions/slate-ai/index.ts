@@ -19,6 +19,20 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const hits = new Map<string, number[]>(); // best-effort per-user limit (resets with the isolate): 10 a minute, 150 an hour
 
+const userClient = (req: Request) => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? '', { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
+
+/** OpenRouter's own count of today's free requests (a free account gets 50 a day). Asked at most once a minute; a failure just means no number is shown. */
+let allowanceCache: { at: number; v: { used: number; limit: number } | null } | null = null;
+async function allowance(key?: string): Promise<{ used: number; limit: number } | null> {
+  if (!key) return null; if (allowanceCache && Date.now() - allowanceCache.at < 60_000) return allowanceCache.v;
+  let v: { used: number; limit: number } | null = null;
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/auth/key', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(4000) });
+    if (r.ok) { const f = (await r.json())?.data?.free_model_daily_requests; if (f && Number.isFinite(f.used) && Number.isFinite(f.limit)) v = { used: Number(f.used), limit: Number(f.limit) }; }
+  } catch { /* no number shown */ }
+  allowanceCache = { at: Date.now(), v }; return v;
+}
+
 function config(): { env: Env; claudeModel: string; anthropicKey?: string } | null {
   const or = Deno.env.get('OPENROUTER_API_KEY') || undefined; const an = Deno.env.get('ANTHROPIC_API_KEY') || undefined; const pref = (Deno.env.get('SLATE_AI_PROVIDER') || 'auto').toLowerCase();
   const provider = pref === 'openrouter' ? (or ? 'openrouter' : null) : pref === 'anthropic' ? (an ? 'anthropic' : null) : or ? 'openrouter' : an ? 'anthropic' : null;
@@ -30,11 +44,14 @@ function config(): { env: Env; claudeModel: string; anthropicKey?: string } | nu
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const cfg = config();
-  if (req.method === 'GET') return json({ ai: !!cfg, provider: cfg?.env.provider ?? null, model: cfg ? (cfg.env.provider === 'anthropic' ? cfg.claudeModel : cfg.env.models?.length ? cfg.env.models.slice(0, 3) : 'automatic free list') : null }); // health: no secrets
+  if (req.method === 'GET') { // health: no secrets. A signed-in user also sees how many of the day's free requests are left (a count, nothing else).
+    let allow: { used: number; limit: number } | null = null;
+    if (cfg?.env.provider === 'openrouter' && req.headers.get('Authorization')) { const { data: hu } = await userClient(req).auth.getUser(); if (hu?.user) allow = await allowance(cfg.env.openrouterKey); }
+    return json({ ai: !!cfg, provider: cfg?.env.provider ?? null, model: cfg ? (cfg.env.provider === 'anthropic' ? cfg.claudeModel : cfg.env.models?.length ? cfg.env.models.slice(0, 3) : 'automatic free list') : null, allowance: allow });
+  }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
 
-  const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? '', { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
-  const { data: u } = await sb.auth.getUser(); if (!u?.user) return json({ error: 'unauthorized' }, 401);
+  const { data: u } = await userClient(req).auth.getUser(); if (!u?.user) return json({ error: 'unauthorized' }, 401);
   if (!cfg) return json({ error: 'no_key', message: 'The AI reader is not switched on yet. The built-in screening still works.' }, 503);
   const now = Date.now(); const h = (hits.get(u.user.id) ?? []).filter((t) => now - t < 3_600_000);
   if (h.filter((t) => now - t < 60_000).length >= 10 || h.length >= 150) return json({ error: 'rate', message: 'Too many AI requests in a short time — wait a minute.' }, 429);

@@ -24,6 +24,8 @@ export interface ChatData {
   prep(candidateId: string, mandateId: string): Promise<{ fit: FitResult | null; ai: FitReading | null; guide: CallGuide | null; findings: { topic: string; answer: string }[] }>;
   strategy(mandateId: string): Promise<{ jd: JdReading | null; builtin: KeywordSet | null }>;
   scores(candidateId: string): Promise<{ mandate_id: string; builtIn: number | null; ai: number | null; aiConfidence: string | null }[]>;
+  /** every score on one mandate (built-in and AI), for the digest the assistant may write from */
+  mandateScores?(mandateId: string): Promise<{ candidate_id: string; builtIn: number | null; ai: number | null }[]>;
   occurrences(from: DateStr, to: DateStr): Promise<Occurrence[]>;
 }
 export interface ExecEnv { ctx: ToolCtx; focus: Focus; categories: string[]; stages: ConfigOption[]; data: ChatData; today: DateStr }

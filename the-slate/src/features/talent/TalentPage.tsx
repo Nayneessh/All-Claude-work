@@ -14,6 +14,7 @@ import { DashButton } from '../shell/DashDock';
 import { useAuth } from '../auth/AuthProvider';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
+import { AiStrip } from '../ai/AiStrip';
 
 const PAGE = 24;
 /** Sorting the Talent Pool. "Default order" is the order the list has always had; any other order needs every match, so they are all read (in pages of 200, up to 2,000) and sorted here — nothing in the database changes. */
@@ -73,6 +74,7 @@ export default function TalentPage() {
     <div className="stack">
       <div className="row wrap"><h1>Talent Pool</h1><span className="muted">{q.data ? `${q.data.total} candidate${q.data.total === 1 ? '' : 's'}` : ''}</span>
         <div className="right row wrap"><DashButton />{!isMember && q.data && q.data.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}<button className="btn primary" onClick={intake.choose} disabled={reading}><Icon n="upload" size={15} /> Upload CVs</button><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a candidate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New candidate</button></div></div>
+      <AiStrip page="talent" />
       {intake.input}
       <div className={`cv-drop ${over ? 'over' : ''}`} role="region" aria-label="Add a candidate from a CV" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); intake.take(e.dataTransfer.files); }}>
         <div className="cv-ic"><Icon n="file" size={20} /></div>

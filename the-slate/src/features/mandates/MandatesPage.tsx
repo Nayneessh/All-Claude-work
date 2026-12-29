@@ -16,6 +16,7 @@ import { DashButton } from '../shell/DashDock';
 import { useAuth } from '../auth/AuthProvider';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { BulkBar, Pick, useSelection } from '../../ui/Selection';
+import { AiStrip } from '../ai/AiStrip';
 
 const VIEWS: { v: MandateView; label: string }[] = [{ v: 'open', label: 'All open' }, { v: 'active', label: 'Active' }, { v: 'on_track', label: 'On track' }, { v: 'inactive', label: 'Idle' }, { v: 'overdue', label: 'Overdue' }, { v: 'on_hold', label: 'On hold' }, { v: 'waiting', label: 'Waiting on someone' }, { v: 'near_close', label: 'Nearing close' }, { v: 'closed', label: 'Closed' }, { v: 'all', label: 'Everything' }];
 const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', label: 'Priority' }, { value: 'idle', label: 'Most idle' }, { value: 'target', label: 'Target close' }, { value: 'days_open', label: 'Days open' }, { value: 'candidates', label: 'Candidates' }, { value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }, { value: 'title', label: 'Title A–Z' }, { value: 'company', label: 'Company A–Z' }, { value: 'location', label: 'Location A–Z' }];
@@ -60,6 +61,7 @@ export default function MandatesPage() {
     <div className="stack">
       <div className="row wrap"><h1>Mandates</h1><span className="muted">{q.data ? `${list.length} shown of ${k.total}` : ''}</span>
         <div className="right row wrap"><DashButton />{!isMember && q.data && k.total > 0 && <button className={`btn ${sel.on ? 'primary' : ''}`} onClick={() => (sel.on ? sel.exit() : sel.setOn(true))} aria-pressed={sel.on}><Icon n="check" size={15} /> {sel.on ? 'Selecting' : 'Select'}</button>}{!isMember && <><button className="btn" onClick={() => setCreating('quick')}><Icon n="spark" size={15} /> Describe a mandate</button><button className="btn primary" onClick={() => setCreating('form')}><Icon n="plus" size={15} /> New mandate</button></>}</div></div>
+      <AiStrip page="mandates" />
       {q.isLoading && <Loading />}{q.error && <ErrorBox error={q.error} retry={() => q.refetch()} />}
       {q.data && <>
         <div className="kpis" aria-label="Mandate summary">

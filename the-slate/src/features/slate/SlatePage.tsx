@@ -16,6 +16,7 @@ import { TaskForm, type TaskPreset } from './TaskForm';
 import { TaskList } from './TaskList';
 import { useDoneToggle, useSlateData, type OccRef } from './useSlate';
 import { useToast } from '../../ui/Toast';
+import { AiStrip } from '../ai/AiStrip';
 
 type Tab = 'list' | 'calendar';
 const VIEW_KEY = 'slate.view';
@@ -48,6 +49,7 @@ export default function SlatePage() {
           <DashButton sub={!d.loading && !d.error && today.todayTotal > 0 ? `${today.todayDone}/${today.todayTotal} today` : undefined} />
           <button className="btn" onClick={() => setMany('')} title="Paste a list: one task per line"><Icon n="list" size={15} /> Paste a list</button>
           <button className="btn primary" onClick={() => setForm({})}><Icon n="plus" size={15} /> Detailed task</button></div></div>
+      <AiStrip page="slate" />
       <form className="quick" onSubmit={(e) => { e.preventDefault(); quickAdd(); }}>
         <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a task and press Enter — or paste a whole list" aria-label="Add a task" maxLength={300}
           onPaste={(e) => { const t = e.clipboardData.getData('text'); if (looksLikeList(t)) { e.preventDefault(); setMany(text.trim() ? `${text.trim()}\n${t}` : t); setText(''); } }} />

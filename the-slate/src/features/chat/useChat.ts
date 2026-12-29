@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { ALL_RECRUITMENT_KEYS, K, useSettings, useToday } from '../../data/hooks';
 import { withClocks } from '../../domain/analytics';
+import { confidentialNames, gatherFacts } from '../../domain/chat/facts';
 import { execCall, type ChatData, type ExecEnv, type Focus, type Outcome, type PendingAction } from '../../domain/chat/exec';
 import { routeIntent } from '../../domain/chat/intents';
 import { routeQuestion } from '../../domain/chat/router';
@@ -97,7 +98,8 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
 // ------------------------------------------------------------------------------------------------ the AI planner
 async function askPlan(q: string, hist: { role: 'user' | 'assistant'; content: string }[], env: ExecEnv, focus: Focus): Promise<ChatPlan> {
   const where = focus.candidateId ? 'a candidate\'s page (“this candidate” means them)' : focus.mandateId ? 'a mandate\'s page (“this mandate” means it)' : '';
-  const { result } = await runAi<ChatPlan>('chat', { question: q.slice(0, 1200), history: hist.slice(-6), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today });
+  const facts = await gatherFacts(q, env); // the page that is open, shortened: names, titles, stages, statuses, scores, task titles — never contact details, pay, notes or CVs
+  const { result } = await runAi<ChatPlan>('chat', { question: q.slice(0, 1200), history: hist.slice(-6), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, ...(facts ? { facts } : {}), mask: confidentialNames(env) });
   return result;
 }
 

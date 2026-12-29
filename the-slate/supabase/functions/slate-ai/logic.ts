@@ -6,7 +6,7 @@
 // engine cannot — but it can also invent. So every claim must carry a verbatim quote from the document; a quote that is not really in the document is
 // flagged and cannot raise a score; and the number shown is calculated by code from the checked verdicts, never taken from the model's own guess.
 
-import { chatPrompt, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
+import { chatPrompt, MAX_FACTS, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
 
 export const TASKS = ['jd', 'fit', 'call', 'chat'] as const;
 export type Task = (typeof TASKS)[number];
@@ -276,7 +276,7 @@ const SCHEMA_CALL = `{
  "close": "how to end the call and the next step"
 }`;
 
-export interface Payload { /** the chat task: the recruiter's message, the last few turns, the pipeline stages and task categories (names only), and what is open on screen */ question?: string; history?: { role: 'user' | 'assistant'; content: string }[]; stages?: string[]; categories?: string[]; focus?: string; title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; /** the recruiter's free-text comments on the candidate (call notes, transcripts) */ callNotes?: string[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string }
+export interface Payload { /** the chat task: the recruiter's message, the last few turns, the pipeline stages and task categories (names only), and what is open on screen */ question?: string; history?: { role: 'user' | 'assistant'; content: string }[]; stages?: string[]; categories?: string[]; focus?: string; /** the chat task: the records for the page on screen, shortened (names, titles, statuses, scores — never contact details, notes or CV text) */ facts?: string; title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; /** the recruiter's free-text comments on the candidate (call notes, transcripts) */ callNotes?: string[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string }
 const block = (label: string, t: string) => `<<<${label}\n${t}\n${label}>>>`;
 const facts = (p: Payload) => [`Today's date: ${p.today ?? new Date().toISOString().slice(0, 10)}`, p.title && `Title: ${p.title}`, p.company && `Employer: ${p.company}`, p.location && `Location: ${p.location}`, p.exp && `Experience asked: ${p.exp}`].filter(Boolean).join('\n');
 
@@ -288,7 +288,7 @@ export function buildPrompt(task: Task, p: Payload): { system: string; user: str
   if (task === 'chat') { // the recruiter's own words, with any phone number, e-mail address or link removed; no document, CV or note is part of this task
     const clean = (t: string, n: number) => deidentify(t, mask).slice(0, n);
     return chatPrompt({ today: p.today ?? new Date().toISOString().slice(0, 10), question: clean(p.question ?? '', MAX_QUESTION), history: (p.history ?? []).slice(-8).map((h) => ({ role: h.role, content: clean(h.content, MAX_TURN) })),
-      stages: (p.stages ?? []).slice(0, 30), categories: (p.categories ?? []).slice(0, 30), focus: p.focus });
+      stages: (p.stages ?? []).slice(0, 30), categories: (p.categories ?? []).slice(0, 30), focus: p.focus, facts: p.facts ? clean(p.facts, MAX_FACTS) : undefined });
   }
   const jd = seen(p.jdText, mask); const cv = seen(p.cvText, mask);
   const extra = (p.criteria ?? []).map((c) => `- [${c.importance}] ${c.text}`).join('\n'); const comments = (p.comments ?? []).map((c) => `- ${deidentify(c, mask)}`).join('\n').slice(0, MAX_NOTES_CHARS);

@@ -1,7 +1,7 @@
 // The AI reader's engine: validates a request, asks the chosen provider (a free model through OpenRouter, or Claude), CHECKS the answer against the
 // documents, lets the model correct itself once, and returns a result the app can trust. All network access goes through `deps`, so every path is
 // unit-tested with stand-ins (src/domain/ai/run.test.ts). No secrets are read here: the caller passes them in.
-import { checkChat, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
+import { checkChat, MAX_FACTS, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
 import { buildPrompt, callNotesText, checkCall, checkFit, checkJd, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task } from './logic.ts';
 
 export interface Env { provider: 'openrouter' | 'anthropic'; openrouterKey?: string; models?: string[]; dataCollection: 'allow' | 'deny'; origin?: string }
@@ -42,7 +42,7 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
   if (task === 'chat') {
     const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
     const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 30).map((x) => x.trim().slice(0, 60)) : []);
-    p.question = clip(b.question, MAX_QUESTION); p.stages = names(b.stages); p.categories = names(b.categories); p.focus = clip(b.focus, 120) || undefined;
+    p.question = clip(b.question, MAX_QUESTION); p.stages = names(b.stages); p.categories = names(b.categories); p.focus = clip(b.focus, 120) || undefined; p.facts = clip(b.facts, MAX_FACTS) || undefined;
     p.history = Array.isArray(b.history) ? b.history.filter(isObj).filter((h) => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim()).slice(-8).map((h) => ({ role: h.role as 'user' | 'assistant', content: clip(h.content, MAX_TURN) })) : [];
     if (!p.question) return { ok: false, error: 'question_missing' };
   }

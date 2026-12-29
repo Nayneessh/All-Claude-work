@@ -6,6 +6,7 @@ import { CandidatesTab } from './CandidatesTab';
 import { clean, DashBar, EmptyHint } from './common';
 import { MandatesTab } from './MandatesTab';
 import { useDashData } from './useDash';
+import { AiStrip } from '../ai/AiStrip';
 
 /**
  * Master dashboard. The two tabs switch in place. Everything is drawn from your own records;
@@ -42,6 +43,7 @@ export function DashboardView({ mode = 'page', initialTab = 'mandates' }: { mode
     <div className="stack dash-skin" style={{ gap: 14 }}>
       <div className="row wrap">{mode === 'page' && <h1>Dashboard</h1>}<span className="muted">Everything below is calculated live from your records</span>
         <span className="right row dash-pills"><span className="pill live"><i className="live-dot" aria-hidden="true" /> LIVE</span><span className="pill">Last {RANGES.find((r) => r.key === range)?.label ?? ''}</span></span></div>
+      {mode === 'page' && <AiStrip page="dashboard" />}
       <Tabs value={tab} onChange={(v) => setParam('tab', v === 'mandates' ? null : v)} tabs={[{ value: 'mandates', label: 'Mandates' }, { value: 'candidates', label: 'Candidates' }]} />
       <DashBar range={range} onRange={(r) => setParam('range', r === '30d' ? null : r)} filter={filter} labelFor={labelFor}
         onClear={() => setFilter({})} onRemove={(k) => setFilter((f) => ({ ...f, [k]: undefined }))}

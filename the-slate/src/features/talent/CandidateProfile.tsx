@@ -18,6 +18,7 @@ import { CandidateForm, MandatePicker } from './CandidateForm';
 import { EmailContact, PhoneContact } from './ContactActions';
 import { DashButton } from '../shell/DashDock';
 import { StageDialog, type StageIntent } from './StageDialog';
+import { AiStrip } from '../ai/AiStrip';
 import { FitTab } from '../fit/FitTab';
 import { scoreAfterCv, scoreCandidate } from '../fit/scoring';
 import { useToast } from '../../ui/Toast';
@@ -94,6 +95,7 @@ export default function CandidateProfile() {
     <div className="stack">
       <div className="row"><button className="btn sm" onClick={() => nav(-1)}><Icon n="back" size={15} /> Back</button>
         <div className="right row wrap"><DashButton />{settings.maskSensitive && <button className="btn sm" onClick={() => setReveal((r) => !r)}>{reveal ? 'Hide' : 'Reveal'} contact & pay</button>}<button className="btn" onClick={() => setAssoc(true)}><Icon n="plus" size={15} /> Add to a mandate</button><button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button>{!isMember && <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>}</div></div>
+      <AiStrip page="candidate" />
 
       <div className="card pad row gap-l wrap">
         <div className="avatar lg">{initials(c.name)}</div>

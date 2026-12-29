@@ -32,6 +32,11 @@ export function makeChatData(qc: QueryClient): ChatData {
       const ids = new Set([...built.map((b) => b.mandate_id), ...ai.map((a) => a.mandate_id)]);
       return [...ids].map((id) => ({ mandate_id: id, builtIn: built.find((b) => b.mandate_id === id)?.score ?? null, ai: ai.find((a) => a.mandate_id === id)?.score ?? null, aiConfidence: ai.find((a) => a.mandate_id === id)?.confidence ?? null }));
     },
+    async mandateScores(mandateId) {
+      const [built, ai] = await Promise.all([q(['chat', 'm-scores', mandateId], () => api.mandateScores(mandateId)), q(['chat', 'm-ai-scores', mandateId], () => api.aiFits(mandateId))]);
+      const ids = new Set([...built.map((b) => b.candidate_id), ...ai.map((a) => a.candidate_id)]);
+      return [...ids].map((id) => ({ candidate_id: id, builtIn: built.find((b) => b.candidate_id === id)?.score ?? null, ai: ai.find((a) => a.candidate_id === id)?.score ?? null }));
+    },
     async occurrences(from, to) {
       const [tasks, done, ov] = await Promise.all([q(['slate', 'tasks'], api.tasks), q(['chat', 'done', from, to], () => api.done(from, to)), q(['chat', 'ov', from, to], () => api.overrides(from, to))]);
       return expandOccurrences(tasks.filter((t) => !t.parent_id), ov, done, from, to);

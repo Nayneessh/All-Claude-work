@@ -417,3 +417,11 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 .chat-action { border: 1px solid var(--gold-line); border-radius: 12px; padding: 10px; background: var(--gold-bg); } .chat-action.done { border-color: rgba(47,158,107,.55); } .chat-action.cancelled { opacity: .7; }
 .chat-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; } .chat-tasks li { display: grid; gap: 3px; padding-bottom: 7px; border-bottom: 1px solid var(--line); } .chat-tasks li:last-child { border-bottom: 0; padding-bottom: 0; }
 .chat-quote { font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; } .chat-ok { color: var(--green, #2f9e6b); font-weight: 600; } .chat-err { color: #e5604f; margin-top: 4px; }
+
+/* the AI strip at the top of every working page: says what the AI can do here, with ready-made questions */
+.ai-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--gold-line); border-left: 3px solid var(--gold); border-radius: 12px; background: linear-gradient(90deg, var(--gold-bg), transparent 70%); }
+.ai-strip-l { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-2); font-size: 12.5px; letter-spacing: .08em; } .ai-strip-t { color: var(--text-2); font-size: 13px; }
+.ai-strip-c { display: inline-flex; flex-wrap: wrap; gap: 6px; } .ai-chip { cursor: pointer; font: inherit; font-size: 12.5px; height: 28px; } .ai-chip:hover { filter: brightness(1.15); } .ai-chip:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
+.ai-strip-n { margin-left: auto; }
+@media (max-width: 640px) { .ai-strip-n { margin-left: 0; width: 100%; } }
+.chat-copy { cursor: pointer; font: inherit; font-size: 12px; height: 24px; padding: 0 9px; margin-left: 8px; }

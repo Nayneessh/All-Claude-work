@@ -225,9 +225,59 @@ const sortIds = async (db: Awaited<ReturnType<typeof dbClient>>) => {
   const st = (await db.from('config_options').select('key,meta,sort_order').eq('kind', 'pipeline_stage').eq('active', true).order('sort_order')).data!; const kindOf = (x: { meta: unknown }) => ((x.meta as { kind?: string } | null)?.kind ?? 'progress');
   const progress = st.filter((x) => kindOf(x) === 'progress').map((x) => x.key as string); const offeredKey = st.find((x) => kindOf(x) === 'offered')!.key as string; const rejectedKey = st.find((x) => kindOf(x) === 'rejected')!.key as string;
   const zed = await mk('Zed Alpha', 'LinkedIn', 'Beta Corp', progress[0]); const asha = await mk('Asha Bravo', 'Referral', 'Acme', offeredKey); const mira = await mk('Mira Charlie', 'LinkedIn', 'Delta', rejectedKey, 'Hiring manager did not like the profile'); await mk('Ravi Delta', 'Agency', 'Eta', progress[1]);
-  for (const [cid, score, band] of [[zed, 60, 'possible'], [asha, 85, 'strong'], [mira, 90, 'strong']] as const) { const r = await db.from('candidate_scores').insert({ candidate_id: cid, mandate_id: mid, score, band, result: {}, engine: 'fit-4' }); expect(r.error).toBeNull(); }
+  for (const [cid, score, band] of [[zed, 60, 'possible'], [asha, 85, 'strong'], [mira, 90, 'strong']] as const) { const r = await db.from('candidate_scores').insert({ candidate_id: cid, mandate_id: mid, score, band, result: {}, engine: 'fit-5' }); expect(r.error).toBeNull(); }
   return { M, mid };
 };
+
+test('AI strip: every working page says what the AI can do there; a chip asks the assistant, waits for the one-time choice, sends the page\'s records (no contact details) and the reply can be copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const db = await dbClient(); const title = `${T} Chief Financial Officer`; const m = (await db.from('v_mandate_overview').select('id').like('title', `${T}%`).single()).data!;
+  const calls: { payload: { question: string; facts?: string; mask?: string[]; focus: string } }[] = [];
+  await page.route('**/functions/v1/slate-ai', async (route) => {
+    const req = route.request(); const json = (o: unknown, status = 200) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    const body = req.postDataJSON(); calls.push(body); const q = String(body.payload.question);
+    return json({ task: 'chat', result: /client/.test(q) ? { reply: 'Dear client, we have screened the first candidates and will share profiles this week.\n- Keep it short.', tools: [] } : { reply: 'Here is how to plan it.', tools: [] }, meta: { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false } });
+  });
+  const cname = `${TA} Strip Candidate`; await db.rpc('slate_save_candidate', { p: { name: cname, email: `strip.page.${Date.now()}@example.com`, phone: '+91 98200 55555' } });
+  const cid = (await db.from('candidates').select('id').eq('name', cname).single()).data!.id as string;
+  try {
+    // 1. every working page has the strip, with its own questions and the day's free requests
+    const strip = page.getByRole('region', { name: 'AI shortcuts for this page' }); const vp = page.viewportSize()!; void vp;
+    for (const path of ['/', '/mandates', `/mandates/${m.id}`, '/talent', `/talent/${cid}`, '/slate', '/sop']) {
+      await page.goto(path); await expect(strip, `the AI strip is on ${path}`).toBeVisible(); expect(await strip.locator('.ai-chip').count(), path).toBeGreaterThanOrEqual(2);
+      await expect(strip, `${path}: the free requests left today are shown`).toContainText('47 of 50 free AI requests left today');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} has no sideways scroll`).toBeLessThanOrEqual(1);
+    }
+    await page.goto('/settings'); await expect(strip, 'Settings has no strip').toHaveCount(0);
+    // 2. readable, night and day (the strip is new gold-on-green: it must pass the same contrast audit as everything else)
+    await page.goto(`/mandates/${m.id}`); await expect(strip).toBeVisible(); await page.waitForTimeout(400);
+    const mine = (list: Awaited<ReturnType<typeof contrastViolations>>) => summarize(list).filter((v: { where: string }) => /ai-strip|ai-chip/.test(String(v.where)));
+    expect(mine(await contrastViolations(page, { min: 4.5 })), 'the strip is readable at night').toEqual([]);
+    await page.getByRole('button', { name: 'Switch to day mode' }).click(); await page.waitForTimeout(400); expect(mine(await contrastViolations(page, { min: 4.5 })), 'and by day').toEqual([]);
+    await page.screenshot({ path: 'test-results/shots/ai-strip-mandate-day.png', fullPage: false }); await page.getByRole('button', { name: 'Switch to night mode' }).click();
+    // 3. a chip on the mandate page: the chat opens, asks for the one-time choice, and sends the question by itself once it is given
+    await page.evaluate(() => localStorage.removeItem('slate-chat-ai')); await page.reload(); await expect(strip).toBeVisible();
+    await strip.getByRole('button', { name: 'Write a client update' }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); await expect(box).toBeVisible();
+    const notice = box.getByRole('group', { name: 'Use the AI?' }); await expect(notice).toBeVisible(); expect(calls, 'nothing is sent before the choice').toHaveLength(0);
+    await notice.getByRole('button', { name: 'Use the AI' }).click();
+    await expect(box.getByText(/Dear client, we have screened/)).toBeVisible(); expect(calls).toHaveLength(1);
+    await expect(box.getByText(/47 of 50 free AI requests left today/)).toBeVisible();
+    // the records it may write from: this mandate and its (no) candidates — and nothing private
+    const sent = calls[0].payload; expect(sent.question).toBe('Write a short update for the client on this mandate.'); expect(sent.focus).toMatch(/mandate/); expect(sent.facts ?? '').toContain(title);
+    expect(sent.facts, 'the page records are sent').toMatch(/THE MANDATE ON SCREEN/); expect(JSON.stringify(sent), 'no contact detail, pay or notice goes to the AI').not.toMatch(/@|\+91|98200|\bCTC\b|\bLPA\b|notice period/i);
+    // 4. the reply can be copied, ready to paste
+    await box.getByRole('button', { name: 'Copy this reply' }).click(); await expect(page.getByText('Copied').first()).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Dear client, we have screened the first candidates');
+    // 5. a chip that needs no AI is answered at once, from the records, and costs no request
+    await strip.getByRole('button', { name: 'Search strategy' }).click(); await expect(box.getByText('Quick answer from your live data').last()).toBeVisible(); expect(calls, 'a plain look-up is not an AI request').toHaveLength(1);
+    // 6. on the candidate page a chip carries that candidate (and still no contact detail); the chat stays usable from the strip with the choice already made
+    await page.goto(`/talent/${cid}`); await page.getByRole('region', { name: 'AI shortcuts for this page' }).getByRole('button', { name: 'Write a follow-up' }).click(); await expect(page.getByRole('dialog', { name: 'Ask THE SLATE' }).getByText('Here is how to plan it.')).toBeVisible();
+    expect(calls).toHaveLength(2); expect(calls[1].payload.facts).toContain(cname); expect(JSON.stringify(calls[1].payload)).not.toMatch(/@|98200|strip\.page/i);
+    // 7. the chat changed nothing
+    expect((await db.from('v_mandate_overview').select('urgency').eq('id', m.id).single()).data!.urgency).toBe('Critical');
+  } finally { await db.from('candidates').delete().eq('id', cid); }
+});
 
 test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
   const db = await dbClient(); const { M, mid } = await sortIds(db);
@@ -621,7 +671,7 @@ test('fit: a CV is scored against the job description on upload — ranked as a 
       await page.screenshot({ path: 'test-results/shots/profile-read-hopper.png', fullPage: false });
     } finally { await db.from('candidate_file_text').update({ body: orig }).eq('file_id', fid); } }
   // 6 — what was stored
-  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-4'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
+  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-5'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
   // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
   await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
   await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so

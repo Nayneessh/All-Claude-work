@@ -24,6 +24,7 @@ import { CAND_SORTS, FIT_BANDS, NO_CAND_FILTER, STATUS_WORD, candFilterOn, filte
 import { ListBar, SortTh } from '../../ui/ListControls';
 import { useAuth } from '../auth/AuthProvider';
 import { AiBulkBar, AiJdCard, AiKeywordsCard, AiScoreChip } from '../ai/AiCards';
+import { AiStrip } from '../ai/AiStrip';
 import { CandidateForm } from '../talent/CandidateForm';
 import { StageDialog } from '../talent/StageDialog';
 import { useCvIntake } from '../talent/CvIntake';
@@ -141,6 +142,7 @@ export default function MandateDetail() {
           {!isMember && <><button className="btn" onClick={() => setStatusDlg(true)}>Change status</button>
           <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>
           <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></>}</div></div>
+      <AiStrip page="mandate" />
 
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="band" style={{ ...bandStyle(band.primary), padding: '16px 20px' }}>

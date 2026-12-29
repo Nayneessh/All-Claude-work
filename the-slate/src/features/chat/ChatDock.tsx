@@ -7,6 +7,7 @@ import type { ChatSection, ToolResult } from '../../domain/chat/tools';
 import { DIFFICULTIES } from '../../domain/types';
 import { dayName, dow, fmtDateShort, fmtTime } from '../../lib/time';
 import { aiHealth } from '../ai/aiClient';
+import { ASK_EVENT } from './bus';
 import { MAX_INPUT, useChat, type ChatAction, type ChatItem } from './useChat';
 
 const KEY = 'slate-chat-ai'; // this device's choice about sending free-form messages to the AI: 'on' | 'off' (a convenience, not data)
@@ -17,25 +18,31 @@ const MORE = ['“keywords for <mandate>”', '“prep me for my call with <cand
 
 /** A floating assistant, bottom right, on every page. Plain requests are answered from your live data at once; the AI (when switched on) takes the rest. Every change is shown first and saved only when you confirm. */
 export function ChatDock() {
-  const [open, setOpen] = useState(false); const [aiUp, setAiUp] = useState<boolean | null>(null); const [choice, setChoice] = useState<'on' | 'off' | null>(readChoice);
+  const [open, setOpen] = useState(false); const [aiUp, setAiUp] = useState<boolean | null>(null); const [choice, setChoice] = useState<'on' | 'off' | null>(readChoice); const [allow, setAllow] = useState<{ used: number; limit: number } | null>(null); const [queued, setQueued] = useState<string | null>(null);
   const loc = useLocation(); const focus = useMemo(() => ({ candidateId: loc.pathname.match(/^\/talent\/([^/]+)/)?.[1], mandateId: loc.pathname.match(/^\/mandates\/([^/]+)/)?.[1] }), [loc.pathname]);
   const ai = aiUp === true && choice === 'on'; const chat = useChat({ ai, focus });
   const [text, setText] = useState(''); const input = useRef<HTMLTextAreaElement>(null); const log = useRef<HTMLDivElement>(null); const btn = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { if (open && aiUp === null) { let on = true; aiHealth().then((h) => { if (on) setAiUp(h.ai); }); return () => { on = false; }; } }, [open, aiUp]);
+  useEffect(() => { if (open && aiUp === null) { let on = true; aiHealth().then((h) => { if (on) { setAiUp(h.ai); setAllow(h.allowance ?? null); } }); return () => { on = false; }; } }, [open, aiUp]);
+  // a page shortcut (the AI strip) asks the assistant for the recruiter: open, wait for the one-time choice and the health check, then send it like a typed message
+  useEffect(() => { const on = (e: Event) => { const q = (e as CustomEvent<unknown>).detail; if (typeof q === 'string' && q.trim()) { setOpen(true); setQueued(q.trim()); } }; window.addEventListener(ASK_EVENT, on); return () => window.removeEventListener(ASK_EVENT, on); }, []);
+  const needsChoice = aiUp === true && choice === null; const { busy, send } = chat;
+  useEffect(() => { if (queued && open && aiUp !== null && !needsChoice && !busy) { const q = queued; setQueued(null); void send(q); } }, [queued, open, aiUp, needsChoice, busy, send]);
+  // the day's free requests, counted again after each AI answer
+  const lastVia = chat.items[chat.items.length - 1]?.via; useEffect(() => { if (!busy && lastVia === 'ai') { let on = true; aiHealth().then((h) => { if (on) setAllow(h.allowance ?? null); }); return () => { on = false; }; } }, [busy, lastVia, chat.items.length]);
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [chat.items, chat.busy, open]);
   const ask = (q: string) => { const v = q.trim(); if (!v || chat.busy) return; setText(''); void chat.send(v); };
   const pick = (v: 'on' | 'off') => { saveChoice(v); setChoice(v); };
-  const needsChoice = aiUp === true && choice === null; const onPage = focus.candidateId ? 'this candidate' : focus.mandateId ? 'this mandate' : '';
+  const onPage = focus.candidateId ? 'this candidate' : focus.mandateId ? 'this mandate' : '';
 
   return (
     <>
-      {!open && <button ref={btn} type="button" className="chat-fab" aria-label="Open chat: ask about your work and your data" aria-expanded={false} aria-controls="slate-chat" onClick={() => setOpen(true)}><Icon n="spark" size={22} /><span className="chat-fab-t">Ask</span></button>}
+      {!open && <button ref={btn} type="button" className="chat-fab" aria-label="Open chat: ask about your work and your data" aria-expanded={false} aria-controls="slate-chat" onClick={() => setOpen(true)}><Icon n="spark" size={22} /><span className="chat-fab-t">Ask AI</span></button>}
       {open && (
         <section id="slate-chat" className="chat-panel" role="dialog" aria-label="Ask THE SLATE" aria-modal="false" onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); setTimeout(() => btn.current?.focus(), 0); } }}>
           <header className="chat-head">
-            <div className="grow"><b>THE SLATE assistant</b><div className="tiny muted">{ai ? 'AI on · answers, plans and prepares changes for you to confirm' : 'Quick answers · from your live data'}{onPage ? ` · ${onPage} is open` : ''}</div></div>
+            <div className="grow"><b>THE SLATE assistant</b><div className="tiny muted">{ai ? 'AI on · answers, plans, writes and prepares changes for you to confirm' : 'Quick answers · from your live data'}{onPage ? ` · ${onPage} is open` : ''}{ai && allow ? ` · ${Math.max(0, allow.limit - allow.used)} of ${allow.limit} free AI requests left today` : ''}</div></div>
             {aiUp && choice !== null && <button type="button" className={`chat-ai ${ai ? 'on' : ''}`} aria-pressed={ai} title={ai ? 'Free-form messages are sent to a free AI model. Click to switch off.' : 'The AI is off. Click to switch on.'} onClick={() => pick(ai ? 'off' : 'on')}><Icon n="spark" size={13} /> AI {ai ? 'on' : 'off'}</button>}
             {chat.items.length > 0 && <button type="button" className="icon-btn chat-x" aria-label="Clear the conversation" title="Clear" onClick={chat.clear}><Icon n="refresh" size={16} /></button>}
             <button type="button" className="icon-btn chat-x" aria-label="Close chat" onClick={() => { setOpen(false); setTimeout(() => btn.current?.focus(), 0); }}><span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>×</span></button>
@@ -44,7 +51,7 @@ export function ChatDock() {
             {needsChoice && (
               <div className="chat-note" role="group" aria-label="Use the AI?">
                 <b>Let the AI answer free-form messages?</b>
-                <p>Your message and the last few exchanges — including the names, titles, companies and dates in what was shown — go to a free AI model (through OpenRouter) so it can answer or plan. Never phone numbers, e-mail addresses, CVs or notes. Free models may keep what they are sent. Data questions are answered here, on your screen, from your own data; nothing is saved until you confirm it.</p>
+                <p>Your message, the last few exchanges and a short summary of the page you are on — the names, titles, companies, stages, scores and dates you can see — go to a free AI model (through OpenRouter) so it can answer, write or plan. Never phone numbers, e-mail addresses, CVs or notes. Free models may keep what they are sent. Data questions are answered here, on your screen, from your own data; nothing is saved until you confirm it.</p>
                 <div className="row gap-s"><button type="button" className="btn sm primary" onClick={() => pick('on')}>Use the AI</button><button type="button" className="btn sm" onClick={() => pick('off')}>Quick answers only</button></div>
               </div>)}
             {aiUp === false && <div className="chat-note small" role="note">Quick answers work now. The AI is not switched on yet — it needs a one-time setup (an OpenRouter key added on the server); after that, free-form questions and recruiting advice work too.</div>}
@@ -66,6 +73,7 @@ export function ChatDock() {
 }
 
 function Bubble({ it, onGo, onConfirm, onCancel }: { it: ChatItem; onGo: () => void; onConfirm: (i: number) => void; onCancel: (i: number) => void }) {
+  const toast = useToast(); const copyText = async (t: string) => { try { await navigator.clipboard.writeText(t); toast.ok('Copied'); } catch { toast.error('Could not copy — select the text and press Ctrl+C'); } };
   if (it.role === 'user') return <div className="chat-msg u"><div className="chat-bub chat-text">{it.text}</div></div>;
   return (
     <div className="chat-msg a">
@@ -74,7 +82,7 @@ function Bubble({ it, onGo, onConfirm, onCancel }: { it: ChatItem; onGo: () => v
         <div className="chat-text">{it.text}</div>
         {it.results.map((r, i) => <Result key={i} r={r} onGo={onGo} said={it.text} />)}
         {it.actions?.map((a, i) => <ActionCard key={i} a={a} onConfirm={() => onConfirm(i)} onCancel={() => onCancel(i)} />)}
-        {it.via && <div className="tiny muted chat-via">{it.via === 'ai' ? 'AI-planned · figures come from your live data' : 'Quick answer from your live data'}</div>}
+        {it.via && <div className="tiny muted chat-via">{it.via === 'ai' ? 'AI-planned · figures come from your live data' : 'Quick answer from your live data'}{it.via === 'ai' && it.text.trim().length > 30 && <button type="button" className="btn sm chat-copy" onClick={() => void copyText(it.text)} title="Copy this reply, ready to paste" aria-label="Copy this reply">Copy</button>}</div>}
       </div>
     </div>
   );
