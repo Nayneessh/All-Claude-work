@@ -421,7 +421,7 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 /* the AI strip at the top of every working page: says what the AI can do here, with ready-made questions */
 .ai-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--gold-line); border-left: 3px solid var(--gold); border-radius: 12px; background: linear-gradient(90deg, var(--gold-bg), transparent 70%); }
 .ai-strip-l { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-2); font-size: 12.5px; letter-spacing: .08em; } .ai-strip-t { color: var(--text-2); font-size: 13px; }
-.ai-strip-c { display: inline-flex; flex-wrap: wrap; gap: 6px; } .ai-chip { cursor: pointer; font: inherit; font-size: 12.5px; height: 28px; } .ai-chip:hover { filter: brightness(1.15); } .ai-chip:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
+.ai-strip-c { display: inline-flex; flex-wrap: wrap; gap: 6px; } .ai-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 14px; font: inherit; font-size: 12.5px; font-weight: 650; border: 1px solid var(--gold-line); background: linear-gradient(var(--gold-bg), var(--gold-bg)), var(--surface); color: var(--gold-2); white-space: nowrap; cursor: pointer; } .ai-chip:hover { filter: brightness(1.15); } .ai-chip:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
 .ai-strip .ai-strip-n { margin-left: auto; color: var(--text-2); }
 @media (max-width: 640px) { .ai-strip-n { margin-left: 0; width: 100%; } }
 .chat-copy { cursor: pointer; font: inherit; font-size: 12px; height: 24px; padding: 0 9px; margin-left: 8px; }
