@@ -1,4 +1,19 @@
-# Test results — latest release 27 December 2026 (AI reader tuned on live models); earlier: 26 December 2026 (limited-access profiles and the first AI reader), 23 December 2026 (search, filter and sort), 19 December 2026 (the chat box) and before (see below)
+# Test results — latest release 29 December 2026 (the AI made visible on every page); earlier: 27 December 2026 (AI reader tuned on live models), 26 December 2026 (limited-access profiles and the first AI reader), 23 December 2026 (search, filter and sort), 19 December 2026 (the chat box) and before (see below)
+
+# Update of 29 December 2026 — the AI on every page (production `dpl_2vTdVCHtxfEzimaLjx8WWMjavFmh`, commit `57f6593`, function `slate-ai` v7)
+
+| Layer | Result |
+|---|---|
+| Why the AI was not visible | the 28 Dec builds were made from the repository root (another app) — a page titled "Monster Gains" — and never pointed at the public address; the address stayed on the 27 Dec build. Rebuilt with the right root directory; **the preview's page title and script name are checked before any test or promotion** |
+| Type-check, unit and database tests | **825** pass (52 files); new: page digest for the assistant (9), prompt with facts (3), strip routing — every chip marked "answered at once" really is understood without the AI, every AI chip really goes to it (3), timestamp sorting (2) |
+| Browser tests on the exact build promoted (bundle `index-wbaykDNo.js`, identical to the local build) | desktop **61**, phone **3**, limited-access profile **1**, AI screens **1**, setup 1 — all pass; the new AI-strip test covers: the strip on all seven pages, the free-request count, night and day contrast, the one-time choice then automatic send, only page records leave (no `@`, phone, CTC, notice), Copy puts the reply on the clipboard, an instant chip costs no request, Settings shows the AI card |
+| Live AI through the real buttons (`e2e/ai-live.spec.ts`, real free models, invented documents) | **passed** (2.9 min): JD read, CV deep read, call guide |
+| Live assistant through the deployed function | 8 free-form questions on a free model, 4–18 s each: plans with the right look-ups, a counter-offer answer, a WhatsApp follow-up, a client update, a plan for the day and a brief — all written from the supplied facts only; health call returns the free-request count for a signed-in user and `null` for an anonymous one |
+| Security smoke on production | **57 / 57** |
+| Contrast audit (`scripts/audit/contrast.mjs`) | 0 findings on every page, night; the new test also checks the strip by day |
+| Found and fixed by the tests | the *Date added* / *Last updated* sort read database times as text with "numbers as numbers" (".81124" counted smaller than ".243439"), so two things made in the same second could swap — a real bug, now compares moments in time; the AI-strip chips shared a class with the dashboard's count chips (the hover test counted them) — own class; the strip's free-request text was 4.46:1 — fixed; two stale expectations from the 28 Dec build (engine name `fit-5`, the wording "or your call notes") |
+| Your data | unchanged by this work: 0 writes to your workspace by me; the 40 changes by SUBJECT_01 and the 60 by you since 28 Dec are yours; the test account was emptied |
+| Not tested from here | the public address itself (blocked in this sandbox; its page and script were read through Vercel and match), a phone screenshot of the strip, the assistant on a very long list of candidates |
 
 # Update of 27 December 2026 (evening) — the key is in; the AI reader tested through the real app
 

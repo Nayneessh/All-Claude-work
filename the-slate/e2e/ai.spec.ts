@@ -55,7 +55,7 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: /Fit & screening/ }).click();
   await expect(page.getByText('AI deep read')).toBeVisible(); await expect(page.getByText('AI score from the checked rubric · weak')).toBeVisible();
   await expect(page.getByText('Held down: one essential requirement is not met')).toBeVisible(); await expect(page.getByText(/overall impression \(80\) and its checked rubric \(49\) are far apart/)).toBeVisible();
-  await expect(page.getByText('(the AI said “meets” but gave no quote that is in the CV)')).toBeVisible(); await expect(page.getByText('⚠ “Managed all unions in Gujarat”')).toBeVisible();
+  await expect(page.getByText('(the AI said “meets” but gave no quote that is in the CV or your call notes)')).toBeVisible(); await expect(page.getByText('⚠ “Managed all unions in Gujarat”')).toBeVisible();
   await expect(page.getByText('✓ “Led a 450-person plant producing 1.2 million tonnes a year”')).toBeVisible(); await expect(page.getByText('Predictive maintenance on 40 assets')).toBeVisible();
   await expect(page.getByText('Question 1: tell me about your safety record at the plant?')).toBeVisible(); await expect(page.getByText('Open with the million-tonne plant')).toBeVisible();
   await expect(page.getByText('out of date — run again')).toHaveCount(0);
