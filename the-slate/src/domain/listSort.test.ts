@@ -24,6 +24,19 @@ describe('sorting rows', () => {
   it('every word must be in the row', () => { expect(textMatches(['Asha Rao', 'Acme', null], 'rao acme')).toBe(true); expect(textMatches(['Asha Rao'], 'rao xyz')).toBe(false); expect(textMatches(['x'], '  ')).toBe(true); });
 });
 
+describe('timestamps sort as moments in time', () => {
+  it('a database time with a trimmed trailing zero is not read as a smaller number (".81124" is later than ".243439")', () => {
+    expect(compareValues('2026-12-29T06:49:57.243439+00:00', '2026-12-29T06:49:57.81124+00:00')).toBeLessThan(0);
+    expect(compareValues('2026-12-29T06:49:57.81124+00:00', '2026-12-29T06:49:57.243439+00:00')).toBeGreaterThan(0);
+    const rows = [{ n: 'Mira', t: '2026-12-29T06:49:57.243439+00:00' }, { n: 'Ravi', t: '2026-12-29T06:49:57.81124+00:00' }, { n: 'Asha', t: '2026-12-29T06:49:56.26545+00:00' }];
+    expect(sortRows(rows, { added: (r) => r.t }, { key: 'added', dir: 'desc' }).map((r) => r.n)).toEqual(['Ravi', 'Mira', 'Asha']);
+  });
+  it('the same moment keeps the order the rows came in; "Z" and "+00:00" are the same moment; text that is not a time is unchanged', () => {
+    expect(compareValues('2026-12-29T06:49:57.5+00:00', '2026-12-29T06:49:57.500000+00:00')).toBe(0); expect(compareValues('2026-12-29T06:49:57Z', '2026-12-29T06:49:57+00:00')).toBe(0);
+    expect(compareValues('Round 2', 'Round 10')).toBeLessThan(0); expect(compareValues('2026-12-29', '2026-12-30')).toBeLessThan(0);
+  });
+});
+
 describe('the candidates of a mandate', () => {
   const mk = (id: string, o: Record<string, unknown>, score?: number, band?: string): CandRow => ({ c: pipeline({ association_id: id, candidate_id: id, ...o }), score: score === undefined ? undefined : { score, band: band ?? 'good' } });
   const rows = [

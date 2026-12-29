@@ -11,9 +11,16 @@ export type Accessor<T> = (row: T) => string | number | null | undefined;
 
 const blank = (v: unknown) => v === null || v === undefined || v === '' || (typeof v === 'number' && Number.isNaN(v));
 /** Numbers as numbers; text without caring about capitals, "Round 2" before "Round 10". */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
 export function compareValues(a: string | number, b: string | number): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
-  return String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+  const x = String(a); const y = String(b);
+  // timestamps are compared as moments in time: read as text with "numbers as numbers", ".81124" would be smaller than ".243439" (the database drops a trailing zero), and two things made in the same second would swap
+  if (ISO_TIME.test(x) && ISO_TIME.test(y)) {
+    const tx = Date.parse(x); const ty = Date.parse(y);
+    if (Number.isFinite(tx) && Number.isFinite(ty)) { if (tx !== ty) return tx - ty; const f = (s: string) => (s.match(/\.(\d+)/)?.[1] ?? '').padEnd(9, '0'); return f(x) < f(y) ? -1 : f(x) > f(y) ? 1 : 0; }
+  }
+  return x.localeCompare(y, 'en', { numeric: true, sensitivity: 'base' });
 }
 /** Sorts a copy. Empty values go last whichever way you sort (a blank is not "the smallest"); ties keep the order the rows came in. No sort (or an unknown key) returns the rows as they are. */
 export function sortRows<T, K extends string>(rows: readonly T[], by: Partial<Record<K, Accessor<T>>>, sort: SortState<K> | null | undefined): T[] {
