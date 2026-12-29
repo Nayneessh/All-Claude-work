@@ -350,13 +350,13 @@ test('chat box: a question that asks for a view is answered in two steps — the
     const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
     const body = req.postDataJSON(); calls.push(body); const meta = { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false };
-    return json({ task: 'chat', meta, result: body.payload.facts ? { reply: 'My view: the Chief Financial Officer search is the one that needs you most — it is critical and nothing is moving.', tools: [] } : { reply: 'I will look at your critical mandates.', tools: [{ name: 'list_mandates', args: { view: 'critical' } }] } });
+    return json({ task: 'chat', meta, result: String(body.payload.facts ?? '').includes('WHAT THE LOOK-UPS FOUND') ? { reply: 'My view: the Chief Financial Officer search is the one that needs you most — it is critical and nothing is moving.', tools: [] } : { reply: 'I will look at your critical mandates.', tools: [{ name: 'list_mandates', args: { view: 'critical' } }] } });
   });
   await page.goto('/'); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' });
   await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click(); const input = box.getByLabel('Ask a question');
   await input.fill('Which of my critical mandates needs me most this week, and why? Give me your view.'); await input.press('Enter');
   await expect(box.getByText(/My view: the Chief Financial Officer search is the one that needs you most/)).toBeVisible();
-  expect(calls, 'step one plans the look-ups, step two reads what they found').toHaveLength(2); expect(calls[0].payload.facts ?? '', 'the first step has no results to read').not.toContain(title);
+  expect(calls, 'step one plans the look-ups, step two reads what they found').toHaveLength(2); expect(calls[0].payload.facts ?? '', 'the first step has no results to read').not.toContain('WHAT THE LOOK-UPS FOUND');
   expect(calls[1].payload.facts, 'the second step is given what the look-up found').toContain('WHAT THE LOOK-UPS FOUND'); expect(calls[1].payload.facts).toContain(title); expect(JSON.stringify(calls[1]), 'no contact detail or pay goes with it').not.toMatch(/@|\+91|\bCTC\b|\bLPA\b/i);
   await expect(box.locator('.chat-card').last().locator('.chat-row').filter({ hasText: title })).toHaveCount(1); // the real rows are still shown under the view
   expect((await db.from('v_mandate_overview').select('urgency').like('title', `${T}%`).single()).data!.urgency, 'the chat changed nothing').toBe('Critical');
