@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
   const cfg = config();
   if (req.method === 'GET') { // health: no secrets. A signed-in user also sees how many of the day's free requests are left (a count, nothing else).
     let allow: { used: number; limit: number } | null = null;
-    if (cfg?.env.provider === 'openrouter' && req.headers.get('Authorization')) { const { data: hu } = await userClient(req).auth.getUser(); if (hu?.user) allow = await allowance(cfg.env.openrouterKey); }
+    if (cfg?.env.provider === 'openrouter' && req.headers.get('Authorization')) { try { const { data: hu } = await userClient(req).auth.getUser(); if (hu?.user) allow = await allowance(cfg.env.openrouterKey); } catch { /* the health answer is still given, without the count */ } }
     return json({ ai: !!cfg, provider: cfg?.env.provider ?? null, model: cfg ? (cfg.env.provider === 'anthropic' ? cfg.claudeModel : cfg.env.models?.length ? cfg.env.models.slice(0, 3) : 'automatic free list') : null, allowance: allow });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);

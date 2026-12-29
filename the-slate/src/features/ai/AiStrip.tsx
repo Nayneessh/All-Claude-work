@@ -48,7 +48,7 @@ export function AiStrip({ page }: { page: StripPage }) {
       <span className="ai-strip-l"><Icon n="spark" size={15} /> <b>AI</b></span>
       <span className="ai-strip-t">{s.lead}</span>
       <span className="ai-strip-c">{s.chips.map((c) => <button key={c.label} type="button" className="chip gold ai-chip" title={c.ai ? 'Asks the AI (one free request)' : 'Answered at once from your records'} onClick={() => askAssistant(c.q)}>{c.label}</button>)}</span>
-      <span className="ai-strip-n tiny muted" role="status">{h.data && !h.data.ai ? 'AI not switched on — quick answers only' : left !== null ? `${left} of ${h.data!.allowance!.limit} free AI requests left today` : ''}</span>
+      <span className="ai-strip-n tiny" role="status">{h.data && !h.data.ai ? 'AI not switched on — quick answers only' : left !== null ? `${left} of ${h.data!.allowance!.limit} free AI requests left today` : ''}</span>
     </section>
   );
 }
