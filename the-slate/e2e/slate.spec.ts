@@ -280,6 +280,44 @@ test('AI strip: every working page says what the AI can do there; a chip asks th
   } finally { await db.from('candidates').delete().eq('id', cid); }
 });
 
+test('chat box: an offer brief is worked out by code — with a candidate page open it is not mistaken for interview prep, nothing goes to the AI, the figures are right and the draft can be copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const db = await dbClient(); const calls: unknown[] = [];
+  await page.route('**/functions/v1/slate-ai', async (route) => {
+    const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    calls.push(req.postDataJSON()); return json({ task: 'chat', result: { reply: 'The AI should not have been asked.', tools: [] }, meta: { provider: 'openrouter', model: 'mock', unverified: 0, repaired: false } });
+  });
+  const cname = `${TA} Chetan Offer`; await db.rpc('slate_save_candidate', { p: { name: cname, email: `chetan.offer.${Date.now()}@example.com`, phone: '+91 98200 66666' } });
+  const cid = (await db.from('candidates').select('id').eq('name', cname).single()).data!.id as string;
+  const brief = `I want you to prepare an offer proposal. Details below.\n1. The company has a rule of 75% fixed CTC and 25% variable CTC\n2. Only 60% of the fixed CTC is given in ESOPs vested over 3 years eaqually\n3. The candidate is currently drawing 1.78 Crore slipt as 1.43 Crore fixed and 34 Lac variale.\n4. Our budget is 1.80 Crore (fixed + variable) ESOPs over and above.\n5. Think and create a lucrative offer out of this information.`;
+  try {
+    await page.goto(`/talent/${cid}`); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' });
+    await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click();
+    // the chip asks for the details, with an example, and costs nothing
+    await page.getByRole('region', { name: 'AI shortcuts for this page' }).getByRole('button', { name: 'Prepare an offer' }).click(); await expect(box.getByText(/I still need the budget/)).toBeVisible(); await expect(box.getByText(/Budget 1\.80 Crore/).first()).toBeVisible();
+    // the brief itself, typed with the candidate's page open
+    const input = box.getByLabel('Ask a question'); await input.fill(brief); await input.press('Enter');
+    await expect(box.getByText('Offer proposal worked out: fixed 1.35 Cr, variable 45 Lac, ESOPs 27 Lac a year — 2.07 Cr a year in all.', { exact: false })).toBeVisible();
+    await expect(box.getByText(/Interview prep for/i), 'not mistaken for interview prep').toHaveCount(0); expect(calls, 'the arithmetic and the card are the app\'s, not the AI\'s').toHaveLength(0);
+    const card = box.locator('.chat-card').filter({ has: page.locator('.chat-rows') }).last();
+    await expect(card).toContainText('Fixed'); await expect(card).toContainText('1.35 Cr'); await expect(card).toContainText('1.43 Cr'); await expect(card).toContainText('−8 Lac (−5.59%)'); await expect(card).toContainText('+11 Lac (+32.35%)'); await expect(card).toContainText('2.07 Cr'); await expect(card).toContainText('81 Lac');
+    await expect(box.getByText('The problem to fix before you send it')).toBeVisible(); await expect(box.getByText(/1\.43 Cr fixed, 37 Lac variable \(79\.44 \/ 20\.56\)/)).toBeVisible(); await expect(box.getByText(/one-time joining bonus of 8 Lac/)).toBeVisible();
+    await expect(box.getByText(/add up to 1\.77 Cr/)).toBeVisible(); await expect(box.getByText('Worked out by the app from the figures you gave — no AI, nothing sent anywhere')).toBeVisible();
+    // the draft is addressed to the candidate and copies as text, without their current pay
+    const draftCard = box.locator('.chat-sec').filter({ hasText: 'Draft message to the candidate' }); await draftCard.getByRole('button', { name: 'Copy all' }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText()); expect(copied).toContain(`Hi ${TA},`); expect(copied).toContain('Fixed pay: 1.35 Cr a year'); expect(copied).toContain('27 Lac a year'); expect(copied).not.toMatch(/1\.43|1\.77|1\.78|34 Lac/);
+    // later AI questions never carry the pay figures
+    const history = await page.evaluate(() => document.body.innerText); expect(history).toContain('Offer proposal worked out');
+    // readable, night and day
+    await page.waitForTimeout(400); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the offer card is readable at night').toEqual([]);
+    await page.getByRole('button', { name: 'Switch to day mode' }).click(); await page.waitForTimeout(400); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'and by day').toEqual([]);
+    await page.screenshot({ path: 'test-results/shots/chat-offer-day.png', fullPage: false }); await page.getByRole('button', { name: 'Switch to night mode' }).click();
+    // "offered", "offers" and advice questions are not offer requests: a plain list still answers as before
+    await input.fill('list candidates who are offered'); await input.press('Enter'); await expect(box.getByText('Quick answer from your live data').last()).toBeVisible(); expect(calls).toHaveLength(0);
+  } finally { await db.from('candidates').delete().eq('id', cid); }
+});
+
 test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
   const db = await dbClient(); const { M, mid } = await sortIds(db);
   await page.goto(`/mandates/${mid}`); await expect(page.locator('table.t tbody tr')).toHaveCount(4);

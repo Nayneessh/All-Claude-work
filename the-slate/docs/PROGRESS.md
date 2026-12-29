@@ -28,3 +28,6 @@ What is left is yours: `docs/HANDOVER.md` §2.
 - **The day's free requests** shown in the strip, the assistant and Settings (function `slate-ai` v7; OpenRouter's own count).
 - Found by the tests and fixed: sorting by *Date added* / *Last updated* compared database times as text with "numbers as numbers", so two things made in the same second could swap; the stored-result screens test and the engine name (`fit-5`) test were stale.
 - Verified: type-check, 825 unit and database tests, 67 browser tests on the exact build that was promoted (desktop, phone, limited-access profile, AI screens), a live run of the job-description read, CV deep read and call guide on real free models through the real buttons, security smoke 57/57, contrast audit clean in night and day.
+
+## 29 Dec 2026 (later) — offer proposals
+- *"Prepare an offer proposal …"* used to be answered with interview prep for the candidate on screen (the word "prepare" was caught by the instant reader before the AI was asked) — it was not the AI model. Now an offer brief is recognised first and **worked out by code**: fixed / variable by the company rule, ESOP grant and yearly vesting, the comparison with what the candidate draws now, the fixed-pay problem and three ways to solve it, talking points, a draft message with *Copy all*, and the checks. `docs/CHAT.md`, "Offer proposals".

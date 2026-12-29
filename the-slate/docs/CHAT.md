@@ -34,6 +34,23 @@ Each working page starts with a thin gold strip: **AI · Ask the AI about this p
 
 **The day's free requests.** The assistant's header and the strip show *N of 50 free AI requests left today* (OpenRouter's own count, read by the `slate-ai` health call for a signed-in user only; nothing else about the account is shown). Instant answers cost nothing; a free-form message, a chip marked as AI, a job-description read, a CV read and a call guide cost one each (a busy model that is retried can cost a little more). Buying $10 of OpenRouter credit once raises the free allowance to 1,000 a day.
 
+## Offer proposals — worked out by code, not by the AI
+
+Type (or press **Prepare an offer** on a candidate page and follow the example) something like:
+
+```
+Prepare an offer proposal. Budget 1.80 Crore (fixed + variable), 75% fixed and 25% variable.
+ESOPs are 60% of the fixed pay, vesting equally over 3 years, over and above the budget.
+The candidate draws 1.78 Crore: 1.43 Crore fixed and 34 Lac variable.
+```
+
+Any wording works (typos too; amounts need a unit: Cr, Crore, Lac, LPA). You get one card, in a second, with **no AI request**:
+- **The offer within the rules** — fixed, variable, cash CTC, the ESOP grant and what vests each year, the total a year and over the vesting years — set against what the candidate draws now, row by row, in Lac / Cr and %. (For the example: fixed 1.35 Cr, variable 45 Lac, ESOPs 81 Lac = 27 Lac a year, total 2.07 Cr a year.)
+- **The problem to fix** when the rule pays a lower FIXED amount than they draw now (here 8 Lac lower): fixed pay at parity (needs approval: same cash cost, outside the split), a one-time joining bonus equal to the gap, or a guaranteed first-year variable.
+- **How to put it to the candidate**, a **draft message** (first name and the one live role if their page is open; never their current pay) with *Copy all*, and **Check before you send** (what was assumed, a mismatch such as 143 + 34 ≠ 178, what ESOP value depends on).
+
+Why code and not the AI: a free language model cannot be trusted to split 1.80 Cr by 75 / 25 or to notice a fixed-pay cut; and the figures — the candidate's pay — must stay on your screen. The card is not added to what later AI questions can see. If something is missing the assistant says exactly what ("I still need the budget…") instead of guessing. Words such as "offered" or "offers", or a question like "how do I handle a counter-offer?", are not offer requests. Code: `src/domain/offer.ts` (the sums and the reading), `src/domain/chat/offerCard.ts` (the card).
+
 ## Adding tasks — several at once
 
 Type one task per line as **Task name - Time - Effort - Category**:

@@ -7,7 +7,9 @@ import { confidentialNames, gatherFacts } from '../../domain/chat/facts';
 import { execCall, type ChatData, type ExecEnv, type Focus, type Outcome, type PendingAction } from '../../domain/chat/exec';
 import { routeIntent } from '../../domain/chat/intents';
 import { routeQuestion } from '../../domain/chat/router';
+import { offerResult } from '../../domain/chat/offerCard';
 import { readTaskLines } from '../../domain/chat/taskLines';
+import { asksForOffer, readOfferBrief } from '../../domain/offer';
 import { digestOf, runTool, type ToolCtx, type ToolResult } from '../../domain/chat/tools';
 import { DIFFICULTIES, type ConfigOption } from '../../domain/types';
 import { AiError, runAi } from '../ai/aiClient';
@@ -16,7 +18,7 @@ import type { ChatPlan } from '../../../supabase/functions/slate-ai/chat';
 
 export type ActionState = 'pending' | 'saving' | 'done' | 'cancelled' | 'failed';
 export interface ChatAction { action: PendingAction; state: ActionState; note?: string }
-export interface ChatItem { id: number; role: 'user' | 'assistant'; text: string; results: ToolResult[]; actions?: ChatAction[]; via?: 'quick' | 'ai'; note?: string; failed?: boolean }
+export interface ChatItem { id: number; role: 'user' | 'assistant'; text: string; results: ToolResult[]; actions?: ChatAction[]; via?: 'quick' | 'ai' | 'calc'; note?: string; failed?: boolean }
 export const HELP = 'I can look things up and prepare changes for you to confirm. Try: “show the dashboard”, “list all open mandates”, “keywords for <mandate>”, “prep me for my call with <candidate>”, “my tasks today”, or add tasks like “Call Rahul - 4pm - easy - Calls”.';
 export const MAX_INPUT = 4000; const KEEP_TURNS = 8;
 const pointsOf = (d: string | null) => DIFFICULTIES.find((x) => x.value === (d ?? 'moderate'))?.points ?? 10;
@@ -60,6 +62,11 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
         if (!lines.tasks.length) { show(q, [], 'quick', 'I could not find a task in that. Write them one per line as “Task name - Time - Effort - Category”, for example “Call Rahul - 4pm - easy - Calls”.'); return; }
         show(q, [{ kind: 'action', action: { kind: 'add_tasks', tasks: lines.tasks, skipped: lines.skipped } }], 'quick'); return;
       }
+      // 1b. an offer to work out: the arithmetic is done by code (never by the AI, which cannot be trusted to add), and the figures — the candidate's pay — stay on this screen
+      if (asksForOffer(q)) {
+        const result = offerResult(readOfferBrief(q), await offerWho(env)); add({ role: 'assistant', text: result.summary, results: [result], via: 'calc' });
+        history.current = [...history.current, { role: 'user' as const, content: '(asked for an offer proposal; the figures stay on this screen)' }, { role: 'assistant' as const, content: '(an offer proposal was worked out on screen; its figures are not shared)' }].slice(-KEEP_TURNS); return;
+      }
       // 2. things the chat understands without any AI
       const intent = routeIntent(q, env.ctx, env.focus); const routed = routeQuestion(q, env.ctx);
       const direct = async (note?: string) => {
@@ -93,6 +100,15 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
   const cancel = useCallback((id: number, i: number) => patch(id, i, { state: 'cancelled' }), []);
   const clear = useCallback(() => { setItems([]); history.current = []; }, []);
   return { items, busy, send, clear, confirm, cancel };
+}
+
+/** Who an offer is for: the first name and the one live role of the candidate whose page is open (both optional — the draft then shows [Name] and [role]). */
+async function offerWho(env: ExecEnv): Promise<{ first: string | null; role: string | null }> {
+  const id = env.focus.candidateId; if (!id) return { first: null, role: null };
+  const rows = env.ctx.pipeline.filter((p) => p.candidate_id === id); const name = rows[0]?.name ?? (await env.data.candidateBasic?.(id).catch(() => null))?.name ?? null;
+  const live = rows.filter((r) => r.status === 'active' || r.status === 'on_hold' || r.status === 'selected' || r.status === 'offered');
+  const row = env.focus.mandateId ? rows.find((r) => r.mandate_id === env.focus.mandateId) : live.length === 1 ? live[0] : rows.length === 1 ? rows[0] : null;
+  return { first: name ? name.split(/\s+/)[0] : null, role: row?.mandate_title ?? null };
 }
 
 // ------------------------------------------------------------------------------------------------ the AI planner

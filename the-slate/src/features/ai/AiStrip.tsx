@@ -31,6 +31,7 @@ export const STRIP: Record<StripPage, { lead: string; chips: StripChip[] }> = {
     { label: 'Prep me for the call', q: 'Prep me for my call with this candidate', ai: false },
     { label: 'Write a follow-up', q: 'Write a short WhatsApp follow-up to this candidate after our first call.', ai: true },
     { label: 'Write a submission note', q: 'Write a short note to submit this candidate to the client.', ai: true },
+    { label: 'Prepare an offer', q: 'Prepare an offer proposal', ai: false },
     { label: 'Give me an honest read', q: 'Give me an honest read on this candidate: strengths, gaps, and whether I should submit them.', ai: true }] },
   slate: { lead: 'Ask the AI about your day', chips: [
     { label: 'Plan my day', q: 'Plan my day: put my tasks for today in a sensible order with times.', ai: true },

@@ -82,7 +82,7 @@ function Bubble({ it, onGo, onConfirm, onCancel }: { it: ChatItem; onGo: () => v
         <div className="chat-text">{it.text}</div>
         {it.results.map((r, i) => <Result key={i} r={r} onGo={onGo} said={it.text} />)}
         {it.actions?.map((a, i) => <ActionCard key={i} a={a} onConfirm={() => onConfirm(i)} onCancel={() => onCancel(i)} />)}
-        {it.via && <div className="tiny muted chat-via">{it.via === 'ai' ? 'AI-planned · figures come from your live data' : 'Quick answer from your live data'}{it.via === 'ai' && it.text.trim().length > 30 && <button type="button" className="btn sm chat-copy" onClick={() => void copyText(it.text)} title="Copy this reply, ready to paste" aria-label="Copy this reply">Copy</button>}</div>}
+        {it.via && <div className="tiny muted chat-via">{it.via === 'ai' ? 'AI-planned · figures come from your live data' : it.via === 'calc' ? 'Worked out by the app from the figures you gave — no AI, nothing sent anywhere' : 'Quick answer from your live data'}{it.via === 'ai' && it.text.trim().length > 30 && <button type="button" className="btn sm chat-copy" onClick={() => void copyText(it.text)} title="Copy this reply, ready to paste" aria-label="Copy this reply">Copy</button>}</div>}
       </div>
     </div>
   );

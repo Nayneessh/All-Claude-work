@@ -3,6 +3,7 @@ import { withClocks } from '../../domain/analytics';
 import { mandate, pipeline } from '../../domain/fixtures';
 import { routeIntent } from '../../domain/chat/intents';
 import { routeQuestion } from '../../domain/chat/router';
+import { asksForOffer } from '../../domain/offer';
 import { STRIP, type StripPage } from './AiStrip';
 
 const mandates = withClocks([mandate({ id: 'a', title: 'VP Sales', company_name: 'Acme', location: 'Mumbai' })], { today: '2026-12-29', inactivityDays: 5 });
@@ -16,7 +17,7 @@ describe('the AI strip on each page', () => {
   });
   it('a chip marked "answered at once" is understood by the app itself; one marked AI goes to the AI (so the label never lies)', () => {
     for (const [page, s] of Object.entries(STRIP) as [StripPage, (typeof STRIP)[StripPage]][]) for (const c of s.chips) {
-      const intent = routeIntent(c.q, ctx, focusOf(page)); const routed = routeQuestion(c.q, ctx); const instant = !!(intent?.exact || (!intent && routed?.exact));
+      const intent = routeIntent(c.q, ctx, focusOf(page)); const routed = routeQuestion(c.q, ctx); const instant = !!(intent?.exact || (!intent && routed?.exact)) || asksForOffer(c.q);
       expect(instant, `${page}: “${c.label}” (${c.q})`).toBe(!c.ai);
     }
   });
