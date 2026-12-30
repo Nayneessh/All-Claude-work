@@ -4,7 +4,7 @@ import type { Payload, Task } from '../../../supabase/functions/slate-ai/logic';
 /** The AI reader: the `slate-ai` edge function. The keys live only in Supabase secrets; the browser never sees them and cannot send its own instructions. */
 /** What a failure says to the recruiter: plain words by kind, never the name of a service or a model (the server's own wording is not shown). */
 const SAY: Record<string, string> = {
-  no_key: 'The AI is not switched on yet. The built-in screening still works.', bad_key: 'The AI service could not be reached with the key on the server. Please tell the administrator.', no_credit: 'The AI service is out of balance. Please tell the administrator.',
+  no_key: 'The AI reader is not switched on yet. The built-in screening still works.', bad_key: 'The AI service could not be reached with the key on the server. Please tell the administrator.', no_credit: 'The AI service is out of balance. Please tell the administrator.',
   no_endpoint: 'No AI is available under the current privacy setting. Please tell the administrator.', quota: 'Today\'s AI allowance is used up. It renews tomorrow.', busy: 'The AI is busy just now. Try again in a minute.', timeout: 'The AI took too long. Try again.',
   rate: 'Too many AI requests in a short time — wait a minute.', bad_answer: 'The AI\'s answer could not be used. Try again in a minute.', too_long: 'This is longer than the AI can read in one go. Shorten it a little or split it.', upstream: 'The AI did not answer. Try again in a minute.', network: 'Could not reach the AI — check your connection.',
 };
