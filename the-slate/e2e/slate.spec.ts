@@ -377,7 +377,7 @@ test('long texts: a comment of 12,000 characters (about 2,000 words) is accepted
     expect((await box.inputValue()).length, 'the box takes all of it').toBe(12_000); await page.getByRole('button', { name: 'Add comment' }).click(); await expect(page.getByText('Comment added').first()).toBeVisible();
     await expect.poll(async () => ((await db.from('comments').select('body').eq('candidate_id', cid)).data ?? []).map((r) => r.body.length)).toEqual([12_000]); expect((await db.from('comments').select('body').eq('candidate_id', cid).single()).data!.body, 'saved word for word').toBe(one);
     // a mandate's comment
-    const two = longText(9_000, 'M'); await page.goto(`/mandates/${mid}`); const mbox = page.getByPlaceholder(/^Add a comment/); await mbox.fill(two); expect((await mbox.inputValue()).length).toBe(9_000);
+    const two = longText(9_000, 'M'); await page.goto(`/mandates/${mid}`); await page.getByRole('tab', { name: /Comments/ }).click(); const mbox = page.getByPlaceholder(/^Add a comment/); await mbox.fill(two); expect((await mbox.inputValue()).length).toBe(9_000);
     await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(page.getByText('Comment added').first()).toBeVisible();
     await expect.poll(async () => ((await db.from('comments').select('body').eq('mandate_id', mid).is('candidate_id', null)).data ?? []).map((r) => r.body.length)).toEqual([9_000]);
     // a call finding of 6,000 characters (the database used to refuse anything over 4,000)
