@@ -364,7 +364,7 @@ test('chat box: a question that asks for a view is answered in two steps — the
 
 test('long texts: a comment of 12,000 characters (about 2,000 words) is accepted and saved whole — on a candidate and on a mandate — and the chat takes a long message; nothing is cut at a few thousand characters', async ({ page }) => {
   const db = await dbClient(); const stamp = `${TA} Long`;
-  const longText = (n: number, tag: string) => Array.from({ length: Math.ceil(n / 62) }, (_, i) => `${tag} note ${String(i).padStart(4, '0')}: notice period and pay were discussed.`).join(' ').slice(0, n);
+  const longText = (n: number, tag: string) => Array.from({ length: Math.ceil(n / 40) }, (_, i) => `${tag} note ${String(i).padStart(5, '0')}: notice period and pay were discussed.`).join(' ').slice(0, n);
   const sent: { payload: { question: string } }[] = [];
   await page.route('**/functions/v1/slate-ai', (route) => { const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
