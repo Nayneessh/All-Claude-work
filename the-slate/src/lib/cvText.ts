@@ -17,8 +17,8 @@ export function cvKind(fileName: string, mime?: string): CvKind | null {
   return null;
 }
 
-const MAX_PAGES = 8; // identity, contact and the latest jobs are on the first pages; later pages only slow things down
-const TIMEOUT_MS = 25_000;
+const MAX_PAGES = 150; // every page is read (a CV or a job description is never cut at an early page); the limit only stops a runaway file
+const TIMEOUT_MS = 90_000;
 
 /** The slice of pdf.js we use (kept structural so tests can pass the Node build). */
 export interface PdfJsLike {

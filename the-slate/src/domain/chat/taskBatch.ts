@@ -21,7 +21,7 @@ const clockMin = (h: string, m: string | undefined, ap: string | undefined, need
 };
 const MARKED = (line: string) => line.trim().replace(/\s+/g, ' ') !== stripMarker(line);
 const INTRO_WORD = /\b(tasks?|slate|schedule|calendar|to-?dos?|planner|agenda)\b/i;
-const MAX_TASKS = 50; const MAX_TITLE = 200;
+const MAX_TASKS = 200; const MAX_TITLE = 200;
 
 export function readTaskBatch(text: string, today: DateStr): TaskBatch | null {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean); if (lines.length < 3) return null;

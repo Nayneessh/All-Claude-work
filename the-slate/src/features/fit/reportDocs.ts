@@ -28,10 +28,10 @@ export function builtInBlocks(r: FitResult, o: BuiltInOpts): Block[] {
   return b;
 }
 
-export interface AiOpts { who: string; mandate: string; engineScore?: number | null; model?: string; readOn?: string; guide?: CallGuide | null }
+export interface AiOpts { who: string; mandate: string; engineScore?: number | null; readOn?: string; guide?: CallGuide | null }
 export function aiBlocks(r: FitReading, o: AiOpts): Block[] {
   const tone = BAND_TONE[r.band ?? r.verdict] ?? 'gold'; const held = shownConfidence(r.confidence, o.engineScore, r.rubric_score); const conf = held.level;
-  const b: Block[] = [{ t: 'title', text: `${o.who} — AI deep read`, sub: `for ${o.mandate}${o.readOn ? ` · read ${o.readOn}` : ''}${o.model ? ` by ${o.model}` : ''} · a second opinion beside the built-in score` },
+  const b: Block[] = [{ t: 'title', text: `${o.who} — AI deep read`, sub: `for ${o.mandate}${o.readOn ? ` · read ${o.readOn}` : ''} · a second opinion beside the built-in score` },
     { t: 'tiles', items: [{ label: `AI score from the checked rubric${r.band ? ` — ${r.band}` : ''}`, value: r.rubric_score == null ? '—' : String(r.rubric_score), tone }, { label: 'AI overall impression', value: String(r.holistic_score) }, ...(o.engineScore != null ? [{ label: 'built-in score', value: String(o.engineScore) }] : []), { label: `confidence in this read${held.cappedBy ? ' (held down)' : ''}`, value: conf, tone: conf === 'high' ? 'green' as Tone : conf === 'low' ? 'red' as Tone : 'gold' as Tone }] }];
   if (r.confidence_note) b.push({ t: 'p', text: r.confidence_note, muted: true });
   if (held.cappedBy) b.push({ t: 'p', text: `Held down to ${conf}: ${held.cappedBy}.` });

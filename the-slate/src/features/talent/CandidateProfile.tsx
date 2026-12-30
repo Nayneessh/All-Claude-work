@@ -128,7 +128,7 @@ export default function CandidateProfile() {
         <Tabs value={tab} onChange={setTab} tabs={[{ value: 'timeline', label: 'History & comments' }, { value: 'fit', label: 'Fit & screening' }, { value: 'rounds', label: 'Interviews' }, { value: 'documents', label: `Documents (${files.data?.length ?? 0})` }, { value: 'checklist', label: 'Checklist' }]} />
         {tab === 'timeline' && (
           <div className="stack">
-            <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" maxLength={4000} /></div>
+            <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /></div>
               <button className="btn primary" disabled={busy || !comment.trim() || !primary} title={!primary ? 'Link the candidate to a mandate to comment' : ''} onClick={async () => { await run(() => api.addComment({ mandateId: primary!.mandate_id, candidateId: c.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add comment</button></div>
             {timeline.length === 0 ? <Empty title="No history yet" /> : <div className="timeline">{timeline.map((t, i) => t.kind === 'c'
               ? <div key={i} className="tl-item c-grey"><div style={{ whiteSpace: 'pre-wrap' }}>{t.body}</div><div className="row"><span className="tiny muted">Comment · {fmtDateTime(t.at, settings.timezone)}</span>{!isMember && <button className="btn xs danger-ghost right" onClick={() => removeComment(t.id!)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button>}</div></div>
@@ -169,7 +169,7 @@ function RoundDialog({ value, onClose, onSave }: { value?: Round; onClose: () =>
         <Field label="Status"><Select value={r.status} onChange={(e) => set('status', e.target.value)} options={ROUND_STATUS} /></Field>
         <Field label="Date"><TextInput type="date" value={r.date} onChange={(e) => set('date', e.target.value)} /></Field><Field label="Time"><TextInput type="time" value={r.time} onChange={(e) => set('time', e.target.value)} /></Field>
         <Field label="Panel"><TextInput value={r.panel} onChange={(e) => set('panel', e.target.value)} maxLength={160} /></Field><Field label="Mode"><TextInput value={r.mode} onChange={(e) => set('mode', e.target.value)} maxLength={60} placeholder="In person / video" /></Field>
-        <Field label="Feedback" full><TextArea rows={3} value={r.feedback} onChange={(e) => set('feedback', e.target.value)} maxLength={2000} /></Field>
+        <Field label="Feedback" full><TextArea rows={3} value={r.feedback} onChange={(e) => set('feedback', e.target.value)} /></Field>
       </div>
     </Modal>
   );

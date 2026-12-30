@@ -48,7 +48,7 @@ describe('what is and is not a request to add tasks', () => {
   it('a line with no name is skipped, and the rest still go through', () => {
     const r = read('Add tasks:\n- 4pm - easy - Calls\nCall Dev - 5pm - easy - Calls')!; expect(r.tasks.map((t) => t.title)).toEqual(['Call Dev']); expect(r.skipped).toHaveLength(1);
   });
-  it('no more than 50 tasks from one message', () => { const r = read(`Add tasks:\n${Array.from({ length: 60 }, (_, i) => `Task ${i} - 4pm - easy - Calls`).join('\n')}`)!; expect(r.tasks).toHaveLength(50); expect(r.skipped).toHaveLength(10); });
+  it('up to 200 tasks from one message, a runaway paste is stopped there', () => { const r = read(`Add tasks:\n${Array.from({ length: 210 }, (_, i) => `Task ${i} - 4pm - easy - Calls`).join('\n')}`)!; expect(r.tasks).toHaveLength(200); expect(r.skipped).toHaveLength(10); });
 });
 describe('matching a typed category to the list', () => {
   it('exact, prefix and containing', () => { expect(matchCategory('sourcing', CATS)).toBe('Sourcing'); expect(matchCategory('Interview', CATS)).toBe('Interviews'); expect(matchCategory('admin work', CATS)).toBe('Admin'); expect(matchCategory('x', CATS)).toBeNull(); expect(matchCategory('Calls', [])).toBeNull(); });

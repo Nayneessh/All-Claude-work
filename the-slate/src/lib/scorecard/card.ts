@@ -10,7 +10,7 @@ export const PAGE_W = 595.28; export const PAGE_H = 841.89;
 /** Pixels per point: 200 dpi, sharp enough to print. */
 export const SCALE = 200 / 72;
 export const FONT = '"Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif';
-export const MAX_TRANSCRIPT = 120_000; export const MAX_NOTE = 1500;
+export const MAX_TRANSCRIPT = 1_000_000; export const MAX_NOTE = 50_000;
 
 export interface ScorecardInput {
   name: string; designation?: string | null; company?: string | null; location?: string | null;

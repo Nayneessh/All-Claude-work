@@ -17,7 +17,7 @@ export interface TaskLines { tasks: ChatTask[]; skipped: { line: string; why: st
 
 const SEP = /\s+[-–—]\s+|\s*\|\s*|\t+/;
 const EFFORT_ONLY = /^(?:(extra[\s_-]*focus|focus|easy|moderate)(?:\s+effort)?|(low|light|quick)|(medium|normal|regular)|(high|heavy|deep))$/i;
-const MAX_TASKS = 50; const MAX_TITLE = 200;
+const MAX_TASKS = 200; const MAX_TITLE = 200;
 
 export function effortOf(part: string): Difficulty | null {
   const m = part.trim().replace(/\s+/g, ' ').match(EFFORT_ONLY); if (!m) return null;

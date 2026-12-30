@@ -246,7 +246,7 @@ test('AI strip: every working page says what the AI can do there; a chip asks th
     const strip = page.getByRole('region', { name: 'AI shortcuts for this page' }); const vp = page.viewportSize()!; void vp;
     for (const path of ['/', '/mandates', `/mandates/${m.id}`, '/talent', `/talent/${cid}`, '/slate', '/sop']) {
       await page.goto(path); await expect(strip, `the AI strip is on ${path}`).toBeVisible(); expect(await strip.locator('.ai-chip').count(), path).toBeGreaterThanOrEqual(2);
-      await expect(strip, `${path}: the free requests left today are shown`).toContainText('47 of 50 free AI requests left today');
+      await expect(strip, `${path}: the AI requests left today are shown`).toContainText('AI requests left today: 47 of 50');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} has no sideways scroll`).toBeLessThanOrEqual(1);
     }
     await page.goto('/settings'); await expect(strip, 'Settings has no strip').toHaveCount(0);
@@ -263,7 +263,7 @@ test('AI strip: every working page says what the AI can do there; a chip asks th
     const notice = box.getByRole('group', { name: 'Use the AI?' }); await expect(notice).toBeVisible(); expect(calls, 'nothing is sent before the choice').toHaveLength(0);
     await notice.getByRole('button', { name: 'Use the AI' }).click();
     await expect(box.getByText(/Dear client, we have screened/)).toBeVisible(); expect(calls).toHaveLength(1);
-    await expect(box.getByText(/47 of 50 free AI requests left today/)).toBeVisible();
+    await expect(box.getByText(/AI requests left today: 47 of 50/)).toBeVisible();
     // the records it may write from: this mandate and its (no) candidates — and nothing private
     const sent = calls[0].payload; expect(sent.question).toBe('Write a short update for the client on this mandate.'); expect(sent.focus).toMatch(/mandate/); expect(sent.facts ?? '').toContain(title);
     expect(sent.facts, 'the page records are sent').toMatch(/THE MANDATE ON SCREEN/); expect(JSON.stringify(sent), 'no contact detail, pay or notice goes to the AI').not.toMatch(/@|\+91|98200|\bCTC\b|\bLPA\b|notice period/i);
@@ -360,6 +360,37 @@ test('chat box: a question that asks for a view is answered in two steps — the
   expect(calls[1].payload.facts, 'the second step is given what the look-up found').toContain('WHAT THE LOOK-UPS FOUND'); expect(calls[1].payload.facts).toContain(title); expect(JSON.stringify(calls[1]), 'no contact detail or pay goes with it').not.toMatch(/@|\+91|\bCTC\b|\bLPA\b/i);
   await expect(box.locator('.chat-card').last().locator('.chat-row').filter({ hasText: title })).toHaveCount(1); // the real rows are still shown under the view
   expect((await db.from('v_mandate_overview').select('urgency').like('title', `${T}%`).single()).data!.urgency, 'the chat changed nothing').toBe('Critical');
+});
+
+test('long texts: a comment of 12,000 characters (about 2,000 words) is accepted and saved whole — on a candidate and on a mandate — and the chat takes a long message; nothing is cut at a few thousand characters', async ({ page }) => {
+  const db = await dbClient(); const stamp = `${TA} Long`;
+  const longText = (n: number, tag: string) => Array.from({ length: Math.ceil(n / 62) }, (_, i) => `${tag} note ${String(i).padStart(4, '0')}: notice period and pay were discussed.`).join(' ').slice(0, n);
+  const sent: { payload: { question: string } }[] = [];
+  await page.route('**/functions/v1/slate-ai', (route) => { const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    sent.push(req.postDataJSON()); return json({ task: 'chat', result: { reply: 'Read it all.', tools: [] }, meta: { provider: 'openrouter', model: 'mock-model:free', unverified: 0, repaired: false } }); });
+  const mid = (await db.rpc('slate_save_mandate', { p: { title: `${stamp} CFO`, company: `${stamp} Corp` } })).data as string;
+  const cid = (await db.rpc('slate_save_candidate', { p: { name: `${stamp} Person`, mandate_id: mid } })).data as string;
+  try {
+    // a candidate's comment: 12,000 characters (it was cut at 4,000)
+    const one = longText(12_000, 'C'); await page.goto(`/talent/${cid}`); const box = page.getByPlaceholder('Add a comment…'); await box.fill(one);
+    expect((await box.inputValue()).length, 'the box takes all of it').toBe(12_000); await page.getByRole('button', { name: 'Add comment' }).click(); await expect(page.getByText('Comment added').first()).toBeVisible();
+    await expect.poll(async () => ((await db.from('comments').select('body').eq('candidate_id', cid)).data ?? []).map((r) => r.body.length)).toEqual([12_000]); expect((await db.from('comments').select('body').eq('candidate_id', cid).single()).data!.body, 'saved word for word').toBe(one);
+    // a mandate's comment
+    const two = longText(9_000, 'M'); await page.goto(`/mandates/${mid}`); const mbox = page.getByPlaceholder(/^Add a comment/); await mbox.fill(two); expect((await mbox.inputValue()).length).toBe(9_000);
+    await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(page.getByText('Comment added').first()).toBeVisible();
+    await expect.poll(async () => ((await db.from('comments').select('body').eq('mandate_id', mid).is('candidate_id', null)).data ?? []).map((r) => r.body.length)).toEqual([9_000]);
+    // a call finding of 6,000 characters (the database used to refuse anything over 4,000)
+    const ins = await db.from('screening_findings').insert({ candidate_id: cid, mandate_id: mid, key: 'q:notice', topic: 'Notice', kind: 'general', verdict: 'neutral', answer: longText(60_000, 'F') }); expect(ins.error?.message ?? '').not.toMatch(/check|violat/i);
+    // the chat takes a long message whole
+    await page.goto('/'); await page.getByRole('button', { name: /Open chat/ }).click(); const chat = page.getByRole('dialog', { name: 'Ask THE SLATE' });
+    await chat.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click();
+    const long = longText(30_000, 'Q'); const input = chat.getByLabel('Ask a question'); await input.fill(long); expect((await input.inputValue()).length, 'the chat box takes 30,000 characters').toBe(30_000); await input.press('Enter');
+    await expect(chat.getByText('Read it all.')).toBeVisible(); expect(sent, 'one request to the AI').toHaveLength(1); expect(sent[0].payload.question.length, 'the whole message is sent, not the first 1,200 characters').toBe(30_000); expect(sent[0].payload.question).toBe(long);
+    // nothing on screen names the service or the model: not in the chat, its notice or its footer
+    const shown = (await page.locator('body').innerText()).toLowerCase(); for (const word of ['openrouter', 'nemotron', 'mock-model', ':free', 'free ai', 'read by ']) expect(shown, `"${word}" is never shown`).not.toContain(word);
+    await expect(chat.getByRole('button', { name: /AI on/ })).toHaveAttribute('title', /external AI service/); await expect(chat).toContainText('AI requests left today: 47 of 50');
+  } finally { await db.rpc('slate_delete_candidate', { p_id: cid }); await db.rpc('slate_delete_mandate', { p_id: mid, p_with_candidates: false }); }
 });
 
 test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {

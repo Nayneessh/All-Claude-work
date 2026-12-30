@@ -49,7 +49,7 @@ Every question and every "probe" in the report has **Record what you found**. Af
 
 ## What it does not do — read this before trusting a number
 - **It is rules, not understanding.** It matches words (with plurals, abbreviations and synonyms from the built-in list). It cannot tell that "led a turnaround of a loss-making plant" implies cost control, cannot weigh the quality of a company, and a skill written in an unusual way may be missed. A listed skill that is *absent* from the CV may simply be unwritten — the report says so and turns it into a question.
-- **It reads only what the CV says.** Scanned or photographed CVs have no text and cannot be scored (the page says so). Only the first 8 pages are read.
+- **It reads only what the CV says.** Scanned or photographed CVs have no text and cannot be scored (the page says so). Up to 150 pages are read (every page of any real CV).
 - **Industry** is judged from sector words, not company names ("Hindustan Unilever" without the word FMCG will not count). Treat it as a hint.
 - **Calibrated on made-up cases** (a strong, a good, a partial, and two unrelated CVs against a CFO job; software and HR roles; thin JDs; messy dates): they rank in the right order and land in the right bands (`src/domain/scoring/scoring.test.ts`). It has not been validated against real hiring outcomes — **use it to rank and to prepare the call, not to reject people.** If a score looks wrong, the reasons show why; the vocabulary (`src/domain/scoring/vocab.ts`) is a plain list you can extend.
 - An **AI-assisted** reading (nuance, implied skills) is possible but would send the CV and JD text to a language-model service; it is **not** part of this release and would need your explicit go-ahead, a key and a consent step.

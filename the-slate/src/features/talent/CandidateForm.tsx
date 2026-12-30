@@ -157,7 +157,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
             <Field label="Additional benefits"><TextInput value={f.additional_benefits} onChange={(e) => set('additional_benefits', e.target.value)} maxLength={200} placeholder="Car, ESOPs, …" /></Field>
             <Field label="Notice period" missing={miss('notice_period')}><TextInput value={f.notice_period} onChange={(e) => set('notice_period', e.target.value)} maxLength={60} placeholder="e.g. 90 days" /></Field>
             <Field label="Open to relocate?"><div className="opt-row">{([['yes', 'Yes'], ['no', 'No'], ['', 'Not known']] as const).map(([v, l]) => <button key={l} type="button" className={`opt ${f.relocate === v ? 'on' : ''}`} onClick={() => set('relocate', v)}>{l}</button>)}</div></Field>
-            <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} maxLength={4000} /></Field>
+            <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
           </div>
         </div>)}
     </Modal>

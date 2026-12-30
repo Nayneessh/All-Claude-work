@@ -10,9 +10,9 @@ import { chatPrompt, MAX_FACTS, MAX_QUESTION, MAX_TURN, type ChatPlan } from './
 
 export const TASKS = ['jd', 'fit', 'call', 'chat'] as const;
 export type Task = (typeof TASKS)[number];
-export const MAX_DOC_CHARS = 24_000; // about 6,000 tokens: far more than any real CV or JD
-export const MAX_NOTES_CHARS = 6_000;
-export const MAX_CALL_CHARS = 14_000; // the recruiter's call notes and transcripts: about 3,500 tokens
+export const MAX_DOC_CHARS = 400_000; // about 100,000 tokens: a whole CV or job description, however long; only a runaway file is cut
+export const MAX_NOTES_CHARS = 200_000; // the recruiter's comments on a mandate
+export const MAX_CALL_CHARS = 300_000; // the recruiter's call notes and transcripts on a candidate
 
 // ---------------------------------------------------------------- results (what the model must return, and what the app shows)
 export type Importance = 'must' | 'important' | 'nice';
@@ -96,7 +96,7 @@ const ESC = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * analysis needs stay. This is done on the server, so it holds whatever the screen sends.
  */
 export function deidentify(text: string, mask: string[] = []): string {
-  let t = text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]')
+  let t = text.replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g, '[email]') // bounded, so one very long unbroken run of letters cannot make the scan slow
     .replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]').replace(/\b(?:linkedin|github|twitter|facebook|instagram)\.com\/\S*/gi, '[link]')
     .replace(/(?<![\d.])(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{2,5}\)?[\s-]?){2,4}\d{2,4}(?![\d.])/g, (m) => {
       // a phone number has 10 or more digits (8 or more after a +); a run of years such as "2018-2022" or "2019 2020 2021" is not one
@@ -138,20 +138,20 @@ const oneLevel = (v: string): string => (/\s\/\s.*\s\/\s/.test(v) ? '' : v);
 export function checkJd(raw: unknown, jdText: string, part: 'a' | 'b' | 'all' = 'all'): Checked<JdReading> {
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
   const doc = normalise(jdText); let unverified = 0;
-  const q = (v: unknown): { quote: string; found: boolean } => { const quote = str(v, 260); const found = quote ? quoteFound(quote, doc) : false; if (quote && !found) unverified++; return { quote, found }; };
+  const q = (v: unknown): { quote: string; found: boolean } => { const quote = str(v, 600); const found = quote ? quoteFound(quote, doc) : false; if (quote && !found) unverified++; return { quote, found }; };
   const kw = isObj(raw.keywords) ? raw.keywords : {};
   const v: JdReading = {
-    headline: str(raw.headline, 300), role_in_plain_words: str(raw.role_in_plain_words, 900),
-    seniority_read: { level: oneLevel(str(isObj(raw.seniority_read) ? raw.seniority_read.level : '', 80)), evidence: str(isObj(raw.seniority_read) ? raw.seniority_read.evidence : '', 300), note: str(isObj(raw.seniority_read) ? raw.seniority_read.note : '', 400) },
-    must_haves: arr(raw.must_haves, 14).filter(isObj).map((x) => ({ item: str(x.item, 240), why: str(x.why, 300), ...q(x.quote) })).filter((x) => x.item),
-    nice_to_haves: arr(raw.nice_to_haves, 12).filter(isObj).map((x) => ({ item: str(x.item, 240), ...q(x.quote) })).filter((x) => x.item),
-    hidden_requirements: arr(raw.hidden_requirements, 10).filter(isObj).map((x) => ({ item: str(x.item, 240), reasoning: str(x.reasoning, 400) })).filter((x) => x.item),
-    red_flags: arr(raw.red_flags, 10).filter(isObj).map((x) => ({ issue: str(x.issue, 200), detail: str(x.detail, 500), ...q(x.quote) })).filter((x) => x.issue),
-    talent_pools: arr(raw.talent_pools, 14).filter(isObj).map((x) => ({ kind: oneOf(x.kind, ['title', 'company', 'sector', 'other'] as const, 'other'), value: str(x.value, 160), why: str(x.why, 300) })).filter((x) => x.value),
-    keywords: { titles: strs(kw.titles, 24, 80), must_skills: strs(kw.must_skills, 30, 80), adjacent_skills: strs(kw.adjacent_skills, 30, 80), tools_and_standards: strs(kw.tools_and_standards, 30, 80), target_companies: strs(kw.target_companies, 30, 80), exclude: strs(kw.exclude, 20, 80) },
-    boolean_strings: strs(raw.boolean_strings, 4, 700),
-    screening_rubric: arr(raw.screening_rubric, 14).filter(isObj).map((x) => ({ criterion: str(x.criterion, 240), importance: oneOf(x.importance, ['must', 'important', 'nice'] as const, 'important'), how_to_verify: str(x.how_to_verify, 300) })).filter((x) => x.criterion),
-    questions_for_hiring_manager: strs(raw.questions_for_hiring_manager, 10, 300),
+    headline: str(raw.headline, 600), role_in_plain_words: str(raw.role_in_plain_words, 2400),
+    seniority_read: { level: oneLevel(str(isObj(raw.seniority_read) ? raw.seniority_read.level : '', 80)), evidence: str(isObj(raw.seniority_read) ? raw.seniority_read.evidence : '', 600), note: str(isObj(raw.seniority_read) ? raw.seniority_read.note : '', 1000) },
+    must_haves: arr(raw.must_haves, 30).filter(isObj).map((x) => ({ item: str(x.item, 600), why: str(x.why, 800), ...q(x.quote) })).filter((x) => x.item),
+    nice_to_haves: arr(raw.nice_to_haves, 30).filter(isObj).map((x) => ({ item: str(x.item, 600), ...q(x.quote) })).filter((x) => x.item),
+    hidden_requirements: arr(raw.hidden_requirements, 20).filter(isObj).map((x) => ({ item: str(x.item, 600), reasoning: str(x.reasoning, 1000) })).filter((x) => x.item),
+    red_flags: arr(raw.red_flags, 20).filter(isObj).map((x) => ({ issue: str(x.issue, 500), detail: str(x.detail, 1200), ...q(x.quote) })).filter((x) => x.issue),
+    talent_pools: arr(raw.talent_pools, 30).filter(isObj).map((x) => ({ kind: oneOf(x.kind, ['title', 'company', 'sector', 'other'] as const, 'other'), value: str(x.value, 300), why: str(x.why, 800) })).filter((x) => x.value),
+    keywords: { titles: strs(kw.titles, 60, 120), must_skills: strs(kw.must_skills, 60, 120), adjacent_skills: strs(kw.adjacent_skills, 60, 120), tools_and_standards: strs(kw.tools_and_standards, 60, 120), target_companies: strs(kw.target_companies, 60, 120), exclude: strs(kw.exclude, 40, 120) },
+    boolean_strings: strs(raw.boolean_strings, 6, 2000),
+    screening_rubric: arr(raw.screening_rubric, 30).filter(isObj).map((x) => ({ criterion: str(x.criterion, 600), importance: oneOf(x.importance, ['must', 'important', 'nice'] as const, 'important'), how_to_verify: str(x.how_to_verify, 800) })).filter((x) => x.criterion),
+    questions_for_hiring_manager: strs(raw.questions_for_hiring_manager, 20, 700),
   };
   const errors: string[] = [];
   if (part !== 'b') { if (!v.headline) errors.push('"headline" is missing.'); if (v.must_haves.length < 2) errors.push('"must_haves" needs at least 2 items.'); if (v.screening_rubric.length < 4) errors.push('"screening_rubric" needs at least 4 criteria.'); }
@@ -191,21 +191,21 @@ export function checkFit(raw: unknown, cvText: string, callText = ''): Checked<F
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
   const doc = normalise(cvText); const callDoc = normalise(callText); let unverified = 0;
   // a quote may come from the CV or from the recruiter's own call notes (first-hand, newer than the CV); where it was found is decided here, by code, not by the model
-  const ev = (v: unknown): { evidence: string; found: boolean; source: Source } => { const evidence = str(v, 300); const source: Source = !evidence ? null : quoteFound(evidence, doc) ? 'cv' : callDoc && quoteFound(evidence, callDoc, 8) ? 'call' : null; if (evidence && !source) unverified++; return { evidence, found: source !== null, source }; };
-  const criteria = arr(raw.criteria, 16).filter(isObj).map((x) => {
+  const ev = (v: unknown): { evidence: string; found: boolean; source: Source } => { const evidence = str(v, 600); const source: Source = !evidence ? null : quoteFound(evidence, doc) ? 'cv' : callDoc && quoteFound(evidence, callDoc, 8) ? 'call' : null; if (evidence && !source) unverified++; return { evidence, found: source !== null, source }; };
+  const criteria = arr(raw.criteria, 40).filter(isObj).map((x) => {
     const claimed = oneOf(x.verdict, ['meets', 'partly', 'missing', 'unclear'] as const, 'unclear'); const e = ev(x.evidence);
     // "meets" and "partly" stand only on a quote that is really in the CV; without one the claim is treated as unclear
     const verdict: Verdict = (claimed === 'meets' || claimed === 'partly') && !e.found ? 'unclear' : claimed;
-    return { criterion: str(x.criterion, 240), importance: oneOf(x.importance, ['must', 'important', 'nice'] as const, 'important'), verdict, claimed_verdict: claimed, ...e, note: str(x.note, 400) };
+    return { criterion: str(x.criterion, 600), importance: oneOf(x.importance, ['must', 'important', 'nice'] as const, 'important'), verdict, claimed_verdict: claimed, ...e, note: str(x.note, 1200) };
   }).filter((x) => x.criterion);
   const rs = rubricScore(criteria); const holistic = num(raw.holistic_score) ?? rs.score ?? 0; const disagreement = rs.score !== null && Math.abs(holistic - rs.score) >= 15; const modelSaid = oneOf(raw.confidence, ['high', 'medium', 'low'] as const, 'medium');
   const conf = confidenceOf(criteria, { unverified, disagreement, modelSaid, hasCall: !!callDoc });
   const cp = isObj(raw.career_pattern) ? raw.career_pattern : {};
   const v: FitReading = {
-    verdict: oneOf(raw.verdict, ['strong', 'good', 'partial', 'weak'] as const, 'partial'), holistic_score: holistic, confidence: conf.level, confidence_note: conf.note, model_confidence: modelSaid, settled: conf.settled, from_call: criteria.filter((k) => k.source === 'call').length, summary: str(raw.summary, 1400), criteria,
-    hidden_strengths: arr(raw.hidden_strengths, 8).filter(isObj).map((x) => ({ point: str(x.point, 300), ...ev(x.evidence) })).filter((x) => x.point),
-    risks: arr(raw.risks, 10).filter(isObj).map((x) => ({ risk: str(x.risk, 300), severity: oneOf(x.severity, ['high', 'medium', 'low'] as const, 'medium'), ...ev(x.evidence), how_to_test: str(x.how_to_test, 300) })).filter((x) => x.risk),
-    gaps_not_in_cv: strs(raw.gaps_not_in_cv, 10, 300), career_pattern: { tenure: str(cp.tenure, 400), progression: str(cp.progression, 400), scope: str(cp.scope, 400) }, motivation_hypotheses: strs(raw.motivation_hypotheses, 6, 300),
+    verdict: oneOf(raw.verdict, ['strong', 'good', 'partial', 'weak'] as const, 'partial'), holistic_score: holistic, confidence: conf.level, confidence_note: conf.note, model_confidence: modelSaid, settled: conf.settled, from_call: criteria.filter((k) => k.source === 'call').length, summary: str(raw.summary, 4000), criteria,
+    hidden_strengths: arr(raw.hidden_strengths, 12).filter(isObj).map((x) => ({ point: str(x.point, 800), ...ev(x.evidence) })).filter((x) => x.point),
+    risks: arr(raw.risks, 15).filter(isObj).map((x) => ({ risk: str(x.risk, 800), severity: oneOf(x.severity, ['high', 'medium', 'low'] as const, 'medium'), ...ev(x.evidence), how_to_test: str(x.how_to_test, 800) })).filter((x) => x.risk),
+    gaps_not_in_cv: strs(raw.gaps_not_in_cv, 15, 800), career_pattern: { tenure: str(cp.tenure, 1000), progression: str(cp.progression, 1000), scope: str(cp.scope, 1000) }, motivation_hypotheses: strs(raw.motivation_hypotheses, 10, 800),
     rubric_score: rs.score, band: rs.score === null ? null : bandOf(rs.score), capped: rs.capped, disagreement, unverified,
   };
   const errors: string[] = [];
@@ -217,10 +217,10 @@ export function checkCall(raw: unknown): Checked<CallGuide> {
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
   const c = isObj(raw.commercials) ? raw.commercials : {};
   const v: CallGuide = {
-    opening: str(raw.opening, 900), hooks: strs(raw.hooks, 6, 300),
-    questions: arr(raw.questions, 16).filter(isObj).map((x) => ({ question: str(x.question, 400), why_ask: str(x.why_ask, 300), listen_for: str(x.listen_for, 300), red_flag_answer: str(x.red_flag_answer, 300), targets: str(x.targets, 160) })).filter((x) => x.question),
-    verify_facts: strs(raw.verify_facts, 10, 300), commercials: { ask_about: strs(c.ask_about, 8, 240), watch_outs: strs(c.watch_outs, 8, 240) },
-    likely_objections: arr(raw.likely_objections, 8).filter(isObj).map((x) => ({ objection: str(x.objection, 300), response: str(x.response, 500) })).filter((x) => x.objection), close: str(raw.close, 500),
+    opening: str(raw.opening, 2400), hooks: strs(raw.hooks, 10, 800),
+    questions: arr(raw.questions, 30).filter(isObj).map((x) => ({ question: str(x.question, 1000), why_ask: str(x.why_ask, 800), listen_for: str(x.listen_for, 800), red_flag_answer: str(x.red_flag_answer, 800), targets: str(x.targets, 400) })).filter((x) => x.question),
+    verify_facts: strs(raw.verify_facts, 20, 800), commercials: { ask_about: strs(c.ask_about, 15, 600), watch_outs: strs(c.watch_outs, 15, 600) },
+    likely_objections: arr(raw.likely_objections, 15).filter(isObj).map((x) => ({ objection: str(x.objection, 800), response: str(x.response, 1500) })).filter((x) => x.objection), close: str(raw.close, 1500),
   };
   const errors: string[] = []; if (!v.opening) errors.push('"opening" is missing.'); if (v.questions.length < 5) errors.push('"questions" needs at least 5 items.');
   return errors.length ? { ok: false, errors } : { ok: true, value: v, unverified: 0 };
@@ -305,9 +305,9 @@ export function buildPrompt(task: Task, p: Payload): { system: string; user: str
     return { maxTokens: 4200, system: `${COMMON}\n\nTASK: judge how well ONE CV fits ONE job description, the way a partner would before a client submission. Go criterion by criterion through the rubric given: for each, decide meets / partly / missing / unclear and quote the CV. "meets" REQUIRES a verbatim quote that shows it; if the CV is silent it is "unclear", not "missing" — "missing" is for when the CV shows the opposite or a clear absence (for example a whole career in the wrong industry). Then look beyond the rubric: strengths a keyword match would miss (transferable scope, turnarounds, rare combinations), risks (tenure pattern, gaps, title inflation, scope smaller than the role, industry mismatch), and what the call must establish. Judge scope and outcomes over titles and buzzwords. Do not reward length or polish. Be fair: do not punish a short stay that the CV explains.\n\nTHE RECRUITER'S CALL NOTES (when given) are first-hand and newer than the CV. They can settle a criterion the CV is silent on, confirm a claim, or contradict it. When a call note and the CV disagree, the call note wins, and you say so in the criterion's note and in the risks. Read every call note, however long (a pasted transcript included), before deciding any criterion, and quote the recruiter's own words as evidence when a call note decides it. A note that only records what the recruiter TOLD the candidate says nothing about the candidate.\n\nYEARS OF EXPERIENCE: a figure such as \"10+\" or \"8 to 12 years\" is the MINIMUM the role needs. A candidate with at least that many years meets it, and MORE years are better, never a reason to mark a criterion missing or partly met. Count years from the dates, up to today. Over-qualification is only a risk to test (why this role now, pay expectations); it is never a verdict and never lowers a score.\n\nReturn this JSON shape:\n${SCHEMA_FIT}`,
       user: [facts(p), rubric && `RUBRIC (judge each, in this order):\n${rubric}`, extra && `EXTRA CRITERIA FROM THE HIRING MANAGER (treat as binding):\n${extra}`, found && block("RECRUITER'S CALL NOTES", found), p.candidateFacts && `STATED BY THE CANDIDATE (not on the CV): ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
   }
-  const fit = p.fit ? JSON.stringify(p.fit).slice(0, 9000) : '';
+  const fit = p.fit ? JSON.stringify(p.fit).slice(0, 60_000) : '';
   return { maxTokens: 3600, system: `${COMMON}\n\nTASK: prepare the recruiter for the first call with this candidate. Use the fit analysis already done: every question must target a risk, a gap or an unproven criterion from it — no generic questions ("tell me about yourself", "where do you see yourself in five years"). Ask in the order a skilled recruiter would: rapport and context, then scope and outcomes, then the exposed gaps, then motivation, then pay and notice. 8 to 10 questions. Tell the recruiter what a good answer and a worrying answer sound like. Be honest about the role's weak points: a good call answers the candidate's objections.\n\nReturn this JSON shape:\n${SCHEMA_CALL}`,
-    user: [facts(p), fit && `FIT ANALYSIS ALREADY DONE (JSON):\n${fit}`, p.candidateFacts && `STATED BY THE CANDIDATE: ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd.slice(0, 9000)), block('CV', cv)].filter(Boolean).join('\n\n') };
+    user: [facts(p), fit && `FIT ANALYSIS ALREADY DONE (JSON):\n${fit}`, p.candidateFacts && `STATED BY THE CANDIDATE: ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
 }
 
 /** The follow-up when an answer fails its checks: the model gets its own errors and one chance to correct them. */

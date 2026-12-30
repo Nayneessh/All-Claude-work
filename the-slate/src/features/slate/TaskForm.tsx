@@ -144,7 +144,7 @@ export function TaskForm({ task, preset, occ, onToggleDone, tasks, today, onClos
           {durMode === 'custom' && <TextInput type="number" min={5} max={1440} value={f.est_minutes} onChange={(e) => set('est_minutes', Number(e.target.value) || 0)} style={{ maxWidth: 140, marginTop: 6 }} placeholder="minutes" />}
         </Field>
         {catOpts.length > 0 && <Field label="Category"><Select value={f.category} onChange={(e) => set('category', e.target.value)} options={catOpts} placeholder="—" /></Field>}
-        <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} maxLength={4000} /></Field>
+        <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
       </div>
     </Modal>
     {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); setDirty(false); onSaved(); }} />}

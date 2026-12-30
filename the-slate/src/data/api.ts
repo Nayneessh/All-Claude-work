@@ -101,7 +101,7 @@ export const api = {
     return r?.body ?? null;
   },
   saveFileText: async (kind: 'cv' | 'jd', id: string, body: string) => {
-    const text = body.slice(0, 200_000);
+    const text = body.slice(0, 2_000_000);
     if (kind === 'cv') await must(supabase.from('candidate_file_text').upsert({ file_id: id, body: text }, { onConflict: 'file_id' }).select('body'));
     else await must(supabase.from('mandate_document_text').upsert({ doc_id: id, body: text }, { onConflict: 'doc_id' }).select('body'));
   },

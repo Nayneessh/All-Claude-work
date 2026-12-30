@@ -7,6 +7,7 @@ import type { ChatSection, ToolResult } from '../../domain/chat/tools';
 import { DIFFICULTIES } from '../../domain/types';
 import { dayName, dow, fmtDateShort, fmtTime } from '../../lib/time';
 import { aiHealth } from '../ai/aiClient';
+import { useAuth } from '../auth/AuthProvider';
 import { ASK_EVENT } from './bus';
 import { MAX_INPUT, useChat, type ChatAction, type ChatItem } from './useChat';
 
@@ -18,7 +19,7 @@ const MORE = ['“keywords for <mandate>”', '“prep me for my call with <cand
 
 /** A floating assistant, bottom right, on every page. Plain requests are answered from your live data at once; the AI (when switched on) takes the rest. Every change is shown first and saved only when you confirm. */
 export function ChatDock() {
-  const [open, setOpen] = useState(false); const [aiUp, setAiUp] = useState<boolean | null>(null); const [choice, setChoice] = useState<'on' | 'off' | null>(readChoice); const [allow, setAllow] = useState<{ used: number; limit: number } | null>(null); const [queued, setQueued] = useState<string | null>(null);
+  const { isMember } = useAuth(); const [open, setOpen] = useState(false); const [aiUp, setAiUp] = useState<boolean | null>(null); const [choice, setChoice] = useState<'on' | 'off' | null>(readChoice); const [allow, setAllow] = useState<{ used: number; limit: number } | null>(null); const [queued, setQueued] = useState<string | null>(null);
   const loc = useLocation(); const focus = useMemo(() => ({ candidateId: loc.pathname.match(/^\/talent\/([^/]+)/)?.[1], mandateId: loc.pathname.match(/^\/mandates\/([^/]+)/)?.[1] }), [loc.pathname]);
   const ai = aiUp === true && choice === 'on'; const chat = useChat({ ai, focus });
   const [text, setText] = useState(''); const input = useRef<HTMLTextAreaElement>(null); const log = useRef<HTMLDivElement>(null); const btn = useRef<HTMLButtonElement>(null);
@@ -42,8 +43,8 @@ export function ChatDock() {
       {open && (
         <section id="slate-chat" className="chat-panel" role="dialog" aria-label="Ask THE SLATE" aria-modal="false" onKeyDown={(e) => { if (e.key === 'Escape') { setOpen(false); setTimeout(() => btn.current?.focus(), 0); } }}>
           <header className="chat-head">
-            <div className="grow"><b>THE SLATE assistant</b><div className="tiny muted">{ai ? 'AI on · answers, plans, writes and prepares changes for you to confirm' : 'Quick answers · from your live data'}{onPage ? ` · ${onPage} is open` : ''}{ai && allow ? ` · ${Math.max(0, allow.limit - allow.used)} of ${allow.limit} free AI requests left today` : ''}</div></div>
-            {aiUp && choice !== null && <button type="button" className={`chat-ai ${ai ? 'on' : ''}`} aria-pressed={ai} title={ai ? 'Free-form messages are sent to a free AI model. Click to switch off.' : 'The AI is off. Click to switch on.'} onClick={() => pick(ai ? 'off' : 'on')}><Icon n="spark" size={13} /> AI {ai ? 'on' : 'off'}</button>}
+            <div className="grow"><b>THE SLATE assistant</b><div className="tiny muted">{ai ? 'AI on · answers, plans, writes and prepares changes for you to confirm' : 'Quick answers · from your live data'}{onPage ? ` · ${onPage} is open` : ''}{ai && allow && !isMember ? ` · AI requests left today: ${Math.max(0, allow.limit - allow.used)} of ${allow.limit}` : ''}</div></div>
+            {aiUp && choice !== null && <button type="button" className={`chat-ai ${ai ? 'on' : ''}`} aria-pressed={ai} title={ai ? 'Free-form messages are sent to an external AI service. Click to switch off.' : 'The AI is off. Click to switch on.'} onClick={() => pick(ai ? 'off' : 'on')}><Icon n="spark" size={13} /> AI {ai ? 'on' : 'off'}</button>}
             {chat.items.length > 0 && <button type="button" className="icon-btn chat-x" aria-label="Clear the conversation" title="Clear" onClick={chat.clear}><Icon n="refresh" size={16} /></button>}
             <button type="button" className="icon-btn chat-x" aria-label="Close chat" onClick={() => { setOpen(false); setTimeout(() => btn.current?.focus(), 0); }}><span aria-hidden="true" style={{ fontSize: 20, lineHeight: 1 }}>×</span></button>
           </header>
@@ -51,16 +52,16 @@ export function ChatDock() {
             {needsChoice && (
               <div className="chat-note" role="group" aria-label="Use the AI?">
                 <b>Let the AI answer free-form messages?</b>
-                <p>Your message, the last few exchanges and a short summary of the page you are on — the names, titles, companies, stages, scores and dates you can see — go to a free AI model (through OpenRouter) so it can answer, write or plan. Never phone numbers, e-mail addresses, CVs or notes. Free models may keep what they are sent. Data questions are answered here, on your screen, from your own data; nothing is saved until you confirm it.</p>
+                <p>Your message, the last few exchanges and a short summary of the page you are on — the names, titles, companies, stages, scores and dates you can see — go to an external AI service so it can answer, write or plan. Never phone numbers, e-mail addresses, CVs or notes. The service may keep what it is sent. Data questions are answered here, on your screen, from your own data; nothing is saved until you confirm it.</p>
                 <div className="row gap-s"><button type="button" className="btn sm primary" onClick={() => pick('on')}>Use the AI</button><button type="button" className="btn sm" onClick={() => pick('off')}>Quick answers only</button></div>
               </div>)}
-            {aiUp === false && <div className="chat-note small" role="note">Quick answers work now. The AI is not switched on yet — it needs a one-time setup (an OpenRouter key added on the server); after that, free-form questions and recruiting advice work too.</div>}
+            {aiUp === false && <div className="chat-note small" role="note">Quick answers work now. The AI is not switched on yet — it needs a one-time setup (a key added on the server); after that, free-form questions and recruiting advice work too.</div>}
             {chat.items.length === 0 && (
               <div className="chat-empty"><p>Ask in plain words, or add tasks like <b>Call Rahul - 4pm - easy - Calls</b> (one per line).</p>
                 <div className="chat-chips">{STARTERS.map((s) => <button key={s} type="button" className="chip chat-chip" onClick={() => ask(s)} disabled={chat.busy}>{s}</button>)}</div>
                 <p className="tiny muted">Also: {MORE.join(', ')}.{ai ? ' Or ask anything about recruiting — search strategy, screening, negotiation.' : ''}</p></div>)}
             {chat.items.map((it) => <Bubble key={it.id} it={it} onGo={() => { if (window.matchMedia('(max-width: 640px)').matches) setOpen(false); }} onConfirm={(i) => void chat.confirm(it.id, i)} onCancel={(i) => chat.cancel(it.id, i)} />)}
-            {chat.busy && <div className="chat-msg a"><div className="chat-bub chat-wait" role="status"><span className="spinner" /> {ai ? 'Working on it… (a free AI can take up to a minute)' : 'Looking it up…'}</div></div>}
+            {chat.busy && <div className="chat-msg a"><div className="chat-bub chat-wait" role="status"><span className="spinner" /> {ai ? 'Working on it… (the AI can take up to a minute)' : 'Looking it up…'}</div></div>}
           </div>
           <form className="chat-form" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
             <textarea ref={input} className="chat-input" rows={1} value={text} maxLength={MAX_INPUT} aria-label="Ask a question" placeholder="Ask, or add tasks…" onChange={(e) => setText(e.target.value)}

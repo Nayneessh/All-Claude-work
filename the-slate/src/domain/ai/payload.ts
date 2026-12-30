@@ -21,7 +21,7 @@ export function mergeRubric(jd: Pick<JdReading, 'screening_rubric'> | null | und
     const k = r.criterion.trim().toLowerCase(); if (!k) continue; const i = at.get(k);
     if (i === undefined) { at.set(k, out.length); out.push({ criterion: r.criterion.trim(), importance: r.importance }); } else if (rank[r.importance] < rank[out[i].importance]) out[i].importance = r.importance;
   }
-  return out.slice(0, 16);
+  return out.slice(0, 40);
 }
 
 /** What the candidate has told us, in one line, so pay and notice questions can be tailored. No name, phone or e-mail. */
@@ -47,7 +47,7 @@ export const fitPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string
 
 /** The recruiter's own free-text comments on a candidate — call notes, a pasted transcript — oldest first, for this mandate or for the candidate in general. These are first-hand evidence the AI must read beside the CV. */
 export function callNotesOf(comments: { mandate_id: string | null; candidate_id: string | null; body: string; created_at?: string }[], candidateId: string, mandateId: string): string[] {
-  return comments.filter((c) => c.candidate_id === candidateId && (c.mandate_id === null || c.mandate_id === mandateId) && c.body.trim()).sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))).map((c) => c.body.trim()).slice(-30);
+  return comments.filter((c) => c.candidate_id === candidateId && (c.mandate_id === null || c.mandate_id === mandateId) && c.body.trim()).sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))).map((c) => c.body.trim()).slice(-300);
 }
 export const callPayload = (m: Parameters<typeof jdPayload>[0], c: { name: string } & Parameters<typeof candidateFacts>[0], jdText: string, cvText: string, fit: FitReading, today?: string): Payload =>
   ({ ...jdPayload(m, jdText, [], [], today), cvText, fit: slimFit(fit), candidateFacts: candidateFacts(c), mask: maskNames(c.name, m.company_name, m.confidential) });

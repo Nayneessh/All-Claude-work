@@ -72,7 +72,7 @@ describe('the chat assistant writing from the recruiter\'s own records', () => {
   });
   it('without facts there is no block; a very long digest is cut; the name of a confidential client is masked', () => {
     const none = checkRequest({ task: 'chat', payload: base }); if (!none.ok) throw new Error(); expect(buildPrompt('chat', none.payload).user).not.toMatch(/<<<FACTS/);
-    const long = checkRequest({ task: 'chat', payload: { ...base, facts: 'x'.repeat(20_000) } }); if (!long.ok) throw new Error(); expect(long.payload.facts!.length).toBe(6000);
+    const long = checkRequest({ task: 'chat', payload: { ...base, facts: 'x'.repeat(60_000) } }); if (!long.ok) throw new Error(); expect(long.payload.facts!.length).toBe(40_000);
     const masked = checkRequest({ task: 'chat', payload: { ...base, facts: 'Plant Head at Secret Steel Pvt', mask: ['Secret Steel Pvt'] } }); if (!masked.ok) throw new Error(); expect(buildPrompt('chat', masked.payload).user).not.toMatch(/Secret Steel/);
   });
   it('a written message comes back as a reply with no tool, exactly as a plan', async () => {

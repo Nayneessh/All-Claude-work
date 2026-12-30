@@ -111,7 +111,7 @@ function ScorecardDialog({ fit, candidateId, mandateId, who, mandate, findings, 
             <input id="sc-by" className="input" value={by} maxLength={60} onChange={(e) => setBy(e.target.value)} /></div>
           <div><label className="lbl" htmlFor="sc-note">Your note for the stakeholders <span className="muted">(optional)</span></label>
             <textarea id="sc-note" className="textarea" rows={4} maxLength={MAX_NOTE} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="e.g. Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round." />
-            <div className="tiny muted">{draft.note.length} / {MAX_NOTE}</div></div>
+            <div className="tiny muted">{draft.note.length.toLocaleString('en-IN')} characters — a long note continues on the next page in full</div></div>
           <div><label className="lbl" htmlFor="sc-transcript">Call transcript <span className="muted">(optional — paste all of it)</span></label>
             <textarea id="sc-transcript" className="textarea" rows={8} value={draft.transcript} onChange={(e) => setDraft({ ...draft, transcript: e.target.value })} placeholder={'Paste the whole transcript here. Lines that start with a name, like “Recruiter: …”, are set out as a conversation.'} />
             <div className="row wrap tiny muted"><span>{words ? `${words.toLocaleString('en-IN')} words` : 'Nothing pasted'}</span>{over && <span className="red">Only the first {MAX_TRANSCRIPT.toLocaleString('en-IN')} characters will be included.</span>}

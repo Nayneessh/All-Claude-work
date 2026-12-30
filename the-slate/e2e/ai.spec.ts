@@ -45,7 +45,7 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   await expect(page.getByText('Problems with this JD')).toBeVisible(); await expect(page.getByText('No pay band')).toBeVisible();
   await expect(page.getByText('✓ “Must have 15+ years”')).toBeVisible(); await expect(page.getByText('⚠ “must hold an MBA from a top school”')).toBeVisible();
   await expect(page.getByText('("Plant Head" OR "Works Head") AND steel')).toBeVisible(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
-  await expect(page.getByText('Read by stand-in:free')).toBeVisible(); await expect(page.getByText('out of date — run again')).toHaveCount(0);
+  await expect(page.getByText(/stand-in:free/), 'the model is never named on screen').toHaveCount(0); await expect(page.getByText(/Read by /), 'no "Read by …" line').toHaveCount(0); await expect(page.getByText(/are removed before anything is sent/), 'no explanatory footer').toHaveCount(0); await expect(page.getByText('out of date — run again')).toHaveCount(0);
 
   // the candidate: a CV on file, and the deep read built from the checked rubric
   const cv = (await db.from('candidate_files').insert({ candidate_id: candId, mandate_id: mandateId, kind: 'cv', file_name: 'cv.pdf', path: `x/${candId}/cv.pdf`, size: 1000, mime: 'application/pdf' }).select('id').single()).data!;

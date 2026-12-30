@@ -21,7 +21,7 @@ describe('the rubric', () => {
     const r = mergeRubric(jd, [{ text: 'union handling', importance: 'must' }, { text: 'Middle East experience', importance: 'important' }]);
     expect(r).toEqual([{ criterion: 'Runs a 1 MT plant', importance: 'must' }, { criterion: 'Union handling', importance: 'must' }, { criterion: 'Middle East experience', importance: 'important' }]);
   });
-  it('works with no JD reading, and is limited to 16', () => { expect(mergeRubric(null, [{ text: 'x criterion', importance: 'weird' }])).toEqual([{ criterion: 'x criterion', importance: 'important' }]); expect(mergeRubric(null, Array.from({ length: 30 }, (_, i) => ({ text: `c${i}`, importance: 'nice' })))).toHaveLength(16); });
+  it('works with no JD reading, and is limited to 40', () => { expect(mergeRubric(null, [{ text: 'x criterion', importance: 'weird' }])).toEqual([{ criterion: 'x criterion', importance: 'important' }]); expect(mergeRubric(null, Array.from({ length: 60 }, (_, i) => ({ text: `c${i}`, importance: 'nice' })))).toHaveLength(40); });
 });
 describe('requests', () => {
   const c = { name: 'Rohan Verma', current_ctc: '90 lakhs', expected_ctc: '1.2 crore', notice_period: '60 days', open_to_relocate: true, current_location: 'Pune', designation: 'Head Ops' };
@@ -46,7 +46,7 @@ describe('the recruiter\'s comments as call notes', () => {
     const out = callNotesOf([cm('c1', 'm1', 'second call: confirmed US hiring', '2026-12-02'), cm('c1', null, 'first call: notice 30 days', '2026-12-01'), cm('c1', 'm2', 'other mandate', '2026-12-03'), cm('c2', 'm1', 'someone else', '2026-12-01'), cm(null, 'm1', 'a note on the mandate', '2026-12-01'), cm('c1', 'm1', '   ', '2026-12-04')], 'c1', 'm1');
     expect(out).toEqual(['first call: notice 30 days', 'second call: confirmed US hiring']);
   });
-  it('keeps at most the latest 30', () => { expect(callNotesOf(Array.from({ length: 50 }, (_, i) => cm('c1', 'm1', `note ${i}`, `2026-12-${String(10 + (i % 18)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00`)), 'c1', 'm1')).toHaveLength(30); });
+  it('keeps the latest 300 (all that anyone has)', () => { expect(callNotesOf(Array.from({ length: 50 }, (_, i) => cm('c1', 'm1', `note ${i}`, `2026-12-${String(10 + (i % 18)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00`)), 'c1', 'm1')).toHaveLength(50); });
   it('a fit request carries them', () => {
     const p = fitPayload({ title: 'T', company_name: 'C', location: null, exp_min: null, exp_max: null, confidential: false }, { name: 'Rohan Verma' }, 'jd', 'cv', [], [], [], '2026-12-28', ['Transcript: ...']);
     expect(p.callNotes).toEqual(['Transcript: ...']);

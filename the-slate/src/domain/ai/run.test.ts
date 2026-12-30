@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { checkRequest, freeModels, resetDiscovery, runTask, type Deps, type Env } from '../../../supabase/functions/slate-ai/run';
+import { chainFor, checkRequest, freeModels, resetDiscovery, runTask, type Deps, type Env } from '../../../supabase/functions/slate-ai/run';
 
 // invented documents only
 const CV = 'Head of Plant Operations, Acme Steel Ltd (2019 - Present). Led a 450-person plant producing 1.2 million tonnes a year and cut unplanned downtime by 31% in two years. Owned the Rs 180 crore opex budget and the union relationship across three sites. rohan.verma@example.com +91 98765 43210';
@@ -54,7 +54,7 @@ describe('a fit reading through OpenRouter', () => {
   it('gives up with a clear message after one correction and never loops', async () => {
     const f = fake([reply('not json at all')]); const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
     expect(r).toMatchObject({ ok: false, code: 'bad_answer', http: 502 }); expect(f.chatCalls()).toHaveLength(4); // asked, corrected, then once more from scratch with its correction
-    if (!r.ok) expect(r.message).toMatch(/the model was nvidia\/nemotron-3-ultra:free/);
+    if (!r.ok) expect(r.message).not.toMatch(/nvidia|nemotron|openrouter|:free|the model was/i); // the model is never named
   });
   it('uses the owner\'s own model list when one is set, and the privacy setting when it is strict', async () => {
     const f = fake([reply(fitJson())]); await runTask({ ...env, models: ['a/one:free', 'b/two:free', 'c/three:free', 'd/four:free'], dataCollection: 'deny' }, f.deps, 'fit', { jdText: JD, cvText: CV, rubric });
@@ -107,7 +107,7 @@ describe('what the real free models taught us', () => {
     const waits: number[] = []; const f = fakeBy((_b, n) => (n === 0 ? { status: 429, body: { error: { message: 'Provider returned error', metadata: { raw: 'z-ai/glm-5.3:free is temporarily rate-limited upstream' } } } } : fitOk)); f.deps.sleep = async (ms) => { waits.push(ms); };
     expect((await runTask(env, f.deps, 'fit', { jdText: JD, cvText: CV, rubric })).ok).toBe(true); expect(waits).toHaveLength(1);
     resetDiscovery(); const q = fakeBy(() => ({ status: 429, body: { error: { message: 'Rate limit exceeded: free-models-per-day' } } })); const r = await runTask(env, q.deps, 'fit', { jdText: JD, cvText: CV, rubric });
-    expect(r).toMatchObject({ ok: false, code: 'quota', http: 429 }); expect(q.chat()).toHaveLength(1); if (!r.ok) expect(r.message).toMatch(/50 requests a day/);
+    expect(r).toMatchObject({ ok: false, code: 'quota', http: 429 }); expect(q.chat()).toHaveLength(1); if (!r.ok) expect(r.message).toMatch(/allowance is used up/);
   });
   it('never starts another attempt when the time is nearly up', async () => {
     let t = 0; const f = fakeBy(() => ({ status: 429, body: { error: { message: 'busy' } } })); f.deps.now = () => t; f.deps.sleep = async () => { t += 60_000; };
@@ -159,5 +159,25 @@ describe('a long call transcript and the recruiter\'s comments reach the model',
     const long = 'He said he leads US tech hiring. '.repeat(100);
     const r = checkRequest({ task: 'fit', payload: { jdText: JD, cvText: CV, rubric: [{ criterion: 'US hiring', importance: 'must' }], findings: [{ topic: 'Call 1', answer: long }], callNotes: ['Transcript: confirmed W-2 and C2C hiring', '   ', 42] } });
     if (!r.ok) throw new Error('x'); expect(r.payload.findings![0].answer.length).toBe(long.length); expect(r.payload.callNotes).toEqual(['Transcript: confirmed W-2 and C2C hiring']);
+  });
+});
+
+describe('long documents are read in full, by a model whose window holds them', () => {
+  const big = (n: number) => `Led a plant of 450 people and ran the blast furnace. `.repeat(Math.ceil(n / 52)).slice(0, n);
+  it('a request with a 100,000-character CV and 60,000 characters of call notes goes out whole', () => {
+    const r = checkRequest({ task: 'fit', payload: { jdText: JD, cvText: big(100_000), rubric: [{ criterion: 'Ran a plant', importance: 'must' }], callNotes: [big(60_000)], comments: [big(40_000)], findings: [{ topic: 'Notice', answer: big(30_000) }] } });
+    expect(r.ok).toBe(true); if (!r.ok) return; expect(r.payload.cvText!.length).toBe(100_000); expect(r.payload.callNotes![0].length).toBe(60_000); expect(r.payload.comments![0].length).toBe(40_000); expect(r.payload.findings![0].answer.length).toBe(30_000);
+  });
+  it('the model is chosen by the size of the request: a small window is skipped for a long text, and when none fits the answer is "too long" — never a silent cut', async () => {
+    resetDiscovery(); const list = { data: [{ id: 'acme/small:free', context_length: 32_768, pricing: { prompt: '0', completion: '0' } }, { id: 'nvidia/nemotron-3.5-super-vl:free', context_length: 262_144, pricing: { prompt: '0', completion: '0' } }] };
+    const f = { deps: { fetch: (async (url: string) => (String(url).endsWith('/models') ? new Response(JSON.stringify(list)) : new Response('{}', { status: 500 }))) as unknown as typeof fetch, sleep: noWait } as Deps };
+    expect(await chainFor(env, f.deps, 0, 5_000)).toEqual(expect.arrayContaining(['openrouter/free'])); // a short request may use any, with the router as the last resort
+    const long = await chainFor(env, f.deps, 0, 60_000); expect(long).toEqual(['nvidia/nemotron-3.5-super-vl:free']); // only the one that holds 60,000 tokens; no catch-all router
+    await expect(chainFor(env, f.deps, 0, 400_000)).rejects.toMatchObject({ code: 'too_long' });
+  });
+  it('the whole long request reaches the model, and the answer is not shortened on the way', async () => {
+    resetDiscovery(); const f = fakeBy(() => reply(fitJson())); const cv = big(120_000);
+    const r = await runTask(env, f.deps, 'fit', { jdText: JD, cvText: cv, rubric, callNotes: [big(50_000)] }); expect(r.ok).toBe(true);
+    const sent = JSON.parse(f.chat()[0].init.body as string); const user = String(sent.messages.at(-1).content); expect(user.length).toBeGreaterThan(160_000); expect(sent.models).not.toContain('openrouter/free');
   });
 });

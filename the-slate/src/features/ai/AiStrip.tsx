@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Icon } from '../../ui/kit';
 import { askAssistant } from '../chat/bus';
+import { useAuth } from '../auth/AuthProvider';
 import { aiHealth } from './aiClient';
 
 /**
  * A thin strip at the top of every working page: the AI is not hidden behind a small button, it says what it can do HERE. Each chip asks the assistant (bottom right) a ready-made question
- * for this page; the answer appears there, from the recruiter's own records, and nothing is saved without a confirmation. Plain look-ups answer at once; the rest use one free AI request.
+ * for this page; the answer appears there, from the recruiter's own records, and nothing is saved without a confirmation. Plain look-ups answer at once; the rest use one AI request.
  */
 export type StripPage = 'dashboard' | 'mandates' | 'mandate' | 'talent' | 'candidate' | 'slate' | 'sop';
 export interface StripChip { label: string; q: string; ai: boolean }
@@ -43,13 +44,13 @@ export const STRIP: Record<StripPage, { lead: string; chips: StripChip[] }> = {
 };
 
 export function AiStrip({ page }: { page: StripPage }) {
-  const h = useQuery({ queryKey: ['ai', 'health'], queryFn: aiHealth, staleTime: 60_000, retry: false }); const s = STRIP[page]; const left = h.data?.allowance ? Math.max(0, h.data.allowance.limit - h.data.allowance.used) : null;
+  const { isMember } = useAuth(); const h = useQuery({ queryKey: ['ai', 'health'], queryFn: aiHealth, staleTime: 60_000, retry: false }); const s = STRIP[page]; const left = h.data?.allowance ? Math.max(0, h.data.allowance.limit - h.data.allowance.used) : null;
   return (
     <section className="ai-strip" aria-label="AI shortcuts for this page">
       <span className="ai-strip-l"><Icon n="spark" size={15} /> <b>AI</b></span>
       <span className="ai-strip-t">{s.lead}</span>
-      <span className="ai-strip-c">{s.chips.map((c) => <button key={c.label} type="button" className="ai-chip" title={c.ai ? 'Asks the AI (one free request)' : 'Answered at once from your records'} onClick={() => askAssistant(c.q)}>{c.label}</button>)}</span>
-      <span className="ai-strip-n tiny" role="status">{h.data && !h.data.ai ? 'AI not switched on — quick answers only' : left !== null ? `${left} of ${h.data!.allowance!.limit} free AI requests left today` : ''}</span>
+      <span className="ai-strip-c">{s.chips.map((c) => <button key={c.label} type="button" className="ai-chip" title={c.ai ? 'Asks the AI (one request)' : 'Answered at once from your records'} onClick={() => askAssistant(c.q)}>{c.label}</button>)}</span>
+      <span className="ai-strip-n tiny" role="status">{h.data && !h.data.ai ? 'AI not switched on — quick answers only' : left !== null && !isMember ? `AI requests left today: ${left} of ${h.data!.allowance!.limit}` : ''}</span>
     </section>
   );
 }

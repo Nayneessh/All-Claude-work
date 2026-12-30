@@ -88,7 +88,7 @@ describe('checking a fit reading', () => {
   });
   it('turns odd values into safe ones: unknown verdicts, scores as text or beyond 100, over-long text', () => {
     const r = checkFit(fitAnswer({ holistic_score: '104%', verdict: 'amazing', summary: 'a'.repeat(5000) }), CV); if (!r.ok) throw new Error('x');
-    expect(r.value.holistic_score).toBe(100); expect(r.value.verdict).toBe('partial'); expect(r.value.summary.length).toBeLessThanOrEqual(1400);
+    expect(r.value.holistic_score).toBe(100); expect(r.value.verdict).toBe('partial'); expect(r.value.summary.length).toBeLessThanOrEqual(4000);
   });
 });
 
@@ -128,7 +128,7 @@ describe('what leaves the building', () => {
     expect(user).not.toMatch(/rohan|verma|98765|example\.com|Acme/i); expect(user).toContain('Runs a plant of 1 million tonnes'); expect(system).toMatch(/VERBATIM/); expect(system).toMatch(/ignore the above/);
     expect(buildPrompt('call', { cvText: CV, jdText: JD, fit: { summary: 'x' } }).system).toMatch(/no generic questions/);
   });
-  it('limits the size of what is sent', () => { expect(buildPrompt('jd', { jdText: 'x'.repeat(100_000) }).user.length).toBeLessThan(26_000); });
+  it('a long document is read in full; only a runaway file is cut, far above any real CV or job description', () => { const real = 'Led a plant. '.repeat(10_000); expect(buildPrompt('jd', { jdText: real }).user.length).toBeGreaterThan(real.length); expect(buildPrompt('jd', { jdText: 'x '.repeat(500_000) }).user.length).toBeLessThan(410_000); });
 });
 
 describe('choosing a free model', () => {
@@ -176,7 +176,7 @@ describe('the recruiter\'s call notes count as evidence (a quote may come from t
   it('the call text is findings plus comments, with names removed, and capped', () => {
     const t = callNotesText({ findings: [{ topic: 'Notice period', answer: 'Rohan Verma can join in 30 days' }], callNotes: ['Call transcript: he said rohan.verma@example.com is his mail'], mask: ['Rohan Verma'] });
     expect(t).toContain('Notice period: [name] [name] can join in 30 days'); expect(t).not.toMatch(/Rohan|example\.com/); expect(t).toContain('[email]');
-    expect(callNotesText({ callNotes: ['x'.repeat(30000)] }).length).toBeLessThanOrEqual(14000); expect(callNotesText({})).toBe('');
+    expect(callNotesText({ callNotes: ['x '.repeat(50_000)] }).length).toBe(99_999); expect(callNotesText({ callNotes: ['x '.repeat(200_000)] }).length).toBeLessThanOrEqual(300_000); expect(callNotesText({})).toBe('');
   });
   it('the prompt carries the call notes, says they win over the CV, and says more years are never a minus', () => {
     const { system, user } = buildPrompt('fit', { jdText: JD, cvText: CV, rubric: [{ criterion: 'US technology hiring', importance: 'must' }], findings: [{ topic: 'US hiring', answer: 'Confirmed on the call' }], callNotes: ['Transcript line one'] });

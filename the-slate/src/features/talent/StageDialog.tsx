@@ -33,7 +33,7 @@ export function StageDialog({ row, intent, onClose, onDone }: { row: PipelineRow
         {needsReason && (
           <Field label={kind === 'rejected' ? 'Rejection reason' : 'Reason the candidate dropped'} required hint={kind === 'rejected' ? 'The candidate was turned down.' : 'The candidate stepped back / was lost.'}>
             <Select value={reason} onChange={(e) => setReason(e.target.value)} options={reasons} placeholder="Select a reason…" />
-            {(reason === 'Other' || reason === 'Other rejection') && <TextInput value={other} onChange={(e) => setOther(e.target.value)} placeholder="Describe the reason" maxLength={200} style={{ marginTop: 6 }} />}
+            {(reason === 'Other' || reason === 'Other rejection') && <TextInput value={other} onChange={(e) => setOther(e.target.value)} placeholder="Describe the reason" style={{ marginTop: 6 }} />}
           </Field>)}
         {needsJoining && (
           <div className="form-grid">
@@ -41,7 +41,7 @@ export function StageDialog({ row, intent, onClose, onDone }: { row: PipelineRow
             <Field label="Joining status"><Select value={jstatus} onChange={(e) => setJstatus(e.target.value)} options={[{ value: 'expected', label: 'Expected' }, { value: 'confirmed', label: 'Confirmed' }, { value: 'at_risk', label: 'At risk' }, { value: 'deferred', label: 'Deferred' }, { value: 'joined', label: 'Joined' }]} placeholder="—" /></Field>
             {kind !== 'selected' && <Field label="Offered CTC" full><TextInput value={ctc} onChange={(e) => setCtc(e.target.value)} maxLength={80} /></Field>}
           </div>)}
-        <Field label="Comment" hint="Saved with this change in the history."><TextArea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="Optional note…" /></Field>
+        <Field label="Comment" hint="Saved with this change in the history."><TextArea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Optional note…" /></Field>
         <div className="small muted">The previous status, new status, date/time, reason and comment are all recorded permanently — earlier history is never overwritten.</div>
       </div>
     </Modal>

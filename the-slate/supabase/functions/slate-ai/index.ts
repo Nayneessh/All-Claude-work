@@ -21,7 +21,7 @@ const hits = new Map<string, number[]>(); // best-effort per-user limit (resets 
 
 const userClient = (req: Request) => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? '', { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
 
-/** OpenRouter's own count of today's free requests (a free account gets 50 a day). Asked at most once a minute; a failure just means no number is shown. */
+/** The service's own count of today's requests (a free account gets 50 a day). Asked at most once a minute; a failure just means no number is shown. */
 let allowanceCache: { at: number; v: { used: number; limit: number } | null } | null = null;
 async function allowance(key?: string): Promise<{ used: number; limit: number } | null> {
   if (!key) return null; if (allowanceCache && Date.now() - allowanceCache.at < 60_000) return allowanceCache.v;
@@ -44,10 +44,10 @@ function config(): { env: Env; claudeModel: string; anthropicKey?: string } | nu
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const cfg = config();
-  if (req.method === 'GET') { // health: no secrets. A signed-in user also sees how many of the day's free requests are left (a count, nothing else).
+  if (req.method === 'GET') { // health: no secrets and no model name. A signed-in user also sees how many of the day's requests are left (a count, nothing else).
     let allow: { used: number; limit: number } | null = null;
     if (cfg?.env.provider === 'openrouter' && req.headers.get('Authorization')) { try { const { data: hu } = await userClient(req).auth.getUser(); if (hu?.user) allow = await allowance(cfg.env.openrouterKey); } catch { /* the health answer is still given, without the count */ } }
-    return json({ ai: !!cfg, provider: cfg?.env.provider ?? null, model: cfg ? (cfg.env.provider === 'anthropic' ? cfg.claudeModel : cfg.env.models?.length ? cfg.env.models.slice(0, 3) : 'automatic free list') : null, allowance: allow });
+    return json({ ai: !!cfg, provider: cfg?.env.provider ?? null, allowance: allow });
   }
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
 

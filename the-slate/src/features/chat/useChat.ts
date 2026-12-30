@@ -22,7 +22,7 @@ export type ActionState = 'pending' | 'saving' | 'done' | 'cancelled' | 'failed'
 export interface ChatAction { action: PendingAction; state: ActionState; note?: string }
 export interface ChatItem { id: number; role: 'user' | 'assistant'; text: string; results: ToolResult[]; actions?: ChatAction[]; via?: 'quick' | 'ai' | 'calc'; note?: string; failed?: boolean }
 export const HELP = 'I can look things up and prepare changes for you to confirm. Try: “show the dashboard”, “list all open mandates”, “keywords for <mandate>”, “prep me for my call with <candidate>”, “my tasks today”, or add tasks like “Call Rahul - 4pm - easy - Calls”.';
-export const MAX_INPUT = 4000; const KEEP_TURNS = 8;
+export const MAX_INPUT = 200_000; const KEEP_TURNS = 8;
 const pointsOf = (d: string | null) => DIFFICULTIES.find((x) => x.value === (d ?? 'moderate'))?.points ?? 10;
 
 export function useChat(opts: { ai: boolean; focus: Focus }) {
@@ -44,7 +44,7 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
   const remember = (q: string, answer: string, results: ToolResult[], actions: PendingAction[] = []) => {
     const shown = results.length ? `\n[Shown to the user]\n${results.map(digestOf).join('\n')}` : '';
     const prepared = actions.length ? `\n[Prepared for the user to confirm: ${actions.map(describe).join('; ')}]` : '';
-    history.current = [...history.current, { role: 'user' as const, content: q }, { role: 'assistant' as const, content: `${answer}${shown}${prepared}`.slice(0, 1500) }].slice(-KEEP_TURNS);
+    history.current = [...history.current, { role: 'user' as const, content: q }, { role: 'assistant' as const, content: `${answer}${shown}${prepared}`.slice(0, 6000) }].slice(-KEEP_TURNS);
   };
   const show = (q: string, out: Outcome[], via: ChatItem['via'], text = '', note?: string) => {
     const results = out.flatMap((o) => (o.kind === 'result' ? [o.result] : [])); const actions = out.flatMap((o) => (o.kind === 'action' ? [o.action] : []));
@@ -91,7 +91,7 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
         const found = outs.flatMap((o) => (o.kind === 'result' && o.result.ok ? [o.result] : []));
         let said = plan.reply; let note: string | undefined;
         if (found.length && wantsAnalysis(q)) {
-          try { said = (await askAnswer(q, history.current, env, live.current.focus, found.map(digestOf).join('\n\n').slice(0, 5500))).reply || plan.reply; }
+          try { said = (await askAnswer(q, history.current, env, live.current.focus, found.map(digestOf).join('\n\n').slice(0, 20_000))).reply || plan.reply; }
           catch (e) { note = `${e instanceof AiError ? e.message : 'The AI did not answer the second step.'} The look-ups are shown without the analysis.`; }
         }
         show(q, outs, 'ai', said, note); return;
@@ -120,7 +120,7 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
 async function askAnswer(q: string, hist: { role: 'user' | 'assistant'; content: string }[], env: ExecEnv, focus: Focus, results: string): Promise<ChatPlan> {
   const where = focus.candidateId ? 'a candidate\'s page (“this candidate” means them)' : focus.mandateId ? 'a mandate\'s page (“this mandate” means it)' : '';
   const facts = `## WHAT THE LOOK-UPS FOUND (shown to the recruiter under your answer)\n${results}`;
-  const { result } = await runAi<ChatPlan>('chat', { question: q.slice(0, 1200), history: hist.slice(-4), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, facts, mask: confidentialNames(env) });
+  const { result } = await runAi<ChatPlan>('chat', { question: q, history: hist.slice(-4), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, facts, mask: confidentialNames(env) });
   return result;
 }
 
@@ -137,7 +137,7 @@ async function offerWho(env: ExecEnv): Promise<{ first: string | null; role: str
 async function askPlan(q: string, hist: { role: 'user' | 'assistant'; content: string }[], env: ExecEnv, focus: Focus): Promise<ChatPlan> {
   const where = focus.candidateId ? 'a candidate\'s page (“this candidate” means them)' : focus.mandateId ? 'a mandate\'s page (“this mandate” means it)' : '';
   const facts = await gatherFacts(q, env); // the page that is open, shortened: names, titles, stages, statuses, scores, task titles — never contact details, pay, notes or CVs
-  const { result } = await runAi<ChatPlan>('chat', { question: q.slice(0, 1200), history: hist.slice(-6), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, ...(facts ? { facts } : {}), mask: confidentialNames(env) });
+  const { result } = await runAi<ChatPlan>('chat', { question: q, history: hist.slice(-6), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, ...(facts ? { facts } : {}), mask: confidentialNames(env) });
   return result;
 }
 

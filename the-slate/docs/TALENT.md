@@ -15,7 +15,7 @@ If the CV cannot be read (a scan, a protected PDF, a damaged file) the form stil
 Honest numbers, from 28 sample CVs (11 real PDF / DOCX / DOC files in different layouts, then two further sets written without tuning to them: classic, two-column sidebar, LinkedIn export, Naukri style, labelled forms, Gulf-based, header-only contacts, oldest-first job lists, ID numbers, reference sections, education years, prose summaries…):
 - **First run, before any fixing: 21 of 28 CVs had every field right (75%)**; the 7 misses were each a real flaw and were fixed at the root. After fixing, all 28 read correctly — but that is on files the rules were shaped by. **Expect real-world mistakes in roughly 1 CV in 5–10**, usually the company or designation (the hardest fields), occasionally the location. That is why the form always opens for review.
 - Phone numbers and emails are the most reliable (found by pattern; dates, ID numbers, Aadhaar/PAN, salary figures and *reference* contacts are excluded). The name is cross-checked against the email address. Company/designation come from a labelled line, else the job marked *Present / Till date*, else the headline; when it had to guess, it says so.
-- **Not read:** scanned or photographed CVs (no text to read — no OCR), password-protected files. Only the first 8 pages are read.
+- **Not read:** scanned or photographed CVs (no text to read — no OCR), password-protected files. Up to 150 pages are read (every page of any real CV).
 - Reading never invents: a field the CV does not clearly give is left empty and listed as "Not provided".
 
 ## Upload many CVs at once

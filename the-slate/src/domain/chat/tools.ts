@@ -186,5 +186,5 @@ export function digestOf(r: ToolResult): string {
   if (r.facts) for (const f of r.facts) if (!f.local) lines.push(`- ${f.label}: ${f.value}`);
   if (r.tiles) lines.push(r.tiles.map((t) => `${t.label}: ${t.value}`).join('; '));
   if (r.sections) for (const sec of r.sections) lines.push(`${sec.title}: ${sec.items.slice(0, 8).map((i) => i.text).join(' | ')}`);
-  return lines.join('\n').slice(0, 4000);
+  return lines.join('\n').slice(0, 30_000);
 }

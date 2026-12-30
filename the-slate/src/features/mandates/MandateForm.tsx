@@ -116,7 +116,7 @@ export function MandateForm({ mandate, startInQuick, onClose, onSaved }: { manda
               <TextInput type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => { const x = e.target.files?.[0] ?? null; setFile(x); setDirty(true); setErrors({ ...errors, file: x ? validateDocument(x) ?? '' : '' }); }} />
             </Field>
             <Field label="Waiting on someone?" hint="e.g. HM feedback, client approval — feeds the “Waiting” filter"><TextInput value={f.waiting_on} onChange={(e) => set('waiting_on', e.target.value)} maxLength={120} /></Field>
-            <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} maxLength={4000} /></Field>
+            <Field label="Notes" full><TextArea rows={3} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
           </div>
         </div>
       )}

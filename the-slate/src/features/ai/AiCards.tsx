@@ -16,7 +16,6 @@ import { saveBlob } from '../../lib/scorecard/save';
 import { fmtDateTime } from '../../lib/time';
 
 /** The AI reader (docs/AI.md): a second, deeper opinion beside the built-in screening. It never changes a stored score, keyword or mandate; results are kept and shared. */
-const NOTE = 'Names, phone numbers, e-mail addresses and links are removed before anything is sent. Every quote below is checked against the document; one that is not really in it is marked and cannot raise a score.';
 type Review<T> = { id: string; inputs_key: string; result: T; meta: Record<string, unknown>; updated_at: string } | null;
 
 function useHealth() { return useQuery({ queryKey: ['ai-health'], queryFn: aiHealth, staleTime: 300_000 }); }
@@ -34,9 +33,7 @@ function Copy({ text, label }: { text: string; label: string }) {
   const toast = useToast();
   return <button className="btn xs" type="button" onClick={async () => { try { await navigator.clipboard.writeText(text); toast.ok(`${label} copied`); } catch { toast.warn('Copy failed — select the text and copy it.'); } }}><Icon n="copy" size={12} /> Copy</button>;
 }
-const Foot = ({ meta, stale }: { meta: Record<string, unknown>; stale: boolean }) => (
-  <div className="tiny muted" style={{ marginTop: 8 }}>{stale && <Chip tone="amber">out of date — run again</Chip>} Read by {String(meta.model ?? 'AI')}{Number(meta.unverified) > 0 ? ` · ${meta.unverified} quote(s) not found in the document` : ''}{meta.repaired ? ` · corrected once${Array.isArray(meta.repair_errors) && meta.repair_errors.length ? ` (${(meta.repair_errors as string[]).slice(0, 2).join(' ')})` : ''}` : ''}. {NOTE}</div>
-);
+const Foot = ({ stale }: { meta: Record<string, unknown>; stale: boolean }) => (stale ? <div className="tiny muted" style={{ marginTop: 8 }}><Chip tone="amber">out of date — run again</Chip></div> : null);
 
 // ================================================================= the job description
 export function JdReadingView({ r }: { r: JdReading }) {
@@ -186,7 +183,7 @@ export function AiFitCard({ candidate, mandate, jdDoc, cv, criteria, findings, e
   }
   function download() {
     if (!fitRev.data) return;
-    const f = reportFile('ai', candidate.name, mandate.title, aiBlocks(fitRev.data.result, { who: candidate.name, mandate: mandate.title, engineScore, model: String(fitRev.data.meta.model ?? ''), readOn: fmtDateTime(fitRev.data.updated_at, settings.timezone), guide: callRev.data?.result ?? null }));
+    const f = reportFile('ai', candidate.name, mandate.title, aiBlocks(fitRev.data.result, { who: candidate.name, mandate: mandate.title, engineScore, readOn: fmtDateTime(fitRev.data.updated_at, settings.timezone), guide: callRev.data?.result ?? null }));
     saveBlob(f.name, new Blob([f.bytes as BlobPart], { type: 'application/pdf' }));
   }
   const loading = health.isLoading || fitRev.isLoading || jdRev.isLoading || callRev.isLoading;
@@ -225,7 +222,7 @@ export function AiBulkBar({ mandate, jdDoc, criteria, todo, done, total }: { man
   const requests = todo.length + (jdRev.data ? 0 : 2);
   async function go() {
     if (!jdDoc || !todo.length) return;
-    if (!(await confirm({ title: `Read ${todo.length} CV${todo.length === 1 ? '' : 's'} with the AI?`, body: `This uses about ${requests} AI request${requests === 1 ? '' : 's'}${jdRev.data ? '' : ' (two of them to read the job description first)'} and takes about ${Math.max(1, Math.round(todo.length * 0.75))} minute${todo.length > 1 ? 's' : ''}; keep this page open. Free models allow 50 requests a day (1,000 once you have ever bought $10 of OpenRouter credit). It stops at the first problem; nothing already stored is changed.`, confirm: 'Read them' }))) return;
+    if (!(await confirm({ title: `Read ${todo.length} CV${todo.length === 1 ? '' : 's'} with the AI?`, body: `This uses about ${requests} AI request${requests === 1 ? '' : 's'}${jdRev.data ? '' : ' (two of them to read the job description first)'} and takes about ${Math.max(1, Math.round(todo.length * 0.75))} minute${todo.length > 1 ? 's' : ''}; keep this page open. Each one uses part of the day's AI allowance. It stops at the first problem; nothing already stored is changed.`, confirm: 'Read them' }))) return;
     stop.current = false; let ok = 0;
     for (let i = 0; i < todo.length && !stop.current; i++) {
       setProg({ n: i + 1, of: todo.length, who: todo[i].name });

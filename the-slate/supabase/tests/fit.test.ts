@@ -64,6 +64,17 @@ describe('fit scores: private, guarded, and cleaned up with what they belong to'
     await world('F7'); expect(await count(`public.audit_log where changes::text like '%CV text%' or changes::text like '%JD text%'`)).toBe(0);
   });
 
+  it('long texts: what was said on a call, the text of a CV or a job description and an extra criterion are no longer cut at a few thousand characters', async () => {
+    const w = await world('G9');
+    await rpc(A, `insert into public.screening_findings (candidate_id, mandate_id, key, topic, kind, verdict, answer) values ($1,$2,'skill:treasury','Treasury','skill','confirmed', repeat('call note. ', 30000))`, [w.c, w.m]); // 330,000 characters: a pasted transcript
+    expect((await rpc<{ n: number }>(A, `select char_length(answer) as n from public.screening_findings where candidate_id = $1`, [w.c]))[0].n).toBe(330000);
+    await rpc(A, `update public.candidate_file_text set body = repeat('cv text. ', 200000) where file_id = $1`, [w.cv]); await rpc(A, `update public.mandate_document_text set body = repeat('jd text. ', 200000) where doc_id = $1`, [w.jd]); // 1,800,000 characters each
+    expect((await rpc<{ n: number }>(A, `select char_length(body) as n from public.candidate_file_text where file_id = $1`, [w.cv]))[0].n).toBe(1800000);
+    await rpc(A, `insert into public.mandate_criteria (mandate_id, text, importance) values ($1, repeat('Has run a plant. ', 100), 'must')`, [w.m]); expect(await count(`public.mandate_criteria where mandate_id = '${w.m}'`)).toBe(1); // 1,700 characters
+    // there is still a ceiling, far above any real document
+    expect((await failure(rpc(A, `insert into public.mandate_criteria (mandate_id, text, importance) values ($1, repeat('x', 2001), 'must')`, [w.m])))?.message ?? '').toMatch(/check|violat/i);
+    expect((await failure(rpc(A, `update public.candidate_file_text set body = repeat('a', 5000001) where file_id = $1`, [w.cv])))?.message ?? '').toMatch(/check|violat/i);
+  });
   it('screening findings: owner-only, one per question, kinds and verdicts kept consistent, cascade with the candidate and the mandate', async () => {
     const w = await world('G1');
     const ins = (uid: string, kind: string, verdict: string, key = 'skill:treasury', extra = '') => rpc(uid, `insert into public.screening_findings (candidate_id, mandate_id, key, topic, kind, verdict, magnitude, answer) values ($1,$2,$3,'Treasury',$4,$5,${extra || 0},'ran it')`, [w.c, w.m, key, kind, verdict]);

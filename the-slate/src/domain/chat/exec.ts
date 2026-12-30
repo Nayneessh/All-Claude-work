@@ -98,12 +98,12 @@ export async function execCall(name: string, rawArgs: unknown, env: ExecEnv): Pr
       }
       case 'list_tasks': return await listTasks(str(a.when), env);
       case 'add_tasks': {
-        const lines = readTaskLines(str(a.text, 4000).replace(/^\s*(add|create)\s+tasks?\s*:?\s*/i, 'Add tasks: '), env.today, env.categories);
+        const lines = readTaskLines(str(a.text, 20_000).replace(/^\s*(add|create)\s+tasks?\s*:?\s*/i, 'Add tasks: '), env.today, env.categories);
         if (!lines || !lines.tasks.length) return say('I could not find a task in that. Write them one per line as “Task name - Time - Effort - Category”, for example “Call Rahul - 4pm - easy - Calls”.');
         return { kind: 'action', action: { kind: 'add_tasks', tasks: lines.tasks, skipped: lines.skipped } };
       }
       case 'add_note': {
-        const text = str(a.text, 4000); if (!text) return say('What should the note say?');
+        const text = str(a.text, 100_000); if (!text) return say('What should the note say?');
         const p = whichPerson(env, str(a.candidate ?? a.name)); if ('ask' in p) return p.ask;
         const q = str(a.mandate); let row: PipelineRow | null = null;
         if (q || env.focus.mandateId) { const r = whichRow(env, p.found, q); if ('ask' in r) { if (q) return r.ask; } else row = r.found; } // with no mandate named and none open, the note belongs to the candidate in general

@@ -27,7 +27,7 @@ export function CriteriaDialog({ mandateId, current, hasCandidates, onClose, onS
         <div className="stack-s" aria-label="Extra criteria">
           {rows.map((r, i) => (
             <div className="crit-row" key={i}>
-              <input className="input" value={r.text} maxLength={300} onChange={(e) => set(i, { text: e.target.value })} placeholder="e.g. Has run a Middle East business" aria-label={`Criterion ${i + 1}`} autoFocus={i === rows.length - 1 && !r.text && rows.length > 1}
+              <input className="input" value={r.text} maxLength={2000} onChange={(e) => set(i, { text: e.target.value })} placeholder="e.g. Has run a Middle East business" aria-label={`Criterion ${i + 1}`} autoFocus={i === rows.length - 1 && !r.text && rows.length > 1}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (r.text.trim() && i === rows.length - 1) setRows([...rows, { text: '', importance: 'important' }]); } }} />
               <select className="select" value={r.importance} onChange={(e) => set(i, { importance: e.target.value as Importance })} aria-label={`How much criterion ${i + 1} matters`}>{IMPORTANCE.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               <button type="button" className="btn xs danger-ghost" onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [{ text: '', importance: 'important' }])} aria-label={`Remove criterion ${i + 1}`}><Icon n="trash" size={13} /></button>

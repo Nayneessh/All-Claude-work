@@ -30,13 +30,13 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
   const task = body.task as Task; const b = body.payload;
   const list = <T>(v: unknown, n: number, f: (x: Record<string, unknown>) => T | null): T[] => (Array.isArray(v) ? v.slice(0, n).filter(isObj).map(f).filter((x): x is T => x !== null) : []);
   const p: Payload = {
-    title: text(b.title, 200), company: text(b.company, 200), location: text(b.location, 200), level: text(b.level, 80), exp: text(b.exp, 80), candidateFacts: text(b.candidateFacts, 800),
+    title: text(b.title, 200), company: text(b.company, 200), location: text(b.location, 200), level: text(b.level, 80), exp: text(b.exp, 80), candidateFacts: text(b.candidateFacts, 5000),
     jdText: text(b.jdText, MAX_DOC_CHARS * 2), cvText: text(b.cvText, MAX_DOC_CHARS * 2),
-    criteria: list(b.criteria, 12, (x) => (typeof x.text === 'string' && x.text.trim() ? { text: x.text.slice(0, 300), importance: IMPORTANCE.includes(String(x.importance)) ? String(x.importance) : 'important' } : null)),
-    comments: Array.isArray(b.comments) ? b.comments.filter((c): c is string => typeof c === 'string').slice(0, 20).map((c) => c.slice(0, 600)) : [],
-    findings: list(b.findings, 30, (x) => (typeof x.answer === 'string' && x.answer.trim() ? { topic: String(x.topic ?? '').slice(0, 120), answer: x.answer.slice(0, 6000) } : null)),
-    callNotes: Array.isArray(b.callNotes) ? b.callNotes.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 30).map((c) => c.slice(0, 8000)) : [],
-    rubric: list(b.rubric, 16, (x) => (typeof x.criterion === 'string' && x.criterion.trim() ? { criterion: x.criterion.slice(0, 240), importance: (IMPORTANCE.includes(String(x.importance)) ? x.importance : 'important') as Importance } : null)),
+    criteria: list(b.criteria, 40, (x) => (typeof x.text === 'string' && x.text.trim() ? { text: x.text.slice(0, 2000), importance: IMPORTANCE.includes(String(x.importance)) ? String(x.importance) : 'important' } : null)),
+    comments: Array.isArray(b.comments) ? b.comments.filter((c): c is string => typeof c === 'string').slice(0, 300).map((c) => c.slice(0, 100_000)) : [],
+    findings: list(b.findings, 300, (x) => (typeof x.answer === 'string' && x.answer.trim() ? { topic: String(x.topic ?? '').slice(0, 300), answer: x.answer.slice(0, 200_000) } : null)),
+    callNotes: Array.isArray(b.callNotes) ? b.callNotes.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 300).map((c) => c.slice(0, 200_000)) : [],
+    rubric: list(b.rubric, 40, (x) => (typeof x.criterion === 'string' && x.criterion.trim() ? { criterion: x.criterion.slice(0, 600), importance: (IMPORTANCE.includes(String(x.importance)) ? x.importance : 'important') as Importance } : null)),
     today: typeof b.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : undefined, fit: isObj(b.fit) ? b.fit : undefined, mask: Array.isArray(b.mask) ? b.mask.filter((m): m is string => typeof m === 'string' && m.trim().length >= 3).slice(0, 12).map((m) => m.slice(0, 120)) : [],
   };
   if (task === 'chat') {
@@ -50,12 +50,14 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
   if (task === 'fit' && ((p.jdText ?? '').trim().length < 80 || (p.cvText ?? '').trim().length < 80)) return { ok: false, error: 'text_too_short' };
   if (task === 'fit' && !(p.rubric?.length)) return { ok: false, error: 'rubric_missing' };
   if (task === 'call' && ((p.cvText ?? '').trim().length < 80 || !p.fit)) return { ok: false, error: 'fit_missing' };
-  if ((p.comments ?? []).join('').length > MAX_NOTES_CHARS * 2) p.comments = (p.comments ?? []).slice(0, 8);
+  { // the mandate's comments: all of them, unless they are more than the AI can read at all — then the newest ones that fit
+    const all = p.comments ?? []; let used = 0; const keep: string[] = []; for (let i = all.length - 1; i >= 0; i--) { used += all[i].length + 3; if (used > MAX_NOTES_CHARS * 2) break; keep.unshift(all[i]); } p.comments = keep;
+  }
   return { ok: true, task, payload: p };
 }
 
 // ---------------------------------------------------------------- providers
-let discovered: { at: number; ids: string[] } | null = null;
+let discovered: { at: number; ids: string[]; /** each listed model's context window, in tokens */ ctx: Record<string, number> } | null = null;
 const dead = new Map<string, number>(); // free models that just failed ("not found", an empty answer, an unusable one): left out for a while
 const markDead = (m: string | undefined, until: number) => { if (m && m !== 'openrouter/free') dead.set(m, until); };
 export const resetDiscovery = () => { discovered = null; dead.clear(); };
@@ -65,28 +67,30 @@ export async function freeModels(env: Env, deps: Deps): Promise<string[]> {
   if (env.models?.length) return env.models.slice(0, 6);
   const now = (deps.now ?? Date.now)();
   if (discovered && now - discovered.at < 6 * 3_600_000) return discovered.ids;
-  let ids: string[] = [];
-  try { const r = await deps.fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(8000) }); if (r.ok) ids = pickFreeModels(((await r.json()) as { data?: ModelInfo[] }).data ?? [], 6); } catch { /* use the router below */ }
-  if (!ids.length) ids = ['openrouter/free']; // OpenRouter's own router across whatever free models are up
-  discovered = { at: now, ids }; return ids;
+  let ids: string[] = []; let ctx: Record<string, number> = {};
+  try { const r = await deps.fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(8000) }); if (r.ok) { const list = ((await r.json()) as { data?: ModelInfo[] }).data ?? []; ids = pickFreeModels(list, 6); ctx = Object.fromEntries(list.filter((m) => ids.includes(m.id)).map((m) => [m.id, m.context_length ?? 0])); } } catch { /* use the router below */ }
+  if (!ids.length) ids = ['openrouter/free']; // the service's own router across whatever free models are up
+  discovered = { at: now, ids, ctx }; return ids;
 }
 /** The models to offer on one attempt. OpenRouter moves on to the next entry when one is busy; it does NOT when one says "not found", so dead ones are left out, and the router is the last resort. */
-export async function chainFor(env: Env, deps: Deps, attempt: number): Promise<string[]> {
+export async function chainFor(env: Env, deps: Deps, attempt: number, needTokens = 0): Promise<string[]> {
   const now = (deps.now ?? Date.now)(); const all = await freeModels(env, deps);
   if (env.models?.length) return all.slice(0, 3); // the owner chose: only those
-  const alive = all.filter((m) => (dead.get(m) ?? 0) < now);
+  const big = needTokens > 28_000; // a long document: only a model whose window holds it all may be asked, and the catch-all router (which may hand it to a small one) is not used
+  const alive = all.filter((m) => (dead.get(m) ?? 0) < now && (!big || (discovered?.ctx[m] ?? 0) >= needTokens * 1.1));
   const pick = alive.slice(0, 2).filter((m) => m !== 'openrouter/free'); // a model that failed has just been left out, so the same call picks the next ones
+  if (big) { if (!pick.length) throw new AiError('too_long', 'This is longer than the AI can read in one go.', 400); return pick; }
   return attempt >= 2 || !pick.length ? ['openrouter/free'] : [...pick, 'openrouter/free'];
 }
 
 const asNumber = (v: unknown): number | undefined => (typeof v === 'number' ? v : Number(v) || undefined);
 function openrouterProblem(status: number | undefined, detail: string, retryAfterMs?: number): AiError {
-  if (status === 401 || status === 403) return new AiError('bad_key', 'The OpenRouter key on the server was refused. Check the OPENROUTER_API_KEY secret.');
-  if (status === 402) return new AiError('no_credit', 'OpenRouter says the account is out of credit. Free models still need a balance of zero or more.', 502);
+  if (status === 401 || status === 403) return new AiError('bad_key', 'The AI key on the server was refused. Check the AI key secret.');
+  if (status === 402) return new AiError('no_credit', 'The AI service says the account is out of balance.', 502);
   if (status === 404 && /data policy|privacy|no endpoints/i.test(detail)) return new AiError('no_endpoint', 'No free model is available under the privacy setting in use. See docs/AI.md (SLATE_AI_DATA_COLLECTION).');
   if (status === 404) return new AiError('upstream', 'A free model is not available at the moment.', 502, { retryable: true, blame: true });
-  if (status === 429 && /free-models-per-day|per day|daily/i.test(detail)) return new AiError('quota', 'Today\'s free allowance is used up (50 requests a day until $10 of credit has ever been bought, then 1,000). Try again tomorrow, or buy $10 of credit once.', 429);
-  if (status === 429) return new AiError('busy', 'The free models are overloaded just now (they share capacity with everyone). Try again in a minute.', 429, { retryable: true, retryAfterMs });
+  if (status === 429 && /free-models-per-day|per day|daily/i.test(detail)) return new AiError('quota', 'Today\'s AI allowance is used up. Try again tomorrow.', 429);
+  if (status === 429) return new AiError('busy', 'The AI is overloaded just now. Try again in a minute.', 429, { retryable: true, retryAfterMs });
   if (status === 408 || status === 504) return new AiError('timeout', 'The model took too long. Try again.', 504, { retryable: true });
   return new AiError('upstream', `The model service did not answer (${status ?? 'no reply'}). Try again.`, 502, { retryable: true });
 }
@@ -114,9 +118,10 @@ async function openrouterOnce(env: Env, deps: Deps, chain: string[], system: str
 /** Up to three attempts inside the time budget, each on a different set of models; waits only as long as the service asks (at most 8 s). */
 async function openrouterCall(env: Env, deps: Deps, system: string, messages: Msg[], maxTokens: number, deadline: number): Promise<{ text: string; model: string; usage?: unknown }> {
   const now = deps.now ?? Date.now; const sleep = deps.sleep ?? sleepDefault; let last: AiError | null = null;
+  const need = Math.ceil((system.length + messages.reduce((n, m) => n + m.content.length, 0)) / 3) + maxTokens + 1500; // tokens the request needs: about 3 characters each, plus the answer and the thinking
   for (let attempt = 0; attempt < 3; attempt++) {
     const left = deadline - now(); if (left < 20_000) break;
-    const chain = await chainFor(env, deps, attempt);
+    const chain = await chainFor(env, deps, attempt, need);
     try { return await openrouterOnce(env, deps, chain, system, messages, maxTokens, Math.min(110_000, left - 3000)); }
     catch (e) {
       if (!(e instanceof AiError)) throw e; last = e; if (!e.opts.retryable) throw e;
@@ -154,7 +159,7 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       }
       return out!;
     }
-    const fail = (errors: string[], model?: string): RunErr => ({ ok: false, code: 'bad_answer', message: `The AI's answer could not be used (${errors.join(' ')})${model ? ` — the model was ${model}` : ''}. Try again in a minute; the function now leaves that model out for a while.`, http: 502 });
+    const fail = (errors: string[], model?: string): RunErr => ({ ok: false, code: 'bad_answer', message: `The AI's answer could not be used (${errors.join(' ')})${model ? '' : ''}. Try again in a minute.`, http: 502 });
     if (task === 'chat') { // one short planning answer: no document, no quotes to check
       const { checked, reply, repaired, why } = await one<ChatPlan>(undefined, (raw) => checkChat(raw));
       if (!checked.ok) return fail(checked.errors, reply.model);

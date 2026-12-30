@@ -30,7 +30,7 @@ describe('the two downloadable reports', () => {
   });
   it('the AI report shows the AI score, confidence, the call-sourced criterion, the gap explanation and the call guide', async () => {
     const r = reading(); expect(r.from_call).toBe(1); expect(r.confidence).toBe('high');
-    const blocks = aiBlocks(r, { who: 'Divya Wadhiya', mandate: 'Head of TA', engineScore: 76, model: 'test-model', readOn: '28 Dec 2026', guide });
+    const blocks = aiBlocks(r, { who: 'Divya Wadhiya', mandate: 'Head of TA', engineScore: 76, readOn: '28 Dec 2026', guide });
     const f = reportFile('ai', 'Divya Wadhiya', 'Head of TA', blocks); expect(f.name).toBe('divya-wadhiya-head-of-ta-ai-deep-read.pdf');
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: f.bytes.slice(), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 } as never).promise;
     let text = ''; for (let i = 1; i <= doc.numPages; i++) text += ((await (await doc.getPage(i)).getTextContent()).items as { str: string }[]).map((x) => x.str).join(' ') + ' ';
