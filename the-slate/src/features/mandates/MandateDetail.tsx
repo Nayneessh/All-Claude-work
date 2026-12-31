@@ -31,6 +31,8 @@ import { useCvIntake } from '../talent/CvIntake';
 import { MandateForm } from './MandateForm';
 import { bandStyle, stateChip } from './MandateCard';
 import { PriorityPicker } from './PriorityPicker';
+import { MandateSignalCard } from '../signals/SignalCards';
+import { AiTidy } from '../ai/AiTidy';
 
 type Tab = 'candidates' | 'workflow' | 'activity' | 'comments';
 
@@ -143,6 +145,7 @@ export default function MandateDetail() {
           <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>
           <button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button></>}</div></div>
       <AiStrip page="mandate" />
+      <MandateSignalCard id={m.id} />
 
       <div className="card" style={{ overflow: 'hidden' }}>
         <div className="band" style={{ ...bandStyle(band.primary), padding: '16px 20px' }}>
@@ -215,7 +218,7 @@ export default function MandateDetail() {
               <div className="timeline">{[...acts.data!].filter((a) => (!akind || a.kind === akind) && textMatches([a.summary, a.kind.replace(/_/g, ' ')], aq)).sort((x, y) => (aold ? 1 : -1) * x.occurred_at.localeCompare(y.occurred_at)).map((a) => <div key={a.id} className="tl-item"><div className="small"><b>{a.summary ?? a.kind}</b></div><div className="tiny muted">{fmtDateTime(a.occurred_at, settings.timezone)} · {a.kind.replace(/_/g, ' ')}</div></div>)}</div></div>)}
             {tab === 'comments' && (
               <div className="stack">
-                {!isMember && <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" /></div>
+                {!isMember && <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment (counts as meaningful activity)…" /><AiTidy value={comment} onApply={setComment} /></div>
                   <button className="btn primary" disabled={busy || !comment.trim()} onClick={async () => { await run(() => api.addComment({ mandateId: m.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add</button></div>}
                 {(comments.data ?? []).length > 3 && <ListBar search={{ value: cq, onChange: setCq, placeholder: 'Search the comments…', label: 'Search the comments' }} count={{ shown: (comments.data ?? []).filter((c) => textMatches([c.body], cq)).length, total: (comments.data ?? []).length, noun: 'comment' }} />}
                 {(comments.data ?? []).filter((c) => textMatches([c.body], cq)).map((c) => <div key={c.id} className="card pad small"><div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div><div className="tiny muted" style={{ marginTop: 4 }}>{fmtDateTime(c.created_at, settings.timezone)}{c.candidate_id && ' · on a candidate'}</div><button className="btn xs danger-ghost" style={{ marginTop: 6 }} onClick={() => removeComment(c.id)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button></div>)}

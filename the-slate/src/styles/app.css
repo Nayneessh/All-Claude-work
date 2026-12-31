@@ -426,3 +426,14 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 @media (max-width: 640px) { .ai-strip-n { margin-left: 0; width: 100%; } }
 .chat-copy { cursor: pointer; font: inherit; font-size: 12px; height: 24px; padding: 0 9px; margin-left: 8px; }
 .chat-note-line { margin-top: 6px; color: var(--text-2); }
+
+/* SIGNALS — what the app has worked out about a search, a person or a day; gold edge like the AI strip, green for good, amber and red for risk */
+.sig-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--gold-line); border-left: 3px solid var(--gold); border-radius: 12px; background: linear-gradient(90deg, var(--gold-bg), transparent 70%), var(--surface); }
+.sig-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; } .sig-head .right { margin-left: auto; }
+.sig-title { display: inline-flex; align-items: center; gap: 5px; color: var(--gold-2); font-size: 12.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.sig-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .sig-reasons li { position: relative; padding-left: 16px; font-size: 13px; color: var(--text-2); }
+.sig-reasons li::before { content: ''; position: absolute; left: 2px; top: .5em; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.sig-reasons li.sig-bad::before { background: var(--red); } .sig-reasons li.sig-warn::before { background: var(--amber); } .sig-reasons li.sig-good::before { background: var(--green-2); }
+.sig-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; } .sig-h { color: var(--text-2); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
+.sig-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } .sig-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; padding: 6px 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.sig-row:hover { background: var(--surface-2); } .sig-row-w { grid-column: 2; }

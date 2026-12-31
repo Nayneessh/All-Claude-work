@@ -393,6 +393,44 @@ test('long texts: a comment of 12,000 characters (about 2,000 words) is accepted
   } finally { await db.rpc('slate_delete_candidate', { p_id: cid }); await db.rpc('slate_delete_mandate', { p_id: mid, p_with_candidates: false }); }
 });
 
+test('signals: a forecast on a search, a joining outlook on an offered candidate, a radar on the dashboard and the load of a day — worked out from your records, handed to the AI as its only basis for a prediction, and a note tidied without losing a phone number', async ({ page }) => {
+  const db = await dbClient(); const stamp = `${TA} Sig`; const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const calls: { payload: { question: string; facts?: string } }[] = []; let tidyMode: 'keep' | 'drop' = 'keep';
+  await page.route('**/functions/v1/slate-ai', (route) => { const req = route.request(); const json = (o: unknown) => route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(o) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS }); if (req.method() === 'GET') return json({ ai: true, provider: 'openrouter', allowance: { used: 3, limit: 50 } });
+    const body = req.postDataJSON(); calls.push(body); const meta = { provider: 'openrouter', model: 'mock-model:free', unverified: 0, repaired: false };
+    if (/^TIDY THIS NOTE/.test(body.payload.question)) { const markers = body.payload.question.match(/\[\[c\d+\]\]/g) ?? []; return json({ task: 'chat', result: { reply: tidyMode === 'keep' ? `Spoke to Meera. Her number: ${markers[0] ?? ''}.\n- Notice 90 days.` : 'Spoke to Meera. Notice 90 days.', tools: [] }, meta }); }
+    return json({ task: 'chat', result: { reply: 'It is behind: the app says so. Chase the hiring manager first.', tools: [] }, meta }); });
+  await db.rpc('slate_ensure_defaults');
+  const st = (await db.from('config_options').select('key,meta,sort_order').eq('kind', 'pipeline_stage').eq('active', true).order('sort_order')).data!; const offeredKey = st.find((x) => ((x.meta as { kind?: string } | null)?.kind ?? 'progress') === 'offered')!.key as string;
+  const mid = (await db.rpc('slate_save_mandate', { p: { title: `${stamp} Plant Head`, company: `${stamp} Works`, location: 'Pune', started_on: day(-60), target_close: day(-20) } })).data as string;
+  const cid = (await db.rpc('slate_save_candidate', { p: { name: `${stamp} Meera`, mandate_id: mid, notice_period: '90 days', expected_ctc: '1.5 crore', current_company: 'Acme', designation: 'Head' } })).data as string;
+  expect((await db.rpc('slate_set_candidate_stage', { p_candidate: cid, p_mandate: mid, p_stage: offeredKey, p_reason: null, p_comment: null, p_joining_date: null, p_offered_ctc: '1.1 crore', p_joining_status: null })).error).toBeNull();
+  try {
+    // the forecast on the search: overdue, with the reasons in words and a next step; the basis says how little history there is
+    await page.goto(`/mandates/${mid}`); const fc = page.getByRole('region', { name: 'Forecast for this search' }); await expect(fc).toBeVisible();
+    await expect(fc).toContainText('High risk'); await expect(fc).toContainText('Behind target'); await expect(fc).toContainText(/past the target close date/); await expect(fc).toContainText(/Next:/); await expect(fc).toContainText(/rule of thumb|Your \d+ filled searches/);
+    // the joining outlook on the offered candidate: reasons in words, never a figure
+    await page.goto(`/talent/${cid}`); const jo = page.getByRole('region', { name: 'Joining outlook' }); await expect(jo).toBeVisible(); await expect(jo).toContainText('Likely to slip'); await expect(jo).toContainText(/long notice period \(90 days\)/); await expect(jo).toContainText(/below what they said they expect/);
+    expect(await jo.innerText(), 'no pay figure on the card').not.toMatch(/crore|lakh|1\.1|1\.5/i);
+    // the radar on the dashboard, with a button that asks the AI what to do first
+    await page.goto('/'); await expect(page.getByRole('region', { name: 'Radar' })).toBeVisible(); await expect(page.getByRole('button', { name: /Ask AI what to do first/ })).toBeVisible();
+    // the AI is asked from the mandate page; the signals travel as its only basis for a prediction, with no contact detail or pay
+    await page.goto(`/mandates/${mid}`); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click(); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Will it close on time?' }).click(); await expect(box.getByText(/Chase the hiring manager first/)).toBeVisible();
+    const ask = calls.find((c) => /close on time/.test(c.payload.question))!; expect(ask.payload.facts, 'the forecast is in the facts').toMatch(/SIGNALS FOR THIS MANDATE[\s\S]*only basis for any prediction/); expect(ask.payload.facts).toMatch(/past the target close date/); expect(ask.payload.facts).not.toMatch(/crore|lakh|@|\+91/i);
+    // tidy a note: the phone number never leaves, comes back exactly; a result that drops it is refused
+    await page.goto(`/talent/${cid}`); const note = 'spoke to meera, her number is +91 98765 43210 and she said notice is 90 days, wants a bigger team'; const cbox = page.getByPlaceholder('Add a comment…'); await cbox.fill(note);
+    await page.getByRole('button', { name: 'Tidy with AI' }).click(); const tidy = page.getByRole('region', { name: 'Tidied note' }); await expect(tidy).toContainText('+91 98765 43210'); await expect(tidy).toContainText('Notice 90 days.');
+    const sentTidy = calls.find((c) => /^TIDY THIS NOTE/.test(c.payload.question))!.payload.question; expect(sentTidy, 'the number is not sent').not.toMatch(/98765/); expect(sentTidy).toMatch(/\[\[c1\]\]/);
+    await tidy.getByRole('button', { name: 'Use this' }).click(); await expect(cbox).toHaveValue(/Spoke to Meera\. Her number: \+91 98765 43210\./); await expect(tidy).toHaveCount(0);
+    tidyMode = 'drop'; await cbox.fill(note); await page.getByRole('button', { name: 'Tidy with AI' }).click(); await expect(page.getByRole('alert')).toContainText(/changed a phone number, address or link, so nothing was changed/); await expect(cbox).toHaveValue(note);
+    // the load of a day on The Slate, and the strip on Settings
+    await page.goto('/slate'); await quickAddTask(page, 'Call the panel 3pm', 'Call the panel'); await expect(page.getByRole('region', { name: 'Load of today' })).toContainText(/planned against a 7 h 30 min day/);
+    await page.goto('/settings'); const strip = page.getByRole('region', { name: 'AI shortcuts for this page' }); await expect(strip).toBeVisible(); await expect(strip.getByRole('button', { name: 'What can you do here?' })).toBeVisible();
+  } finally { for (const t of (await db.from('tasks').select('id').eq('title', 'Call the panel')).data ?? []) await db.rpc('slate_delete_task', { p_id: t.id }); await db.rpc('slate_delete_candidate', { p_id: cid }); await db.rpc('slate_delete_mandate', { p_id: mid, p_with_candidates: false }); }
+});
+
 test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
   const db = await dbClient(); const { M, mid } = await sortIds(db);
   await page.goto(`/mandates/${mid}`); await expect(page.locator('table.t tbody tr')).toHaveCount(4);

@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../../domain/types';
 import { disablePush, enablePush, pushState, sendTestPush, type PushState } from '../../lib/push';
 import { Field, Section, Select, Tabs, TextInput } from '../../ui/kit';
 import { AgenciesEditor, CompaniesEditor } from './AgenciesEditor';
+import { AiStrip } from '../ai/AiStrip';
 import { ConfigEditor } from './ConfigEditor';
 import { DataTab } from './DataTab';
 import { useAuth } from '../auth/AuthProvider';
@@ -27,6 +28,7 @@ export default function SettingsPage() {
   return (
     <div className="stack">
       <div className="row"><h1>Settings</h1></div>
+      <AiStrip page="settings" />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'prefs', label: 'Preferences' }, { value: 'notify', label: 'Notifications' }, { value: 'lists', label: 'Lists & stages' }, { value: 'agencies', label: 'Agencies & companies' }, { value: 'data', label: 'Data & security' }]} />
       {tab === 'prefs' && <Prefs />}{tab === 'notify' && <Notify />}{tab === 'lists' && <Lists />}
       {tab === 'agencies' && <div className="grid g2"><Section title="Agencies & consultants"><AgenciesEditor /></Section><Section title="Companies"><CompaniesEditor /></Section></div>}

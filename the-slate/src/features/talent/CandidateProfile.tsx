@@ -22,6 +22,8 @@ import { AiStrip } from '../ai/AiStrip';
 import { FitTab } from '../fit/FitTab';
 import { scoreAfterCv, scoreCandidate } from '../fit/scoring';
 import { useToast } from '../../ui/Toast';
+import { JoiningOutlook } from '../signals/SignalCards';
+import { AiTidy } from '../ai/AiTidy';
 
 type Tab = 'timeline' | 'fit' | 'rounds' | 'documents' | 'checklist';
 interface Round { round: string; date: string; time: string; panel: string; mode: string; status: string; feedback: string }
@@ -96,6 +98,7 @@ export default function CandidateProfile() {
       <div className="row"><button className="btn sm" onClick={() => nav(-1)}><Icon n="back" size={15} /> Back</button>
         <div className="right row wrap"><DashButton />{settings.maskSensitive && <button className="btn sm" onClick={() => setReveal((r) => !r)}>{reveal ? 'Hide' : 'Reveal'} contact & pay</button>}<button className="btn" onClick={() => setAssoc(true)}><Icon n="plus" size={15} /> Add to a mandate</button><button className="btn primary" onClick={() => setEdit(true)}><Icon n="edit" size={15} /> Edit</button>{!isMember && <button className="btn danger-ghost" onClick={openDelete} disabled={busy}><Icon n="trash" size={15} /> Delete</button>}</div></div>
       <AiStrip page="candidate" />
+      <JoiningOutlook candidateId={c.id} />
 
       <div className="card pad row gap-l wrap">
         <div className="avatar lg">{initials(c.name)}</div>
@@ -128,7 +131,7 @@ export default function CandidateProfile() {
         <Tabs value={tab} onChange={setTab} tabs={[{ value: 'timeline', label: 'History & comments' }, { value: 'fit', label: 'Fit & screening' }, { value: 'rounds', label: 'Interviews' }, { value: 'documents', label: `Documents (${files.data?.length ?? 0})` }, { value: 'checklist', label: 'Checklist' }]} />
         {tab === 'timeline' && (
           <div className="stack">
-            <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /></div>
+            <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /><AiTidy value={comment} onApply={setComment} /></div>
               <button className="btn primary" disabled={busy || !comment.trim() || !primary} title={!primary ? 'Link the candidate to a mandate to comment' : ''} onClick={async () => { await run(() => api.addComment({ mandateId: primary!.mandate_id, candidateId: c.id, body: comment }), { success: 'Comment added', invalidate: refresh }); setComment(''); }}>Add comment</button></div>
             {timeline.length === 0 ? <Empty title="No history yet" /> : <div className="timeline">{timeline.map((t, i) => t.kind === 'c'
               ? <div key={i} className="tl-item c-grey"><div style={{ whiteSpace: 'pre-wrap' }}>{t.body}</div><div className="row"><span className="tiny muted">Comment · {fmtDateTime(t.at, settings.timezone)}</span>{!isMember && <button className="btn xs danger-ghost right" onClick={() => removeComment(t.id!)} aria-label="Delete this comment"><Icon n="trash" size={12} /> Delete</button>}</div></div>

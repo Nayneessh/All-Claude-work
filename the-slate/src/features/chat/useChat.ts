@@ -119,7 +119,8 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
 /** The second step: the same question again, now with what the look-ups found, so the AI can answer from it. */
 async function askAnswer(q: string, hist: { role: 'user' | 'assistant'; content: string }[], env: ExecEnv, focus: Focus, results: string): Promise<ChatPlan> {
   const where = focus.candidateId ? 'a candidate\'s page (“this candidate” means them)' : focus.mandateId ? 'a mandate\'s page (“this mandate” means it)' : '';
-  const facts = `## WHAT THE LOOK-UPS FOUND (shown to the recruiter under your answer)\n${results}`;
+  const base = await gatherFacts(q, env).catch(() => ''); // the same records and signals as in the first step, so a prediction or a counsel answer keeps its basis
+  const facts = `${base ? `${base}\n\n` : ''}## WHAT THE LOOK-UPS FOUND (shown to the recruiter under your answer)\n${results}`;
   const { result } = await runAi<ChatPlan>('chat', { question: q, history: hist.slice(-4), stages: env.stages.filter((s) => s.active).map((s) => s.label), categories: env.categories, focus: where, today: env.today, facts, mask: confidentialNames(env) });
   return result;
 }

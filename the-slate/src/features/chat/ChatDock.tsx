@@ -8,12 +8,11 @@ import { DIFFICULTIES } from '../../domain/types';
 import { dayName, dow, fmtDateShort, fmtTime } from '../../lib/time';
 import { aiHealth } from '../ai/aiClient';
 import { useAuth } from '../auth/AuthProvider';
+import { readAiChoice, saveAiChoice } from '../ai/consent';
 import { ASK_EVENT } from './bus';
 import { MAX_INPUT, useChat, type ChatAction, type ChatItem } from './useChat';
 
-const KEY = 'slate-chat-ai'; // this device's choice about sending free-form messages to the AI: 'on' | 'off' (a convenience, not data)
-const readChoice = (): 'on' | 'off' | null => { try { const v = localStorage.getItem(KEY); return v === 'on' || v === 'off' ? v : null; } catch { return null; } };
-const saveChoice = (v: 'on' | 'off') => { try { localStorage.setItem(KEY, v); } catch { /* the choice just is not remembered */ } };
+const readChoice = readAiChoice; const saveChoice = saveAiChoice;
 const STARTERS = ['Show the dashboard', 'My tasks today', 'Critical mandates', 'Who is joining soon?'];
 const MORE = ['“keywords for <mandate>”', '“prep me for my call with <candidate>”', '“add a note on <candidate>: …”', '“move <candidate> to Round 1”'];
 

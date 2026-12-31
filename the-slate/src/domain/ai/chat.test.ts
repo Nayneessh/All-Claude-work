@@ -63,6 +63,15 @@ describe('a chat request through a free model', () => {
   });
 });
 
+describe('the assistant as a partner: counsel, prediction from signals only, solutions, intuition, heart', () => {
+  const r = checkRequest({ task: 'chat', payload: base }); if (!r.ok) throw new Error(); const { system } = buildPrompt('chat', r.payload);
+  it('counsel starts from the person, not a formula', () => { expect(system).toMatch(/COUNSEL/); expect(system).toMatch(/plain human words what the person is facing/); expect(system).toMatch(/never "I understand"/); });
+  it('it may predict only from the app\'s own signals, never invent a percentage or a date', () => { expect(system).toMatch(/PREDICT: speak about the future ONLY from SIGNALS or JOINING OUTLOOK or RADAR/); expect(system).toMatch(/never a percentage and never a date they do not give/); expect(system).toMatch(/cannot predict it from the records/); });
+  it('a solution leads with the recommendation, then why, how and what could go wrong', () => { expect(system).toMatch(/SOLVE/); expect(system).toMatch(/recommendation first/); expect(system).toMatch(/what could go wrong/); });
+  it('intuition names the pattern and the one thing to check, as a read and not a fact; heart never flatters or scolds', () => { expect(system).toMatch(/INTUITION/); expect(system).toMatch(/one thing to check/); expect(system).toMatch(/Call it a read, not a fact/); expect(system).toMatch(/never flatter, never scold/); });
+  it('the recruiter\'s own workload counts as recruitment work, and the portal description names the signal cards', () => { expect(system).toMatch(/workload, pressure and decisions at work are part of recruitment work/); expect(system).toMatch(/Forecast card[\s\S]*Joining outlook[\s\S]*Radar[\s\S]*Today's load/); });
+});
+
 describe('the chat assistant writing from the recruiter\'s own records', () => {
   const facts = '## THE CANDIDATE ON SCREEN\nDivya Wadhiya — Head of TA at Infinx; on 1 mandate.\n- VP Sales | Acme | Screened | in process | 76\nreach her at divya@example.com or +91 98765 43210';
   it('carries the facts in their own block, de-identified once more, and says what they are for', () => {

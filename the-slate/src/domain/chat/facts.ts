@@ -2,6 +2,7 @@ import type { JdReading } from '../../../supabase/functions/slate-ai/logic';
 import { MAX_FACTS } from '../../../supabase/functions/slate-ai/chat';
 import { execCall, type ExecEnv, type Outcome } from './exec';
 import { digestOf } from './tools';
+import { radar, signalsText } from '../signals';
 
 /**
  * THE RECORDS THE ASSISTANT MAY WRITE FROM. When a free-form message goes to the AI, it can carry a short digest of what is on the recruiter's screen, so the model can
@@ -12,6 +13,9 @@ import { digestOf } from './tools';
  */
 const TASKISH = /\b(task|tasks|plan|day|today|tomorrow|overdue|schedule|agenda|calendar|slate|to-?do|time-?block|prioriti[sz]e)\b/i;
 const OVERVIEWISH = /\b(brief|briefing|summar\w*|attention|priorit\w*|overview|snapshot|status|pipeline|week|focus|behind|risk\w*|health|idle|how (am|are) (i|we)|where do (i|we) stand|what should i|what next|monday|morning)\b/i;
+
+/** The words that ask for a view of the future, an opinion on risk or a steer. */
+const PREDICTISH = /\b(predict\w*|forecast\w*|will (it|this|that|they|he|she|the|my|our|we|i)|going to (close|join|slip|fill)|close by|fill by|likely|chance|probab\w*|risk\w*|on time|slip\w*|drop\w*|counsel\w*|advis\w*|advice|worried|nervous|hesitat\w*|radar|outlook|what should i do|first)\b/i;
 
 const take = (parts: string[], title: string, o: Outcome) => { if (o.kind === 'result' && o.result.ok) parts.push(`## ${title}\n${digestOf(o.result)}`); };
 
@@ -34,6 +38,11 @@ export async function gatherFacts(question: string, env: ExecEnv): Promise<strin
         const jd = (await env.data.strategy(mandateId).catch(() => null))?.jd; if (jd) parts.push(jdBrief(jd));
       }
     }
+    // the app's own predictions (arithmetic on the recruiter's records, no model): always attached for the page that is open, and for the whole desk when the question is about the future, risk or priorities
+    const rad = radar(env.ctx.mandates, env.ctx.pipeline, env.ctx.today);
+    const mine = candidateId ? rad.joiners.filter((j) => j.candidateId === candidateId) : [];
+    const sig = signalsText({ mandate: mandateId ? rad.mandates.find((x) => x.id === mandateId) ?? null : null, joining: mine, radar: (!candidateId && !mandateId && OVERVIEWISH.test(question)) || PREDICTISH.test(question) ? rad : null });
+    if (sig) parts.push(sig);
     if (TASKISH.test(question)) { take(parts, 'TASKS TODAY', await execCall('list_tasks', { when: 'today' }, env)); take(parts, 'TASKS OVERDUE', await execCall('list_tasks', { when: 'overdue' }, env)); }
     if (OVERVIEWISH.test(question) || (TASKISH.test(question) && !candidateId && !mandateId)) take(parts, 'THE DASHBOARD', await execCall('dashboard', {}, env));
   } catch { /* whatever could be gathered is still useful; the question goes without the rest */ }

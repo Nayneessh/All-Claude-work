@@ -24,6 +24,22 @@ const data = (over: Partial<ChatData> = {}): ChatData => ({
   occurrences: async (from, to) => [occ('Call Rahul', TODAY), occ('Old one', '2026-11-20')].filter((o) => o.day >= from && o.day <= to), ...over });
 const env = (over: Partial<ExecEnv> = {}): ExecEnv => ({ ctx: { mandates: rows, pipeline: pipe, today: TODAY, stageLabel: (k: string) => stages.find((x) => x.key === k)?.label ?? k }, focus: {}, categories: ['Calls'], stages, data: data(), today: TODAY, ...over }) as never;
 
+describe('the app\'s own predictions travel with the records', () => {
+  it('a mandate page carries its forecast, with the basis and the reasons, so the assistant predicts from them and from nothing else', async () => {
+    const f = await gatherFacts('will this close on time?', env({ focus: { mandateId: 'a' } }));
+    expect(f).toMatch(/SIGNALS FOR THIS MANDATE/); expect(f).toMatch(/only basis for any prediction/); expect(f).toMatch(/Basis:/); expect(f).toMatch(/Suggested next step from the app/);
+  });
+  it('a person who is offered carries a joining outlook — reasons in words, never a figure, never contact details', async () => {
+    const p = [pipeline({ association_id: 'o1', candidate_id: 'p9', mandate_id: 'a', name: 'Meera Nair', status: 'offered', notice_period: '90 days', expected_ctc: '1.5 crore', offered_ctc: '1.1 crore', stage_updated_at: '2026-11-01T00:00:00Z', phone: '+91 98765 43210', email: 'meera@example.com', mandate_title: 'VP Sales' })];
+    const f = await gatherFacts('counsel me on this', env({ focus: { candidateId: 'p9' }, ctx: { mandates: rows, pipeline: p, today: TODAY, stageLabel: (k: string) => k } }));
+    expect(f).toMatch(/JOINING OUTLOOK FOR Meera Nair/); expect(f).toMatch(/long notice period/); expect(f).toMatch(/below what they said they expect/); expect(f).not.toMatch(/crore|98765|meera@example/i);
+  });
+  it('the whole-desk radar is attached when the question is about risk, the future or priorities — even with a page open — and not for a plain advice question', async () => {
+    expect(await gatherFacts('what is at risk on my desk?', env())).toMatch(/RADAR/); expect(await gatherFacts('how do I handle a counter-offer?', env())).toBe('');
+    expect(await gatherFacts('will my search for a CFO close by February?', env())).toMatch(/RADAR/); expect(await gatherFacts('will it close on time?', env({ focus: { mandateId: 'a' } }))).toMatch(/RADAR[\s\S]*|SIGNALS FOR THIS MANDATE/);
+  });
+});
+
 describe('what the assistant may write from', () => {
   it('a question about nothing in particular, with no page open, carries no records at all', async () => { expect(await gatherFacts('how do I handle a counter-offer?', env())).toBe(''); });
   it('a candidate page: who they are, where they stand and both scores — and none of their contact details, pay or notice', async () => {

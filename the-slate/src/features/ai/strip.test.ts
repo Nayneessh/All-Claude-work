@@ -12,7 +12,7 @@ const focusOf = (page: StripPage) => (page === 'mandate' ? { mandateId: 'a' } : 
 
 describe('the AI strip on each page', () => {
   it('every working page has one, with its own questions, and no chip repeats on a page', () => {
-    expect(Object.keys(STRIP).sort()).toEqual(['candidate', 'dashboard', 'mandate', 'mandates', 'slate', 'sop', 'talent']);
+    expect(Object.keys(STRIP).sort()).toEqual(['candidate', 'dashboard', 'mandate', 'mandates', 'settings', 'slate', 'sop', 'talent']);
     for (const [page, s] of Object.entries(STRIP)) { expect(s.chips.length, page).toBeGreaterThanOrEqual(2); expect(new Set(s.chips.map((c) => c.label)).size, page).toBe(s.chips.length); for (const c of s.chips) { expect(c.q.length, c.label).toBeGreaterThan(8); expect(c.q.length, c.label).toBeLessThan(200); } }
   });
   it('a chip marked "answered at once" is understood by the app itself; one marked AI goes to the AI (so the label never lies)', () => {

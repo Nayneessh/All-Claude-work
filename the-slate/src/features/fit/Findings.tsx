@@ -1,3 +1,4 @@
+import { AiTidy } from '../ai/AiTidy';
 import { useState } from 'react';
 import type { Adjustment } from '../../domain/scoring';
 import type { ScreeningFinding } from '../../domain/types';
@@ -28,6 +29,7 @@ export function AnswerBox({ itemKey, topic, kind, existing, adjustment, onSave, 
     <div className="ans open stack-s">
       <label className="lbl" htmlFor={`ans-${itemKey}`}>What the candidate said</label>
       <textarea id={`ans-${itemKey}`} className="textarea" rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Their answer, in your words — e.g. “Led the treasury team for 4 years at ABC; no exposure to IPO work; happy to relocate to Mumbai.”" autoFocus />
+      <AiTidy value={answer} onApply={setAnswer} />
       <div className="tiny muted">You do not give a score. When you save, the CV and everything you have written are compared with the job description again and the score is worked out afresh.</div>
       <div className="row wrap"><button type="button" className="btn primary sm" onClick={save} disabled={busy || !answer.trim()}>{busy ? <span className="spinner" /> : 'Save and re-score'}</button><button type="button" className="btn sm" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
         {existing && onRemove && <button type="button" className="btn sm danger-ghost right" onClick={async () => { setBusy(true); try { await onRemove(existing.id); setOpen(false); } finally { setBusy(false); } }} disabled={busy}>Remove my finding</button>}</div>
