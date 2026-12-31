@@ -414,7 +414,8 @@ test('signals: a forecast on a search, a joining outlook on an offered candidate
     await page.goto(`/talent/${cid}`); const jo = page.getByRole('region', { name: 'Joining outlook' }); await expect(jo).toBeVisible(); await expect(jo).toContainText('Likely to slip'); await expect(jo).toContainText(/long notice period \(90 days\)/); await expect(jo).toContainText(/below what they said they expect/);
     expect(await jo.innerText(), 'no pay figure on the card').not.toMatch(/crore|lakh|1\.1|1\.5/i);
     // the radar on the dashboard, with a button that asks the AI what to do first
-    await page.goto('/'); await expect(page.getByRole('region', { name: 'Radar' })).toBeVisible(); await expect(page.getByRole('button', { name: /Ask AI what to do first/ })).toBeVisible();
+    await page.goto('/'); const radar = page.getByRole('region', { name: 'Radar' }); await expect(radar).toBeVisible(); await expect(radar).toContainText(/at risk|may not join/); await expect(page.getByRole('button', { name: /Ask AI what to do first/ })).toBeVisible();
+    await radar.getByRole('button', { name: 'Show details' }).click(); await expect(radar.getByRole('link', { name: new RegExp(`${stamp} Plant Head`) })).toBeVisible(); await radar.getByRole('button', { name: 'Hide details' }).click();
     // the AI is asked from the mandate page; the signals travel as its only basis for a prediction, with no contact detail or pay
     await page.goto(`/mandates/${mid}`); await page.getByRole('button', { name: /Open chat/ }).click(); const box = page.getByRole('dialog', { name: 'Ask THE SLATE' }); await box.getByRole('group', { name: 'Use the AI?' }).getByRole('button', { name: 'Use the AI' }).click(); await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Will it close on time?' }).click(); await expect(box.getByText(/Chase the hiring manager first/)).toBeVisible();

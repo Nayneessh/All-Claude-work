@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { dayLoad, type JoiningSignal, type Level, type MandateSignal, type Reason } from '../../domain/signals';
 import { fmtDateShort } from '../../lib/time';
@@ -49,21 +50,25 @@ function Row({ to, title, sub, level, why }: { to: string; title: string; sub?: 
   return <li><Link to={to} className="sig-row"><Chip tone={tone(level)}>{level === 'high' ? 'High' : 'Some'}</Chip><span className="sig-row-t"><b>{title}</b>{sub ? <span className="muted"> · {sub}</span> : null}</span><span className="small muted sig-row-w">{why}</span></Link></li>;
 }
 
-/** The dashboard's radar: the few searches and people that most need you today. */
+/** The dashboard's radar: the few searches and people that most need you today. One line until you open it, so the dashboard keeps its layout. */
 export function DeskRadar() {
-  const { radar: r } = useSignals(); if (!r) return null;
+  const { radar: r } = useSignals(); const [open, setOpen] = useState(false); if (!r) return null;
   const ms = r.mandates.filter((x) => x.risk !== 'low').slice(0, 3); const js = r.joiners.filter((x: JoiningSignal) => x.risk !== 'low').slice(0, 3);
-  if (!ms.length && !js.length) return <section className="sig-card" aria-label="Radar"><div className="sig-head"><span className="sig-title"><Icon n="spark" size={14} /> Radar</span><Chip tone="green">Nothing at risk</Chip><span className="small muted">No open search or pending joiner shows a warning sign.</span></div></section>;
+  if (!ms.length && !js.length) return <section className="sig-card sig-slim" aria-label="Radar"><div className="sig-head"><span className="sig-title"><Icon n="spark" size={14} /> Radar</span><Chip tone="green">Nothing at risk</Chip><span className="small muted">No open search or pending joiner shows a warning sign.</span></div></section>;
   const first = (xs: Reason[]) => xs.find((q) => q.tone === 'bad')?.text ?? xs.find((q) => q.tone === 'warn')?.text ?? '';
+  const nM = r.mandates.filter((x) => x.risk !== 'low').length; const nJ = r.joiners.filter((x) => x.risk !== 'low').length;
   return (
-    <section className="sig-card" aria-label="Radar">
-      <div className="sig-head"><span className="sig-title"><Icon n="spark" size={14} /> Radar</span><span className="small muted">What most needs you, worked out from your own records</span>
+    <section className="sig-card sig-slim" aria-label="Radar">
+      <div className="sig-head"><span className="sig-title"><Icon n="spark" size={14} /> Radar</span>
+        {nM > 0 && <Chip tone={ms.some((x) => x.risk === 'high') ? 'red' : 'amber'}>{nM} search{nM === 1 ? '' : 'es'} at risk</Chip>}{nJ > 0 && <Chip tone={js.some((x) => x.risk === 'high') ? 'red' : 'amber'}>{nJ} may not join</Chip>}
+        <button type="button" className="btn xs" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? 'Hide details' : 'Show details'}</button>
         <button type="button" className="ai-chip right" onClick={() => askAssistant('Look at my radar and tell me what to do first today, and why. Be direct.')}><Icon n="spark" size={13} /> Ask AI what to do first</button></div>
-      <div className="sig-cols">
-        {ms.length > 0 && <div><div className="tiny sig-h">Searches at risk</div><ul className="sig-list">{ms.map((x) => <Row key={x.id} to={`/mandates/${x.id}`} title={x.title} sub={x.company} level={x.risk} why={first(x.reasons)} />)}</ul></div>}
-        {js.length > 0 && <div><div className="tiny sig-h">People who may not join</div><ul className="sig-list">{js.map((x) => <Row key={x.associationId} to={`/talent/${x.candidateId}`} title={x.name} sub={x.mandate} level={x.risk} why={first(x.reasons)} />)}</ul></div>}
-      </div>
-      <div className="tiny muted">{r.history.n >= 3 ? `Learned from your ${r.history.n} filled searches (median ${r.history.medianDays} days).` : 'Too few filled searches to learn from yet: forecasts use rules of thumb.'}</div>
+      {open && <>
+        <div className="sig-cols">
+          {ms.length > 0 && <div><div className="tiny sig-h">Searches at risk</div><ul className="sig-list">{ms.map((x) => <Row key={x.id} to={`/mandates/${x.id}`} title={x.title} sub={x.company} level={x.risk} why={first(x.reasons)} />)}</ul></div>}
+          {js.length > 0 && <div><div className="tiny sig-h">People who may not join</div><ul className="sig-list">{js.map((x) => <Row key={x.associationId} to={`/talent/${x.candidateId}`} title={x.name} sub={x.mandate} level={x.risk} why={first(x.reasons)} />)}</ul></div>}
+        </div>
+        <div className="tiny muted">{r.history.n >= 3 ? `Learned from your ${r.history.n} filled searches (median ${r.history.medianDays} days).` : 'Too few filled searches to learn from yet: forecasts use rules of thumb.'}</div></>}
     </section>
   );
 }
