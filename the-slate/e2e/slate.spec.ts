@@ -249,8 +249,8 @@ test('AI strip: every working page says what the AI can do there; a chip asks th
       await expect(strip, `${path}: the AI requests left today are shown`).toContainText('AI requests left today: 47 of 50');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} has no sideways scroll`).toBeLessThanOrEqual(1);
     }
-    await page.goto('/settings'); await expect(strip, 'Settings has no strip').toHaveCount(0);
-    await expect(page.getByText('AI assistant', { exact: true })).toBeVisible(); await expect(page.getByText('AI is on.')).toBeVisible(); await expect(page.getByText('47 of 50')).toBeVisible(); // Settings says whether the AI is on and what is left of the day
+    await page.goto('/settings'); await expect(strip, 'Settings has a strip too').toBeVisible(); await expect(strip.getByRole('button', { name: 'What can you do here?' })).toBeVisible();
+    await expect(page.getByText('AI assistant', { exact: true })).toBeVisible(); await expect(page.getByText('AI is on.')).toBeVisible(); await expect(page.getByText('47 of 50').first()).toBeVisible(); // Settings says whether the AI is on and what is left of the day
     // 2. readable, night and day (the strip is new gold-on-green: it must pass the same contrast audit as everything else)
     await page.goto(`/mandates/${m.id}`); await expect(strip).toBeVisible(); await page.waitForTimeout(400);
     const mine = (list: Awaited<ReturnType<typeof contrastViolations>>) => summarize(list).filter((v: { where: string }) => /ai-strip|ai-chip/.test(String(v.where)));
