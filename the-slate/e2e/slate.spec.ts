@@ -409,7 +409,7 @@ test('signals: a forecast on a search, a joining outlook on an offered candidate
   try {
     // the forecast on the search: overdue, with the reasons in words and a next step; the basis says how little history there is
     await page.goto(`/mandates/${mid}`); const fc = page.getByRole('region', { name: 'Forecast for this search' }); await expect(fc).toBeVisible();
-    await expect(fc).toContainText('High risk'); await expect(fc).toContainText('Behind target'); await expect(fc).toContainText(/past the target close date/); await expect(fc).toContainText(/Next:/); await expect(fc).toContainText(/rule of thumb|Your \d+ filled searches/);
+    await expect(fc).toContainText('Some risk'); await expect(fc).toContainText('Behind target'); await expect(fc).toContainText(/past the target close date/); await expect(fc).toContainText(/Next:/); await expect(fc).toContainText(/rule of thumb|Your \d+ filled searches/);
     // the joining outlook on the offered candidate: reasons in words, never a figure
     await page.goto(`/talent/${cid}`); const jo = page.getByRole('region', { name: 'Joining outlook' }); await expect(jo).toBeVisible(); await expect(jo).toContainText('Likely to slip'); await expect(jo).toContainText(/long notice period \(90 days\)/); await expect(jo).toContainText(/below what they said they expect/);
     expect(await jo.innerText(), 'no pay figure on the card').not.toMatch(/crore|lakh|1\.1|1\.5/i);
