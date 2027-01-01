@@ -1147,7 +1147,7 @@ test('The Slate: productivity trends render from real completions', async ({ pag
   await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible();
   await expect(page.getByText('Productivity trends')).toBeVisible(); await expect(page.locator('.trend-svg')).toBeVisible(); await expect(page.getByText('Completion rate')).toBeVisible();
   await expect(page.getByText('Effort mix')).toBeVisible(); await expect(page.getByText('Consistency')).toBeVisible();
-  await page.getByRole('button', { name: 'Week' }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
+  await page.getByRole('button', { name: 'Week', exact: true }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
 });
 
 test('calendar: drag moves a task, resizing stores the real duration and keeps the estimate', async ({ page }) => {
