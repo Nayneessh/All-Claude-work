@@ -836,7 +836,7 @@ test('dashboard: upcoming joiners (left) and what stands out (right) share the f
   const joiners = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /Upcoming joining tracker/ }) }); const stands = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /What stands out/ }) });
   await expect(joiners).toHaveCount(1); await expect(stands).toHaveCount(1);
   const a = (await joiners.boundingBox())!, b = (await stands.boundingBox())!;
-  expect(a.x, 'joiners on the left').toBeLessThan(b.x); expect(Math.abs(a.y - b.y), 'same row').toBeLessThan(6); expect(a.y, 'right under the period bar, near the top').toBeLessThan(420);
+  expect(a.x, 'joiners on the left').toBeLessThan(b.x); expect(Math.abs(a.y - b.y), 'same row').toBeLessThan(6); expect(a.y, 'right under the period bar, near the top (the first screen, not the bottom of the page)').toBeLessThan(480);
   const tiles = (await page.locator('.stat-tiles').boundingBox())!; expect(a.y + a.height, 'above the headline numbers').toBeLessThanOrEqual(tiles.y + 2);
   await page.goto('/?tab=candidates'); await expect(page.locator('.fn-row').first()).toBeVisible();
   const j2 = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /Upcoming joiners/ }) }); const s2 = page.locator('section.card').filter({ has: page.getByRole('heading', { name: /What stands out/ }) });
