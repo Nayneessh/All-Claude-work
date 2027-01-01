@@ -12,7 +12,7 @@ export const stateChip = (c: ClockInfo, m: MandateRow) => { const s = STATE[c.st
 export const urgencyChip = (u: MandateRow['urgency']) => <Chip tone={u === 'Critical' ? 'red' : u === 'High' ? 'amber' : u === 'Medium' ? 'info' : 'grey'}>{u}</Chip>;
 export const bandStyle = (k: BandKey) => ({ ['--band' as string]: `var(${BAND_META[k].colorVar})`, ['--band-fg' as string]: k === 'joined' ? 'var(--band-fg-joined)' : k === 'offered' ? 'var(--band-fg-offered)' : '#fff' });
 
-export function MandateCard({ m, clock, today, onOpen }: { m: MandateRow; clock: ClockInfo; today: string; onOpen: () => void }) {
+export function MandateCard({ m, clock, today, onOpen, recruiter }: { m: MandateRow; clock: ClockInfo; today: string; onOpen: () => void; /** the recruiter this search is handed to, when it is */ recruiter?: string }) {
   const band = computeBand(m, clock);
   const alert = clock.alerts[0];
   return (
@@ -36,6 +36,7 @@ export function MandateCard({ m, clock, today, onOpen }: { m: MandateRow; clock:
           <div className="fact"><b>{fmtDateShort(m.target_close)}</b><span>Target close</span></div>
           <div className="fact"><b>{m.last_activity_at ? relativeDays(m.last_activity_at.slice(0, 10), today).replace('in ', '') : '—'}</b><span>Last activity</span></div>
         </div>
+        {recruiter && <div className="row wrap gap-s"><Icon n="talent" size={14} /><Chip tone="green" title="The recruiter working this search">{recruiter}</Chip></div>}
         {m.consultants.length > 0 && <div className="row wrap gap-s"><Icon n="link" size={14} />{m.consultants.slice(0, 3).map((c) => <Chip key={c} tone="purple">{c}</Chip>)}{m.consultants.length > 3 && <Chip tone="purple">+{m.consultants.length - 3}</Chip>}</div>}
         {alert && clock.state !== 'closed' && <div className={`alert-line ${alert.level}`}><Icon n="alert" size={14} /><span>{alert.message}</span></div>}
       </div>

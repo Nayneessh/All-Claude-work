@@ -9,7 +9,7 @@ import { useToast } from '../ui/Toast';
 import { friendlyError } from '../lib/supabase';
 
 export const K = {
-  mandates: ['mandates'], mandate: (id: string) => ['mandate', id], pipeline: ['pipeline'], config: ['config'], settings: ['settings'], agencies: ['agencies'], mandateAgencies: ['mandate-agencies'],
+  mandates: ['mandates'], mandate: (id: string) => ['mandate', id], pipeline: ['pipeline'], config: ['config'], settings: ['settings'], agencies: ['agencies'], mandateAgencies: ['mandate-agencies'], assignments: ['assignments'], recruiters: ['recruiters'],
   companies: ['companies'], tasks: ['tasks'], notifications: ['notifications'], candidate: (id: string) => ['candidate', id], candidates: ['candidates'],
 } as const;
 const STALE = 20_000;
@@ -20,6 +20,8 @@ export const usePipeline = () => useQuery({ queryKey: K.pipeline, queryFn: api.p
 export const useConfigRaw = () => useQuery({ queryKey: K.config, queryFn: api.config, staleTime: 60_000 });
 export const useAgencies = () => useQuery({ queryKey: K.agencies, queryFn: api.agencies, staleTime: 60_000 });
 export const useMandateAgencies = () => useQuery({ queryKey: K.mandateAgencies, queryFn: api.mandateAgencies, staleTime: STALE });
+export const useAssignments = () => useQuery({ queryKey: K.assignments, queryFn: api.assignments, staleTime: STALE });
+export const useRecruiters = () => useQuery({ queryKey: K.recruiters, queryFn: api.recruiters, staleTime: 60_000 });
 export const useCompanies = () => useQuery({ queryKey: K.companies, queryFn: api.companies, staleTime: 60_000 });
 export const useNotifications = () => useQuery({ queryKey: K.notifications, queryFn: api.notifications, refetchInterval: 60_000 });
 

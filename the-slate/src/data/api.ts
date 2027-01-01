@@ -3,7 +3,7 @@ import { jdStore, cvStore, safeName, docMime } from '../lib/storage';
 import { mergeSettings } from '../lib/settings';
 import { levelLabel } from '../domain/titleLevel';
 import type { Activity, Agency, AppNotification, Candidate, CandidateFile, Comment, ConfigKind, ConfigOption, MandateAgency, MandateDocument, MandateRow, PipelineRow,
-  FitScoreFull, FitScoreRow, MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride } from '../domain/types';
+  FitScoreFull, FitScoreRow, MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride, MandateAssignment, Recruiter } from '../domain/types';
 import type { MandateInput } from '../domain/nl/mandateParser';
 import type { CandidateInput } from '../domain/nl/candidateParser';
 import type { FunnelRow, ActivityRow } from '../domain/analytics';
@@ -41,6 +41,11 @@ export const api = {
   companies: () => all<{ id: string; name: string }>((a, b) => supabase.from('companies').select('id,name').order('name').range(a, b)),
   renameCompany: async (id: string, name: string) => { await must(supabase.from('companies').update({ name: name.trim() }).eq('id', id).select('id').single()); },
   agencies: () => all<Agency>((a, b) => supabase.from('agencies').select('*').order('name').range(a, b)),
+  /** Which recruiter each mandate is handed to (none = the owner's own). */
+  assignments: () => all<MandateAssignment>((a, b) => supabase.from('mandate_assignments').select('mandate_id,member_id,member_name').range(a, b)),
+  /** The owner's recruiters (limited-access profiles); a profile sees only itself. */
+  recruiters: async () => (await must(supabase.from('slate_members').select('user_id,username').order('username'))) as Recruiter[],
+  assignMandate: async (mandateId: string, memberId: string | null) => (await must(supabase.rpc('slate_assign_mandate', { p_mandate: mandateId, p_member: memberId }))) as { assigned: boolean; member?: string },
   mandateAgencies: () => all<MandateAgency>((a, b) => supabase.from('mandate_agencies').select('id,mandate_id,agency_id,shared_at').range(a, b)),
   saveAgency: async (a: Partial<Agency> & { name: string }) => {
     if (a.id) await must(supabase.from('agencies').update({ name: a.name.trim(), kind: a.kind, contact_name: a.contact_name, email: a.email, phone: a.phone, notes: a.notes, active: a.active }).eq('id', a.id).select('id').single());

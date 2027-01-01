@@ -6,7 +6,7 @@ import { TipBody, TipRow } from '../../ui/viz';
 import { useDebounced } from '../../ui/kit';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
-import { ALL_RECRUITMENT_KEYS, useMandates, useSettings, useToday } from '../../data/hooks';
+import { ALL_RECRUITMENT_KEYS, useAssignments, useMandates, useSettings, useToday } from '../../data/hooks';
 import { mandateKpis, withClocks } from '../../domain/analytics';
 import { applyMandateFilters, DEFAULT_FILTERS, distinct, type MandateFilters, type MandateSort, type MandateView } from '../../domain/mandateFilters';
 import { URGENCIES } from '../../domain/types';
@@ -24,7 +24,7 @@ const SORTS: { value: MandateSort; label: string }[] = [{ value: 'priority', lab
 export default function MandatesPage() {
   const { isMember } = useAuth();
   const nav = useNavigate(); const loc = useLocation(); const [sp, setSp] = useSearchParams();
-  const { settings } = useSettings(); const today = useToday(); const q = useMandates();
+  const { settings } = useSettings(); const today = useToday(); const q = useMandates(); const asg = useAssignments(); const recruiterOf = useMemo(() => new Map((asg.data ?? []).map((a) => [a.mandate_id, a.member_name])), [asg.data]); const recruiter = sp.get('recruiter') ?? '';
   const [creating, setCreating] = useState<null | 'quick' | 'form'>(null);
   const sel = useSelection(); const qc = useQueryClient(); const [del, setDel] = useState<DeleteSpec | null>(null);
   const f: MandateFilters = { ...DEFAULT_FILTERS, q: sp.get('q') ?? '', view: ((sp.get('view') === 'idle' ? 'inactive' : sp.get('view')) as MandateView) ?? 'open', urgency: sp.get('urgency') ?? '', company: sp.get('company') ?? '', location: sp.get('location') ?? '',
@@ -39,7 +39,8 @@ export default function MandatesPage() {
   const k = useMemo(() => mandateKpis(rows), [rows]);
   /** Same tooltip shape on every tile: what it counts, the number, and its share of all mandates. */
   const tip = (title: string, def: string, n: number) => <TipBody title={title} def={def}><TipRow value={n} label="mandates" sub={k.total ? `${Math.round((n / k.total) * 100)}% of ${k.total}` : undefined} /></TipBody>;
-  const list = useMemo(() => applyMandateFilters(rows, f), [rows, f.q, f.view, f.urgency, f.company, f.location, f.level, f.consultant, f.status, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = useMemo(() => applyMandateFilters(rows, f), [rows, f.q, f.view, f.urgency, f.company, f.location, f.level, f.consultant, f.status, f.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => (recruiter ? base.filter((x) => (recruiter === '__none' ? !recruiterOf.has(x.m.id) : recruiterOf.get(x.m.id) === recruiter)) : base), [base, recruiter, recruiterOf]);
   const facets = useMemo(() => ({ company: distinct(rows.map((r) => r.m.company_name)), location: distinct(rows.map((r) => r.m.location)), level: distinct(rows.map((r) => r.m.level)), consultant: distinct(rows.flatMap((r) => r.m.consultants)) }), [rows]);
   function bulkDelete() {
     const ids = [...sel.ids]; const n = ids.length; const what = `${n} mandate${n === 1 ? '' : 's'}`;
@@ -55,7 +56,7 @@ export default function MandatesPage() {
         return { message: `Deleted ${done} mandate${done === 1 ? '' : 's'}${people ? ` and ${people} candidate${people === 1 ? '' : 's'}` : ''}`, warning: failed || filesLeft ? [failed ? `${failed} could not be deleted — try them again.` : '', filesLeft ? `${filesLeft} stored file${filesLeft === 1 ? '' : 's'} could not be removed (no longer linked to anything).` : ''].filter(Boolean).join(' ') : undefined };
       } });
   }
-  const active = f.urgency || f.company || f.location || f.level || f.consultant || f.status || f.q;
+  const active = f.urgency || f.company || f.location || f.level || f.consultant || f.status || f.q || recruiter;
 
   return (
     <div className="stack">
@@ -86,6 +87,7 @@ export default function MandatesPage() {
             <Select aria-label="Location" value={f.location} onChange={(e) => set({ location: e.target.value })} options={facets.location} placeholder="Location: any" />
             {f.level && <span className="fchip">Level: {f.level}<button type="button" aria-label="Remove the level filter" onClick={() => set({ level: '' })}>×</button></span>}
             <Select aria-label="Consultant" value={f.consultant} onChange={(e) => set({ consultant: e.target.value })} options={facets.consultant} placeholder="Consultant: any" />
+            {(asg.data?.length ?? 0) > 0 && <Select aria-label="Recruiter" value={recruiter} onChange={(e) => set({ recruiter: e.target.value } as never)} options={[{ value: '__none', label: 'With me (not handed over)' }, ...distinct((asg.data ?? []).map((a) => a.member_name)).map((n) => ({ value: n, label: n }))]} placeholder="Recruiter: any" />}
             <Select aria-label="Status" value={f.status} onChange={(e) => set({ status: e.target.value })} options={[{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'closed', label: 'Closed (filled)' }, { value: 'cancelled', label: 'Cancelled' }]} placeholder="Status: any" />
             <Select aria-label="Sort" value={f.sort} onChange={(e) => set({ sort: e.target.value as MandateSort })} options={SORTS} />
             {(active || f.view !== 'open') && <button className="btn sm" onClick={() => { setText(''); setSp(new URLSearchParams(), { replace: true }); }}>Clear filters</button>}
@@ -95,7 +97,7 @@ export default function MandatesPage() {
         {sel.on && <BulkBar sel={sel} noun="mandate" shown={list.length} total={list.length} onAll={() => sel.add(list.map((x) => x.m.id))} onDelete={bulkDelete} />}
         {list.length === 0
           ? <Empty title={k.total === 0 ? 'No mandates yet' : 'No mandates match these filters'}>{k.total === 0 ? 'Create your first mandate — or just describe it in a sentence.' : 'Try clearing a filter.'}</Empty>
-          : <div className="grid auto">{list.map(({ m, clock }) => <Pick key={m.id} sel={sel} id={m.id} label={m.title}><MandateCard m={m} clock={clock} today={today} onOpen={() => nav(`/mandates/${m.id}`)} /></Pick>)}</div>}
+          : <div className="grid auto">{list.map(({ m, clock }) => <Pick key={m.id} sel={sel} id={m.id} label={m.title}><MandateCard m={m} clock={clock} today={today} recruiter={recruiterOf.get(m.id)} onOpen={() => nav(`/mandates/${m.id}`)} /></Pick>)}</div>}
       </>}
       {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); sel.exit(); }} />}
       {creating && <MandateForm startInQuick={creating === 'quick'} onClose={() => setCreating(null)} onSaved={(id) => { setCreating(null); nav(`/mandates/${id}`); }} />}

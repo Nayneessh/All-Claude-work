@@ -51,6 +51,9 @@ export type ConfigKind = 'source' | 'rejection_reason' | 'drop_reason' | 'pipeli
 export interface ConfigOption { id: string; kind: ConfigKind; key: string; label: string; sort_order: number; active: boolean; meta: { kind?: StageKind; funnel?: boolean } & Record<string, unknown> }
 export type StageKind = 'progress' | 'hold' | 'selected' | 'offered' | 'joined' | 'rejected' | 'dropped';
 
+/** A mandate handed to one of the owner's recruiters (a limited-access profile). */
+export interface MandateAssignment { mandate_id: string; member_id: string; member_name: string }
+export interface Recruiter { user_id: string; username: string }
 export interface Agency { id: string; name: string; kind: 'agency' | 'consultant'; contact_name: string | null; email: string | null; phone: string | null; notes: string | null; active: boolean }
 export interface MandateAgency { id: string; mandate_id: string; agency_id: string; shared_at: string | null }
 export interface MandateDocument { id: string; mandate_id: string; kind: 'jd' | 'other'; file_name: string; path: string; size: number | null; mime: string; is_current: boolean; replaced_at: string | null; created_at: string }
