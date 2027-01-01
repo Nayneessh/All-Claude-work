@@ -16,7 +16,7 @@ export type TextOutcome =
 const SWITCH_ON = 'Switch on “Read scans and photos with AI” in Settings to have it read.';
 const seeFail = (e: unknown): TextOutcome => ({ ok: false, reason: 'unreadable', message: `The AI could not read the pictures${e instanceof Error && e.message ? ` (${e.message.replace(/\.$/, '')})` : ''}.` });
 /** `images`: a photo or screenshot of a CV is also accepted (CV uploads only). A scanned PDF or a picture is read by the AI when the recruiter has switched that on; otherwise it is left as it was. */
-export async function readText(file: File, opts: { images?: boolean } = {}): Promise<TextOutcome> {
+export async function readText(file: File, opts: { images?: boolean; purpose?: 'cv' | 'jd' } = {}): Promise<TextOutcome> {
   if (opts.images && isImageFile(file)) {
     if (file.size === 0) return { ok: false, reason: 'invalid', message: 'The file is empty.' }; if (file.size > 10 * 1024 * 1024) return { ok: false, reason: 'invalid', message: 'The file is larger than 10 MB.' };
     if (!scanReaderOn()) return { ok: false, reason: 'scanned', message: `This is a picture, so there is no text to read on this device. ${SWITCH_ON}` };
@@ -31,7 +31,7 @@ export async function readText(file: File, opts: { images?: boolean } = {}): Pro
     if (t.scanned) {
       if (kind !== 'pdf') return { ok: false, reason: 'scanned', message: 'This file looks like a scan or a photo — it has no text to read.' };
       if (!scanReaderOn()) return { ok: false, reason: 'scanned', message: `This file looks like a scan or a photo — it has no text to read on this device. ${SWITCH_ON}` };
-      try { const { urls } = await pdfPagesToDataUrls(spare!, pdfjs as never); const r = await seeText(urls, 'cv'); return r.unreadable ? { ok: false, reason: 'scanned', message: 'Nothing legible could be read in this scan.' } : { ok: true, text: r.text, kind, seen: true }; } catch (e) { return seeFail(e); }
+      try { const { urls } = await pdfPagesToDataUrls(spare!, pdfjs as never); const r = await seeText(urls, opts.purpose ?? 'cv'); return r.unreadable ? { ok: false, reason: 'scanned', message: 'Nothing legible could be read in this scan.' } : { ok: true, text: r.text, kind, seen: true }; } catch (e) { return seeFail(e); }
     }
     return { ok: true, text: t.text, kind };
   } catch {

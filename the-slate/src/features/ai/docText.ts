@@ -6,7 +6,7 @@ export async function textOf(kind: 'cv' | 'jd', row: { id: string; path: string;
   const saved = await api.fileText(kind, row.id); if (saved) return saved;
   const blob = await (kind === 'cv' ? cvStore : jdStore).download(row.path);
   const { readText } = await import('../../lib/cvImport');
-  const t = await readText(new File([blob], row.file_name, { type: blob.type || undefined })); if (!t.ok) return null;
+  const t = await readText(new File([blob], row.file_name, { type: blob.type || undefined }), { images: kind === 'cv', purpose: kind }); if (!t.ok) return null;
   await api.saveFileText(kind, row.id, t.text).catch(() => undefined);
   return t.text;
 }

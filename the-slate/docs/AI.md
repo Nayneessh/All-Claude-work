@@ -105,3 +105,7 @@ What the live tests changed in the code: the free models are mostly **reasoning 
 - **Learning:** `ai_memory` (RLS: own notes only; 100 max). Notes are handed to the assistant as standing instructions. The model itself is not retrained.
 - **Chat actions (all confirmed first):** `add_tasks`, `add_note`, `move_stage`, `set_priority`, `assign_mandate`, `update_candidate` (only the eight call fields; never name, phone or e-mail), `remember`. Reads: the look-ups and `web_search`.
 
+## 1 Jan 2027 (later)
+- **`see` task:** image data URLs in (max four per request, JPEG/PNG/WebP, 2.6 MB each), text out (`{ text, unreadable, pages }`). Only free models whose input includes images are asked (Nemotron VL first, then Gemma); a text-only model is never asked to read a page, because it would invent it. The client sends three pages at a time, up to eight pages.
+- **`gut` in the fit reading:** `{ stance, line, client_view, change_my_mind }`, parsed leniently (a stance outside the four becomes "probe first"; no line, no gut read) and never part of the score, the band or the confidence.
+

@@ -239,4 +239,10 @@ describe('the see task: pictures in, text out — only by a model that can look,
     expect(checkRequest({ task: 'see', payload: { images: ['data:image/png;base64,' + 'A'.repeat(2_700_000)] } })).toEqual({ ok: false, error: 'image_invalid' });
     expect(checkRequest({ task: 'see', payload: { images: [PNG], purpose: 'notes' } })).toMatchObject({ ok: true, payload: { purpose: 'notes' } });
   });
+  it('a busy or failing model is tried again (up to three times), and the last reason is said when all fail', async () => {
+    const calls: number[] = []; let n = 0; const fetch = (async (url: string) => { if (String(url).endsWith('/models')) return new Response(JSON.stringify(models)); calls.push(++n); if (n < 3) return new Response(JSON.stringify({ error: { message: 'Provider returned error: no capacity' } }), { status: 503 }); return new Response(JSON.stringify({ choices: [{ message: { content: 'Asha Rao\nHead of Operations, Acme Steel' } }], model: 'nvidia/nemotron-3.5-super-vl:free' })); }) as unknown as typeof globalThis.fetch;
+    const r = await runTask(env, { fetch, sleep: noWait }, 'see', { images: [PNG] }); expect(r.ok && (r.result as { text: string }).text).toMatch(/Head of Operations/); expect(calls).toHaveLength(3);
+    resetDiscovery(); const always = (async (url: string) => (String(url).endsWith('/models') ? new Response(JSON.stringify(models)) : new Response(JSON.stringify({ error: { message: 'Provider returned error: no capacity' } }), { status: 503 }))) as unknown as typeof globalThis.fetch;
+    const bad = await runTask(env, { fetch: always, sleep: noWait }, 'see', { images: [PNG] }); expect(bad).toMatchObject({ ok: false, code: 'upstream' }); expect(!bad.ok && bad.message).toMatch(/503: Provider returned error: no capacity/);
+  });
 });

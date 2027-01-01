@@ -112,7 +112,7 @@ function openrouterProblem(status: number | undefined, detail: string, retryAfte
   if (status === 429 && /free-models-per-day|per day|daily/i.test(detail)) return new AiError('quota', 'Today\'s AI allowance is used up. Try again tomorrow.', 429);
   if (status === 429) return new AiError('busy', 'The AI is overloaded just now. Try again in a minute.', 429, { retryable: true, retryAfterMs });
   if (status === 408 || status === 504) return new AiError('timeout', 'The model took too long. Try again.', 504, { retryable: true });
-  return new AiError('upstream', `The model service did not answer (${status ?? 'no reply'}). Try again.`, 502, { retryable: true });
+  const why = detail.replace(/\s+/g, ' ').trim().slice(0, 140); return new AiError('upstream', `The model service did not answer (${status ?? 'no reply'}${why ? `: ${why}` : ''}). Try again.`, 502, { retryable: true });
 }
 
 export interface Cited { title: string; url: string }
@@ -200,9 +200,14 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       const { system, user, maxTokens } = buildPrompt(task, payload); const left = deadline - now(); if (left < 20_000) throw new AiError('timeout', 'The AI took too long. Try again.', 504);
       const models = await visionModels(env, deps); if (!models.length) throw new AiError('no_vision', 'No free model that can read pictures is available right now. Try again later.', 503);
       const parts = [{ type: 'text', text: user }, ...(payload.images ?? []).map((url) => ({ type: 'image_url', image_url: { url } }))];
-      let got: Awaited<ReturnType<typeof openrouterOnce>>;
-      try { got = await openrouterOnce(env, deps, models, system, [{ role: 'user', content: parts as unknown as string }], maxTokens, Math.min(100_000, left - 3000), { json: false }); }
-      catch (e) { if (e instanceof AiError && e.opts.retryable && !env.models?.length) markDead(e.opts.model ?? models[0], now() + 600_000); throw e; }
+      // the free models that can see are few and often busy: up to three tries inside the time budget, each on whichever of them is not marked dead
+      const sleep = deps.sleep ?? sleepDefault; let got: Awaited<ReturnType<typeof openrouterOnce>> | null = null; let lastErr: AiError | null = null;
+      for (let attempt = 0; attempt < 3 && !got; attempt++) {
+        const room = deadline - now(); if (room < 25_000) break; const ms = attempt === 0 ? models : await visionModels(env, deps); if (!ms.length) break;
+        try { got = await openrouterOnce(env, deps, ms, system, [{ role: 'user', content: parts as unknown as string }], maxTokens, Math.min(100_000, room - 3000), { json: false }); }
+        catch (e) { if (!(e instanceof AiError)) throw e; lastErr = e; if (!e.opts.retryable) throw e; if (e.opts.blame && !env.models?.length) markDead(e.opts.model ?? ms[0], now() + 600_000); await sleep(e.opts.retryAfterMs ?? 2500 * (attempt + 1)); }
+      }
+      if (!got) throw lastErr ?? new AiError('timeout', 'The AI took too long. Try again.', 504);
       const txt = got.text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 80_000); const unreadable = /^UNREADABLE\.?$/i.test(txt) || txt.replace(/\s|\[illegible\]/gi, '').length < 20;
       return { ok: true, task, result: { text: unreadable ? '' : txt, unreadable, pages: payload.images?.length ?? 0 } satisfies SeenText, meta: { provider: env.provider, model: got.model, unverified: 0, repaired: false, usage: got.usage } };
     }
