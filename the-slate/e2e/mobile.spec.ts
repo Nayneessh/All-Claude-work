@@ -27,7 +27,7 @@ test('mobile profile: shell, menu and key pages render without horizontal scroll
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talent Pool' }).click();
   await page.getByRole('button', { name: /Open Bartholomew/ }).first().click(); await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible(); await page.waitForTimeout(800);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the candidate profile fits').toBeLessThanOrEqual(1);
-  // the dialogs that are new: many CVs at once, bulk delete, and a fit report all stay inside the screen
+  // the dialogs that are new: many CVs at once, and bulk delete all stay inside the screen
   const fits = async (label: string) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), label).toBeLessThanOrEqual(1);
   await page.getByRole('button', { name: 'Open menu' }).click(); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Talent Pool' }).click();
   await page.locator('input[type=file][aria-label="Upload a CV"]').setInputFiles(['src/domain/cv/fixtures/01-classic.pdf', 'src/domain/cv/fixtures/02-sidebar.docx']);

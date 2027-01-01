@@ -52,25 +52,32 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   const fitKey = aiKey(jd.id, cv.id, mergeRubric(jdReading as unknown as Parameters<typeof mergeRubric>[0], []).map((x) => `${x.criterion}~${x.importance}`).join('|'), '');
   await db.rpc('slate_save_ai_review', { p_kind: 'fit', p_mandate: mandateId, p_candidate: candId, p_key: fitKey, p_result: fitReading, p_meta: { model: 'stand-in:free', unverified: 1, repaired: true } });
   await db.rpc('slate_save_ai_review', { p_kind: 'call', p_mandate: mandateId, p_candidate: candId, p_key: aiKey(fitKey), p_result: callGuide, p_meta: { model: 'stand-in:free', unverified: 0, repaired: false } });
-  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: /Fit & screening/ }).click();
-  await expect(page.getByText('AI deep read')).toBeVisible(); await expect(page.getByText('AI score from the checked rubric · weak')).toBeVisible();
+  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: 'AI read' }).click();
+  const read = page.getByTestId('ai-read'); await expect(read).toBeVisible(); await expect(read.getByRole('img', { name: /AI score 49 out of 100/ })).toBeVisible(); await expect(page.getByTestId('ai-confidence')).toHaveText('medium');
+  await expect(page.getByText('1 of 2', { exact: true })).toBeVisible(); await expect(page.getByText('must-haves met')).toBeVisible(); // the numbers a recruiter looks for first are in the hero, not in a paragraph
   await expect(page.getByText('Held down: one essential requirement is not met')).toBeVisible(); await expect(page.getByText(/overall impression \(80\) and its checked rubric \(49\) are far apart/)).toBeVisible();
-  await expect(page.getByText('(the AI said “meets” but gave no quote that is in the CV or your call notes)')).toBeVisible(); await expect(page.getByText('⚠ “Managed all unions in Gujarat”')).toBeVisible();
-  await expect(page.getByText('✓ “Led a 450-person plant producing 1.2 million tonnes a year”')).toBeVisible(); await expect(page.getByText('Predictive maintenance on 40 assets')).toBeVisible();
-  await expect(page.getByText('Question 1: tell me about your safety record at the plant?')).toBeVisible(); await expect(page.getByText('Open with the million-tonne plant')).toBeVisible();
+  // a bar per criterion; a click opens the reason and the quote. A claim with no quote that is in the CV is downgraded and says so
+  await expect(read.getByRole('list', { name: /Every criterion/ }).getByRole('listitem')).toHaveCount(4); await expect(read.getByRole('img', { name: /Verdicts/ }).or(read.locator('.ai-mix')).first()).toBeVisible();
+  await read.getByRole('button', { name: /Union handling/ }).click(); await expect(page.getByText('The AI said “meets” but gave no quote that is in the CV or your call notes.')).toBeVisible(); await expect(page.getByText('⚠ “Managed all unions in Gujarat”')).toBeVisible();
+  // what stands out, in three columns, with quotes that were checked
+  await expect(read.getByText('In their favour')).toBeVisible(); await expect(read.getByText('Against', { exact: true })).toBeVisible(); await expect(read.getByText('Settle on the call')).toBeVisible();
+  await expect(page.getByText('✓ “Led a 450-person plant producing 1.2 million tonnes a year”').first()).toBeVisible(); await expect(page.getByText('Predictive maintenance on 40 assets')).toBeVisible();
+  // the call plan is short: an opening, things to do, five questions (the rest on request)
+  const plan = page.getByTestId('call-plan'); await expect(plan.getByText('Open with the million-tonne plant')).toBeVisible(); await expect(plan.getByRole('listitem').filter({ hasText: /Question \d+:/ })).toHaveCount(5); await expect(plan.getByRole('button', { name: /Show the other 1/ })).toBeVisible();
+  await expect(plan.getByText('Question 1: tell me about your safety record at the plant?')).toBeVisible(); await expect(plan.getByRole('checkbox').first()).toBeVisible();
   await expect(page.getByText('out of date — run again')).toHaveCount(0);
 
-  // on the mandate page the AI score sits in the candidates table beside the built-in fit, the AI keywords sit under the built-in ones
+  // on the mandate page the AI score is the only score in the candidates table; the AI keywords sit under the built-in ones
   await page.goto(`/mandates/${mandateId}`);
-  await expect(page.getByRole('columnheader', { name: /^AI/ })).toBeVisible(); await expect(page.getByRole('row').filter({ hasText: `${TA} Rohan Verma` }).getByText('49', { exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: /^AI score/ })).toBeVisible(); await expect(page.getByRole('columnheader', { name: /^Fit$/ })).toHaveCount(0); await expect(page.getByRole('row').filter({ hasText: `${TA} Rohan Verma` }).getByText('49', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'AI search keywords' })).toBeVisible(); await expect(page.getByText('JSW Steel').first()).toBeVisible();
   await expect(page.getByText(/AI deep read: 1 of 1 candidates with a CV read|The AI reader is not switched on|Read the other/).first()).toBeVisible().catch(() => undefined); // shown only when a key is set
 
   // a change the reading did not see makes it stale: the hiring manager adds a criterion
   await db.rpc('slate_save_mandate_criteria', { p_mandate: mandateId, p: [{ text: 'Middle East experience', importance: 'must' }] });
-  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: /Fit & screening/ }).click(); await expect(page.getByText('out of date — run again').first()).toBeVisible();
+  await page.goto(`/talent/${candId}`); await page.getByRole('tab', { name: 'AI read' }).click(); await expect(page.getByText('out of date — run again').first()).toBeVisible();
 
-  // nothing the AI reader does can have changed the built-in engine's data
+  // no rule-based score is written any more
   expect((await db.from('candidate_scores').select('id').eq('candidate_id', candId)).data).toHaveLength(0);
   expect((await db.from('mandate_criteria').select('text').eq('mandate_id', mandateId)).data).toEqual([{ text: 'Middle East experience' }]);
 });

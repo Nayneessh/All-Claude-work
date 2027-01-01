@@ -32,16 +32,16 @@ test('live AI: read the job description, deep-read a CV and prepare the call —
   // 2. a CV, deep-read against it
   await page.goto(`/talent/${cid}`); await page.getByRole('tab', { name: /Documents/ }).click();
   await page.locator('input[type=file]').first().setInputFiles(FIT('cv-cfo-strong.pdf')); await expect(page.getByText('cv-cfo-strong.pdf')).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('tab', { name: /Fit & screening/ }).click();
-  const deep = page.getByRole('button', { name: /Deep read this CV|Run again/ }).last(); await expect(deep).toBeVisible({ timeout: 30_000 }); await deep.click();
-  await expect(page.getByText('AI deep read saved')).toBeVisible({ timeout: 300_000 }); await expect(page.getByText(/AI score from the checked rubric/)).toBeVisible(); await expect(page.getByText('Criterion by criterion')).toBeVisible();
+  await page.getByRole('tab', { name: 'AI read' }).click();
+  const deep = page.getByRole('button', { name: /Read this CV with AI|Run again/ }).last(); await expect(deep).toBeVisible({ timeout: 30_000 }); await deep.click();
+  await expect(page.getByText('AI read saved')).toBeVisible({ timeout: 300_000 }); await expect(page.getByTestId('ai-read').getByRole('img', { name: /AI score \d+ out of 100/ })).toBeVisible(); await expect(page.getByText('Criterion by criterion')).toBeVisible();
   const fit = (await db.from('ai_reviews').select('result,meta').eq('candidate_id', cid).eq('kind', 'fit').single()).data!; const f = fit.result as { rubric_score: number; band: string; criteria: unknown[]; unverified: number };
   expect(f.criteria.length).toBeGreaterThanOrEqual(4); console.log('CV read by', (fit.meta as { model: string }).model, 'score', f.rubric_score, f.band, 'unverified', f.unverified);
 
   // 3. the call guide
   await page.getByRole('button', { name: /Prepare the call|Prepare again/ }).click(); await expect(page.getByText('Call guide saved')).toBeVisible({ timeout: 240_000 });
-  await expect(page.getByText('Questions, in the order to ask them')).toBeVisible(); const call = (await db.from('ai_reviews').select('result').eq('candidate_id', cid).eq('kind', 'call').single()).data!.result as { questions: unknown[] }; expect(call.questions.length).toBeGreaterThanOrEqual(5);
+  await expect(page.getByText('Ask, in this order')).toBeVisible(); const call = (await db.from('ai_reviews').select('result').eq('candidate_id', cid).eq('kind', 'call').single()).data!.result as { questions: unknown[] }; expect(call.questions.length).toBeGreaterThanOrEqual(5);
 
-  // 4. on the mandate page the AI score sits beside the built-in fit
-  await page.goto(`/mandates/${mid}`); await expect(page.getByRole('columnheader', { name: /^AI/ })).toBeVisible({ timeout: 30_000 });
+  // 4. on the mandate page the AI score is the only score
+  await page.goto(`/mandates/${mid}`); await expect(page.getByRole('columnheader', { name: /^AI score/ })).toBeVisible({ timeout: 30_000 });
 });

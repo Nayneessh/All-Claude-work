@@ -225,7 +225,7 @@ const sortIds = async (db: Awaited<ReturnType<typeof dbClient>>) => {
   const st = (await db.from('config_options').select('key,meta,sort_order').eq('kind', 'pipeline_stage').eq('active', true).order('sort_order')).data!; const kindOf = (x: { meta: unknown }) => ((x.meta as { kind?: string } | null)?.kind ?? 'progress');
   const progress = st.filter((x) => kindOf(x) === 'progress').map((x) => x.key as string); const offeredKey = st.find((x) => kindOf(x) === 'offered')!.key as string; const rejectedKey = st.find((x) => kindOf(x) === 'rejected')!.key as string;
   const zed = await mk('Zed Alpha', 'LinkedIn', 'Beta Corp', progress[0]); const asha = await mk('Asha Bravo', 'Referral', 'Acme', offeredKey); const mira = await mk('Mira Charlie', 'LinkedIn', 'Delta', rejectedKey, 'Hiring manager did not like the profile'); await mk('Ravi Delta', 'Agency', 'Eta', progress[1]);
-  for (const [cid, score, band] of [[zed, 60, 'possible'], [asha, 85, 'strong'], [mira, 90, 'strong']] as const) { const r = await db.from('candidate_scores').insert({ candidate_id: cid, mandate_id: mid, score, band, result: {}, engine: 'fit-5' }); expect(r.error).toBeNull(); }
+  for (const [cid, score, band] of [[zed, 60, 'partial'], [asha, 85, 'strong'], [mira, 90, 'strong']] as const) { const r = await db.rpc('slate_save_ai_review', { p_kind: 'fit', p_mandate: mid, p_candidate: cid, p_key: `seed-${score}`, p_result: { rubric_score: score, band }, p_meta: { model: 'stand-in' } }); expect(r.error).toBeNull(); } // the AI read is the only score: stored the way a real read leaves it
   return { M, mid };
 };
 
@@ -432,16 +432,16 @@ test('signals: a forecast on a search, a joining outlook on an offered candidate
   } finally { for (const t of (await db.from('tasks').select('id').eq('title', 'Call the panel')).data ?? []) await db.rpc('slate_delete_task', { p_id: t.id }); await db.rpc('slate_delete_candidate', { p_id: cid }); await db.rpc('slate_delete_mandate', { p_id: mid, p_with_candidates: false }); }
 });
 
-test('lists: the candidates of a mandate can be searched, filtered and sorted — by fit, stage, status, source, updated and more', async ({ page }) => {
+test('lists: the candidates of a mandate can be searched, filtered and sorted — by AI score, stage, status, source, updated and more', async ({ page }) => {
   const db = await dbClient(); const { M, mid } = await sortIds(db);
   await page.goto(`/mandates/${mid}`); await expect(page.locator('table.t tbody tr')).toHaveCount(4);
   await expect(page.getByLabel('Stage', { exact: true }).locator('option'), 'the pipeline stages have loaded').toHaveCount(5); // "any" + the four stages in use — sorting by stage needs them
   const names = async () => (await page.locator('table.t tbody tr td:first-child b').allInnerTexts()).map((x) => x.replace(/^#\d+\s*/, '').replace(`${M} `, '').split(' ')[0]);
   const bar = page.getByRole('group', { name: 'Search, filter and sort' }); await expect(bar).toBeVisible(); await expect(bar).toContainText('4 candidates');
-  // the page's own order is unchanged: best fit first, the candidate the hiring manager turned down last
+  // the page's own order: best AI score first, the candidate the hiring manager turned down last
   await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('ranked'); await expect.poll(names).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
   const sortBy = async (v: string) => { await page.getByLabel('Sort by', { exact: true }).selectOption(v); await page.waitForTimeout(150); };
-  await sortBy('fit'); await expect.poll(names, { message: 'fit score, highest first, unscored last' }).toEqual(['Mira', 'Asha', 'Zed', 'Ravi']);
+  await sortBy('fit'); await expect.poll(names, { message: 'AI score, highest first, unread last' }).toEqual(['Mira', 'Asha', 'Zed', 'Ravi']);
   await bar.getByRole('button', { name: /Sort direction/ }).click(); await expect.poll(names, { message: 'reversed: lowest first, unscored still last' }).toEqual(['Zed', 'Asha', 'Mira', 'Ravi']);
   await sortBy('name'); await expect.poll(names).toEqual(['Asha', 'Mira', 'Ravi', 'Zed']); await bar.getByRole('button', { name: /Sort direction/ }).click(); await expect.poll(names).toEqual(['Zed', 'Ravi', 'Mira', 'Asha']);
   await sortBy('stage'); await expect.poll(names, { message: 'by the pipeline: Round 1, Round 2, Offered, Rejected' }).toEqual(['Zed', 'Ravi', 'Asha', 'Mira']);
@@ -455,14 +455,14 @@ test('lists: the candidates of a mandate can be searched, filtered and sorted �
   await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'ascending'); await expect(page.getByLabel('Sort by', { exact: true })).toHaveValue('source'); await expect.poll(async () => (await names())[0]).toBe('Ravi');
   await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'descending'); await expect.poll(async () => (await names())[0]).toBe('Asha');
   await th('Source').getByRole('button').click(); await expect(th('Source')).toHaveAttribute('aria-sort', 'none'); await expect.poll(names, { message: 'a third click goes back to the page\'s own order' }).toEqual(['Asha', 'Zed', 'Ravi', 'Mira']);
-  await th('Fit').getByRole('button').click(); await expect(th('Fit')).toHaveAttribute('aria-sort', 'descending'); await expect.poll(async () => (await names())[0]).toBe('Mira');
-  // filters: words, stage, status, source and fit — together
+  await th('AI score').getByRole('button').click(); await expect(th('AI score')).toHaveAttribute('aria-sort', 'descending'); await expect.poll(async () => (await names())[0]).toBe('Mira');
+  // filters: words, stage, status, source and AI score — together
   await page.getByLabel('Search these candidates').fill('acme'); await expect(page.locator('table.t tbody tr')).toHaveCount(1); await expect(bar).toContainText('Showing 1 of 4 candidates'); await page.getByLabel('Search these candidates').fill('');
   await page.getByLabel('Status', { exact: true }).selectOption('rejected'); await expect.poll(names).toEqual(['Mira']);
   await page.getByLabel('Status', { exact: true }).selectOption('live'); expect((await names()).sort(), 'still in the process').toEqual(['Asha', 'Ravi', 'Zed']);
   await page.getByLabel('Source', { exact: true }).selectOption('LinkedIn'); await expect.poll(names).toEqual(['Zed']);
   await page.getByRole('button', { name: 'Clear filters' }).click(); await expect(bar).toContainText('4 candidates');
-  await page.getByLabel('Fit', { exact: true }).selectOption('strong'); expect((await names()).sort()).toEqual(['Asha', 'Mira']); await page.getByLabel('Fit', { exact: true }).selectOption('none'); await expect.poll(names).toEqual(['Ravi']);
+  await page.getByLabel('AI score', { exact: true }).selectOption('strong'); expect((await names()).sort()).toEqual(['Asha', 'Mira']); await page.getByLabel('AI score', { exact: true }).selectOption('none'); await expect.poll(names).toEqual(['Ravi']);
   await page.getByLabel('Stage', { exact: true }).selectOption('offered'); await expect(page.getByText('No candidates match these filters')).toBeVisible(); await page.getByRole('button', { name: 'Clear filters' }).first().click(); await expect(page.locator('table.t tbody tr')).toHaveCount(4);
   // sorting never opens or changes anything: a row still opens its candidate
   await sortBy('name'); await page.locator('table.t tbody tr').filter({ hasText: 'Zed' }).click(); await expect(page).toHaveURL(/\/talent\//);
@@ -773,79 +773,12 @@ test('talent: several CVs at once — read on the device, one card each; duplica
 });
 
 const FIT = (n: string) => ({ name: n, mimeType: n.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: readFileSync(`src/domain/scoring/files/${n}`) });
-const pct = async (loc: import('@playwright/test').Locator) => Number((await loc.first().innerText()).replace(/[^0-9]/g, ''));
 
-test('fit: a CV is scored against the job description on upload — ranked as a percentage, five reasons, the approach, screening questions and what to probe; the JD changing re-scores; nothing leaves the device', async ({ page }) => {
-  test.setTimeout(240_000);
-  const db = await dbClient(); const seen = new Set<string>(); page.on('request', (r) => { try { seen.add(new URL(r.url()).host); } catch { /* data: urls */ } });
-  const mid = await (async () => { const { data, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} FitCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull(); return data as string; })();
-  // 1 — no JD yet: the page says what to do
-  await page.goto(`/mandates/${mid}`); await expect(page.getByText('No JD uploaded')).toBeVisible();
-  // 2 — upload the JD (read on this device)
-  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
-  const jdRow = (await db.from('mandate_documents').select('id').eq('mandate_id', mid).eq('is_current', true).single()).data!;
-  await expect.poll(async () => ((await db.from('mandate_document_text').select('body').eq('doc_id', jdRow.id)).data ?? []).length, { message: 'the JD text was saved' }).toBe(1);
-  // 3 — bulk-upload four CVs to this mandate; each is scored the moment it is saved
-  await page.goto('/talent'); const dlg = page.getByRole('dialog');
-  await cvInput(page).setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-cfo-good.docx'), FIT('cv-cfo-partial.pdf'), FIT('cv-dev.pdf')]);
-  await expect(dlg.getByRole('heading', { name: 'Add candidates from 4 CVs' })).toBeVisible(); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 });
-  const lo = T.toLowerCase(); const who: [string, string, string][] = [['cv-cfo-strong.pdf', 'Rajiv', 'a'], ['cv-cfo-good.docx', 'Anita', 'b'], ['cv-cfo-partial.pdf', 'Vikram', 'c'], ['cv-dev.pdf', 'Karthik', 'd']];
-  const card = (f: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${f.replace('.', '\\.')}`) });
-  for (const [f, nm, k] of who) { await card(f).getByLabel('Candidate name').fill(`${TA} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
-  const picker = dlg.getByRole('combobox', { name: /Add all of them to a mandate/ }); await picker.click(); await picker.fill(`Chief Financial Officer`); await dlg.getByRole('option', { name: new RegExp(`Chief Financial Officer.*${T} FitCo`) }).click();
-  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved .fit')).toHaveCount(4, { timeout: 90_000 });
-  const saved = dlg.locator('.bulk-card.saved'); const got: Record<string, number> = {};
-  for (const [, nm] of who) got[nm] = await pct(saved.filter({ hasText: `${TA} ${nm}` }).locator('.fit'));
-  expect(got.Rajiv, 'the strong CV').toBeGreaterThanOrEqual(80); expect(got.Rajiv).toBeGreaterThan(got.Anita); expect(got.Anita).toBeGreaterThan(got.Vikram); expect(got.Vikram).toBeGreaterThan(got.Karthik); expect(got.Karthik, 'a software engineer for a CFO job').toBeLessThan(35);
-  await page.screenshot({ path: 'test-results/shots/fit-bulk.png', fullPage: false }); await dlg.getByRole('button', { name: 'Done' }).click();
-  // 4 — the mandate page ranks them by percentage
-  await page.goto(`/mandates/${mid}`); const rows = page.locator('table.t tbody tr'); await expect(rows).toHaveCount(4);
-  await expect(page.getByText(/Ranked by fit with/)).toBeVisible();
-  const order = await rows.locator('td:first-child').allInnerTexts(); expect(order.map((t) => t.replace(/#\d\s*/, '').trim())).toEqual([`${TA} Rajiv`, `${TA} Anita`, `${TA} Vikram`, `${TA} Karthik`]); expect(order[0]).toMatch(/#1/);
-  await rows.first().getByRole('button', { name: /Fit: \d+%/ }).click();
-  const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('heading', { name: /Fit — .*Rajiv/ })).toBeVisible();
-  await expect(drawer.locator('.fit-reasons li')).toHaveCount(5); await expect(drawer.getByRole('heading', { name: /Why this score/ })).toBeVisible();
-  const prof = drawer.getByRole('region', { name: 'Profile read' }); await expect(prof, 'what kind of profile, read from the CV').toContainText('Functional head'); await expect(prof).toContainText('Steady career'); await expect(prof).toContainText(/owns the function/); await expect(prof.getByText('What this is based on')).toBeVisible();
-  await expect(drawer.getByRole('heading', { name: 'Suggested approach' })).toBeVisible(); expect(await drawer.locator('section[aria-label="Suggested approach"] li').count()).toBeGreaterThanOrEqual(2);
-  const qn = await drawer.locator('section[aria-label="Screening questions"] li').count(); expect(qn).toBeGreaterThanOrEqual(5); expect(qn).toBeLessThanOrEqual(10);
-  await expect(drawer.getByRole('heading', { name: /Probe — missing or unclear/ })).toBeVisible(); await expect(drawer.getByRole('button', { name: /Copy the whole screening sheet/ })).toBeVisible();
-  await expect(drawer.getByText(/not sent to any AI service/)).toBeVisible(); await page.screenshot({ path: 'test-results/shots/fit-report.png', fullPage: false });
-  await page.keyboard.press('Escape');
-  // the weak one explains itself too, and its approach says not to proceed
-  await rows.last().getByRole('button', { name: /Fit: \d+%/ }).click(); await expect(page.getByRole('dialog').locator('section[aria-label="Suggested approach"]')).toContainText('Do not put this CV forward'); await expect(page.getByRole('dialog').getByRole('region', { name: 'Profile read' })).toContainText('Technical specialist'); await page.keyboard.press('Escape');
-  // 5 — on the profile: the "Fit & screening" tab
-  await rows.first().click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-reasons li')).toHaveCount(5); await expect(page.getByText(/Questions to ask when you speak to/)).toBeVisible(); await expect(page.getByRole('region', { name: 'Profile read' })).toContainText('Functional head');
-  // 5b — a CV with several short stints is highlighted (the read comes from the stored CV text, so changing that text for a moment shows it; the text is put back straight after)
-  { const rid = (await db.from('candidates').select('id').like('name', `${TA} Rajiv`).single()).data!.id; const fid = (await db.from('candidate_scores').select('cv_file_id').eq('candidate_id', rid).eq('mandate_id', mid).single()).data!.cv_file_id as string;
-    const orig = (await db.from('candidate_file_text').select('body').eq('file_id', fid).single()).data!.body as string;
-    const hop = `Priya Nair\nSenior Manager – Finance\n\nExperience\nSenior Manager – Finance, Alpha Ltd, Mumbai — Mar 2026 – Present\nManager – Finance, Beta Ltd — Aug 2025 – Feb 2026\nManager – Accounts, Gamma Ltd — Feb 2024 – Apr 2025\nAssistant Manager, Delta Ltd — Mar 2023 – Dec 2023\nExecutive – Accounts, Epsilon Ltd — Jun 2021 – Feb 2023\nExecutive, Zeta Ltd — Jan 2019 – May 2021\n\nSkills: budgeting, audit, treasury, financial reporting. ${'Led month-end close and reporting with measurable savings. '.repeat(12)}`;
-    try { await db.from('candidate_file_text').update({ body: hop }).eq('file_id', fid); await page.reload(); await page.getByRole('tab', { name: 'Fit & screening' }).click(); const pr = page.getByRole('region', { name: 'Profile read' });
-      await expect(pr.getByRole('note'), 'job changes are highlighted').toContainText('Frequent job changes', { timeout: 30_000 }); await expect(pr.getByRole('note')).toContainText(/under a year and a half/); await expect(pr.getByRole('note')).toContainText('Aug 2025 – Feb 2026 (7 months)'); await expect(pr.getByRole('note')).toContainText(/promotions inside one employer/); await expect(pr).toContainText('Functional leader');
-      await page.screenshot({ path: 'test-results/shots/profile-read-hopper.png', fullPage: false });
-    } finally { await db.from('candidate_file_text').update({ body: orig }).eq('file_id', fid); } }
-  // 6 — what was stored
-  const { data: sc } = await db.from('candidate_scores').select('score,band,engine,inputs_key,result').eq('mandate_id', mid); expect(sc).toHaveLength(4); for (const r of sc!) { expect(r.engine).toBe('fit-5'); expect(r.inputs_key).toBeTruthy(); expect((r.result as { reasons: unknown[] }).reasons).toHaveLength(5); }
-  // 7 — the mandate becomes a software role: replace the JD, and everyone is re-scored against it — the ranking turns over
-  await db.from('mandates').update({ title: 'Senior Backend Engineer', location: 'Bengaluru', level: 'Senior Manager', budget: '60 lakhs' }).eq('id', mid);
-  await page.goto(`/mandates/${mid}`); await expect(page.getByText('jd-cfo.pdf').first()).toBeVisible(); await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); // the mandate's title and location changed, so the old scores say so
-  await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-dev.pdf')); await expect(page.getByRole('dialog')).toContainText('Replace the job description?'); await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
-  await expect(page.getByText('JD replaced')).toBeVisible(); await expect(page.getByText(/Scored 4 candidates/)).toBeVisible({ timeout: 60_000 });
-  await expect(rows.first().locator('td:first-child')).toContainText(`${TA} Karthik`); const order2 = await rows.locator('td:first-child').allInnerTexts(); expect(order2[0]).toContain(`${TA} Karthik`);
-  expect(await pct(rows.first().locator('.fit'))).toBeGreaterThanOrEqual(70); expect(await pct(rows.last().locator('.fit'))).toBeLessThan(40);
-  // 8 — change a detail the score uses: it is marked out of date and one click brings it back
-  await db.from('candidates').update({ current_location: 'Delhi', designation: 'Software Architect' }).like('name', `${TA} Karthik`); await page.reload();
-  await expect(page.getByText(/have a fit score that is out of date/)).toBeVisible(); await expect(rows.first().locator('.fit')).toContainText('*');
-  await page.getByRole('button', { name: 'Score now' }).click(); await expect(page.getByText(/Scored 1 candidate/)).toBeVisible({ timeout: 60_000 }); await expect(page.getByText(/have a fit score that is out of date/)).toHaveCount(0);
-  // 9 — privacy: the CV and JD text only ever went to the app and its own database — no third-party host was contacted
-  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host, 'vercel.live']); // vercel.live is Vercel's own preview-only toolbar: it is never loaded on the production address
-  expect([...seen].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
-  expect(((await db.from('audit_log').select('id').like('changes', '%Chartered Accountant%')).data ?? []).length, 'no CV text in the audit log').toBe(0);
-});
-
-test('mandate page: upload CVs right there (the mandate carries through), update a status without leaving, add what the hiring manager also wants, and record what you found on the call — the score follows', async ({ page }) => {
+test('mandate page: upload CVs right there (the mandate carries through), update a status without leaving, and add what the hiring manager also wants — nothing is scored on its own and nothing leaves the device', async ({ page }) => {
   test.setTimeout(300_000);
-  const db = await dbClient(); const lo = T.toLowerCase(); const TM = TA + "M"; // its own people: the fit test above also has a Rajiv, an Anita, a Vikram and a Karthik
+  const db = await dbClient(); const lo = T.toLowerCase(); const TM = TA + "M";
   const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} PageCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
+  const aiCalls: string[] = []; await page.route('**/functions/v1/slate-ai', (route) => { aiCalls.push('slate-ai'); return route.continue(); }); // a CV upload must never start an AI read by itself
   const cv = page.locator('input[type=file][aria-label="Upload a CV"]'); const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]'); const dlg = page.getByRole('dialog');
   await page.goto(`/mandates/${mid}`); await expect(page.getByRole('button', { name: 'Upload CVs' }).first()).toBeVisible(); await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
   const rows = page.locator('table.t tbody tr'); const url = page.url();
@@ -853,55 +786,36 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   await cv.setInputFiles(FIT('cv-cfo-partial.pdf')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
   await expect(dlg.getByLabel('Candidate name')).toHaveValue('Vikram Joshi'); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/);
   await dlg.getByLabel('Candidate name').fill(`${TM} Vikram`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.v@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
-  await expect(page.getByText('Candidate added to this mandate')).toBeVisible({ timeout: 60_000 }); expect(page.url(), 'still on the mandate').toBe(url); await expect(rows).toHaveCount(1); await expect(rows.first().locator('.fit')).toContainText('%');
+  await expect(page.getByText('Candidate added to this mandate')).toBeVisible({ timeout: 60_000 }); expect(page.url(), 'still on the mandate').toBe(url); await expect(rows).toHaveCount(1); await expect(rows.first().locator('.fit'), 'no rule-based score any more').toHaveCount(0);
   // 2 — several CVs: the queue starts with the mandate chosen
   await cv.setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-dev.pdf')]); await expect(dlg.getByRole('heading', { name: 'Add candidates from 2 CVs' })).toBeVisible(); await expect(dlg.locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 });
   await expect(dlg.getByRole('combobox', { name: /Add all of them to a mandate/ })).toHaveValue(/Chief Financial Officer/);
   const card = (f: string) => dlg.getByRole('region', { name: new RegExp(`CV \\d+: ${f.replace('.', '\\.')}`) });
   for (const [f, nm, k] of [['cv-cfo-strong.pdf', 'Rajiv', 'r'], ['cv-dev.pdf', 'Karthik', 'k']]) { await card(f).getByLabel('Candidate name').fill(`${TM} ${nm}`); await card(f).getByLabel('Email ID', { exact: true }).fill(`${lo}.${k}@example.com`); await card(f).getByLabel('Phone number', { exact: true }).fill(''); }
-  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved .fit')).toHaveCount(2, { timeout: 90_000 }); await dlg.getByRole('button', { name: 'Done' }).click(); await expect(rows).toHaveCount(3);
+  await dlg.getByRole('button', { name: /^Save all/ }).click(); await expect(dlg.locator('.bulk-card.saved')).toHaveCount(2, { timeout: 90_000 }); await dlg.getByRole('button', { name: 'Done' }).click(); await expect(rows).toHaveCount(3);
   // 3 — "Add candidate" also takes a CV, with this mandate chosen
   await page.getByRole('button', { name: 'Add candidate' }).click(); await expect(dlg.getByRole('combobox', { name: /Associated mandate/ })).toHaveValue(/Chief Financial Officer/); await expect(dlg.getByRole('region', { name: 'Fill the form from a CV' })).toBeVisible();
   await dlg.locator('input[type=file][aria-label="Upload a CV to fill this form"]').setInputFiles(FIT('cv-cfo-good.docx')); await expect(dlg.getByLabel('Candidate name')).toHaveValue('Anita Deshpande', { timeout: 30_000 }); await expect(dlg.getByText('cv-cfo-good.docx')).toBeVisible();
   await dlg.getByLabel('Candidate name').fill(`${TM} Anita`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.an@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
   await expect(rows).toHaveCount(4, { timeout: 60_000 }); expect(page.url()).toBe(url);
   const { data: cm } = await db.from('candidate_mandates').select('candidate_id,mandate_id').eq('mandate_id', mid); expect(cm).toHaveLength(4);
+  expect(aiCalls, 'uploading CVs starts no AI request: the recruiter decides when to read').toEqual([]);
+  expect((await db.from('candidate_scores').select('id').eq('mandate_id', mid)).data, 'no rule-based score is written').toHaveLength(0);
   // 4 — the status changes right in the table (a reason is required to reject), and the history records it
   const vik = rows.filter({ hasText: `${TM} Vikram` }); await vik.getByRole('button', { name: /Update status of/ }).click(); await expect(dlg).toContainText(`Update status — ${TM} Vikram`);
   await dlg.getByLabel('New status').selectOption({ label: 'Rejected' }); await expect(dlg.getByRole('button', { name: 'Record change' })).toBeDisabled(); await dlg.getByLabel(/Rejection reason/).selectOption('Client rejection'); await dlg.getByLabel('Comment', { exact: true }).fill('Not senior enough'); await dlg.getByRole('button', { name: 'Record change' }).click();
   await expect(page.getByText('Status recorded')).toBeVisible(); await expect(vik.getByText('rejected', { exact: true })).toBeVisible(); expect(page.url()).toBe(url);
-  // ranking by fit takes the decision into account: the candidate who was just turned down drops to the bottom, whatever the score
-  await expect(rows.last()).toContainText(`${TM} Vikram`); await expect(vik).toContainText('Client rejection');
   const vid = (await db.from('candidates').select('id').like('name', `${TM} Vikram`).single()).data!.id;
   expect((await db.from('candidate_mandates').select('status').eq('candidate_id', vid).eq('mandate_id', mid).single()).data!.status).toBe('rejected');
   expect((await db.from('candidate_status_history').select('reason').eq('candidate_id', vid).eq('to_stage', 'rejected')).data![0].reason).toBe('Client rejection');
-  // 5 — what the hiring manager also wants: a dialog on the mandate, counted in everyone's score
-  const rajiv = rows.filter({ hasText: `${TM} Rajiv` }); await expect(rajiv.locator('.fit')).toContainText('%'); const before = Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, ''));
+  // 5 — what the hiring manager also wants: a dialog on the mandate; the AI looks for it in every CV (the reads are marked out of date, not redone by themselves)
   await expect(page.getByText(/Nothing beyond the job description yet/)).toBeVisible(); await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await expect(dlg.getByRole('heading', { name: 'What else to look for in the CVs' })).toBeVisible();
   await dlg.getByLabel('Criterion 1', { exact: true }).fill('Middle East expansion'); await dlg.getByLabel('How much criterion 1 matters').selectOption('must'); await dlg.getByRole('button', { name: 'Add another' }).click(); await dlg.getByLabel('Criterion 2', { exact: true }).fill('IFRS'); await dlg.getByLabel('How much criterion 2 matters').selectOption('important');
-  await page.screenshot({ path: 'test-results/shots/criteria-dialog.png', fullPage: false }); await dlg.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText(/Scored \d+ candidate/)).toBeVisible({ timeout: 90_000 });
+  await page.screenshot({ path: 'test-results/shots/criteria-dialog.png', fullPage: false }); await dlg.getByRole('button', { name: 'Save', exact: true }).click(); await expect(dlg).toHaveCount(0);
   expect((await db.from('mandate_criteria').select('text,importance').eq('mandate_id', mid).order('position')).data).toEqual([{ text: 'Middle East expansion', importance: 'must' }, { text: 'IFRS', importance: 'important' }]);
-  await expect(page.locator('.crit-chips')).toContainText('Middle East expansion'); await expect.poll(async () => Number((await rajiv.locator('.fit').innerText()).replace(/\D/g, '')), { message: 'a missing must-have lowers the score' }).toBeLessThan(before);
-  // 6 — the report shows the criteria and turns the gap into a question; record the answer from the call and the score rises
-  await rajiv.locator('button.fit').click(); const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('Middle East expansion'); await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('not shown in the CV');
-  await expect(drawer.getByText(/The hiring manager also wants Middle East expansion/)).toBeVisible(); const lowered = Number((await drawer.getByLabel(/^Fit \d+ percent/).innerText()).replace(/\D/g, ''));
-  await drawer.getByRole('button', { name: 'Record what you found on Middle East expansion' }).click(); await drawer.getByLabel('What the candidate said').fill('Ran the GCC business for three years');
-  // there is no score to pick: only the words you write
-  await expect(drawer.getByLabel('So, does the candidate have it?')).toHaveCount(0); await expect(drawer.getByText(/You do not give a score/)).toBeVisible(); await expect(drawer.getByRole('button', { name: 'Save and re-score' })).toBeEnabled();
-  await page.screenshot({ path: 'test-results/shots/finding-open.png', fullPage: false }); await drawer.getByRole('button', { name: 'Save and re-score' }).click();
-  await expect(page.getByText(/Saved — the score is now \d+% \(was \d+%\)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.getByText(/Your findings moved this score/)).toBeVisible();
-  const raised = Number((await drawer.getByLabel(/^Fit \d+ percent/).innerText()).replace(/\D/g, '')); expect(raised, 'confirming the gap raises the score').toBeGreaterThan(lowered);
-  await expect(drawer.getByRole('region', { name: 'Your extra criteria' })).toContainText('in your call notes'); await expect(drawer.locator('.fit-reasons li.call').first()).toContainText('Your call: Middle East expansion'); await expect(drawer.locator('.fit-reasons li.call').first()).toContainText('Read as: counts as having');
-  const rid = (await db.from('candidates').select('id').like('name', `${TM} Rajiv`).single()).data!.id; const f1 = (await db.from('screening_findings').select('key,verdict,answer,kind').eq('candidate_id', rid)).data!; expect(f1).toEqual([{ key: 'skill:middle east expansion', verdict: 'confirmed', answer: 'Ran the GCC business for three years', kind: 'skill' }]); // the verdict was written by the tool from the words
-  // a remark about something the job does not ask for (notice period) is kept as a note: there are no points to give, so the score stays
-  await drawer.getByRole('button', { name: /Record what you found on .*notice period/i }).first().click(); await expect(drawer.getByLabel('What does this do to your view of the candidate?')).toHaveCount(0); await drawer.getByLabel('What the candidate said').fill('Can join in 30 days'); await drawer.getByRole('button', { name: 'Save and re-score' }).click();
-  await expect(page.getByText(/Saved — the score (is now|stays)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.locator('.fit-moved')).toContainText('Notice period'); await expect(drawer.getByText(/does not change the score/).first()).toBeVisible(); await expect(drawer.locator('.ans.open')).toHaveCount(0); // the saved box has closed (on a slower network the toast can show first)
-  // removing a finding takes its effect away again
-  await drawer.getByRole('button', { name: /Change your finding on Middle East expansion/ }).click(); await drawer.getByRole('button', { name: 'Remove my finding' }).click(); await expect(page.getByText(/Finding removed/)).toBeVisible({ timeout: 60_000 });
-  expect((await db.from('screening_findings').select('key').eq('candidate_id', rid)).data!.map((x) => x.key)).not.toContain('skill:middle east expansion');
-  await page.keyboard.press('Escape');
-  // 7 — the same findings are on the candidate's profile
-  await rajiv.click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'Fit & screening' }).click(); await expect(page.locator('.fit-moved')).toContainText('Notice period'); await expect(page.getByText('Can join in 30 days').first()).toBeVisible();
+  await expect(page.locator('.crit-chips')).toContainText('Middle East expansion'); expect(aiCalls, 'saving a criterion starts no AI request either').toEqual([]);
+  // 6 — a candidate opens on its AI read tab, which offers the read (it is not made until asked)
+  await rows.filter({ hasText: `${TM} Rajiv` }).click(); await expect(page).toHaveURL(/\/talent\//); await page.getByRole('tab', { name: 'AI read' }).click(); await expect(page.getByTestId('call-read')).toBeVisible(); await expect(page.getByRole('heading', { name: /Fit & screening/ })).toHaveCount(0);
 });
 
 test('level comes from the job title: the dashboard "Hiring level" box reads the titles, the Mandates page and Settings no longer have a level to pick — and nothing stored is changed', async ({ page }) => {
@@ -977,58 +891,6 @@ test('mandate page: suggested search keywords come from the JD and the criteria,
   // copy + the Talent Pool shortcut; nothing about this card is stored
   await expect(card.getByRole('button', { name: /Copy search/ })).toBeVisible(); await expect(card.getByRole('link', { name: 'Search my Talent Pool' })).toHaveAttribute('href', /\/talent\?q=/);
   const { data: fs } = await db.from('mandate_documents').select('id').eq('mandate_id', mid); expect(fs).toHaveLength(1);
-});
-
-test('scorecard: one button on the report makes a one-page PDF and an image — the score, the bars, what was probed and found, your note and the pasted transcript — made on this device, nothing stored or sent', async ({ page }) => {
-  test.setTimeout(300_000);
-  const db = await dbClient(); const lo = T.toLowerCase(); const TS = TA + 'S'; const mark = `Zq${T.slice(4)}Marker`; const hosts = new Set<string>(); page.on('request', (r) => { try { hosts.add(new URL(r.url()).host); } catch { /* data: urls */ } });
-  const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} CardCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
-  const dlg = page.getByRole('dialog'); await page.goto(`/mandates/${mid}`); await page.locator('input[type=file][aria-label="Upload the job description"]').setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
-  await page.locator('input[type=file][aria-label="Upload a CV"]').setInputFiles(FIT('cv-cfo-strong.pdf')); await expect(dlg.getByText('read from the CV')).toBeVisible({ timeout: 30_000 });
-  await dlg.getByLabel('Candidate name').fill(`${TS} Rajiv`); await dlg.getByLabel('Phone number', { exact: true }).fill(''); await dlg.getByLabel('Email ID', { exact: true }).fill(`${lo}.sc@example.com`); await dlg.getByRole('button', { name: /Confirm & add candidate/ }).click();
-  const rows = page.locator('table.t tbody tr'); await expect(rows).toHaveCount(1, { timeout: 60_000 }); await expect(rows.first().locator('.fit')).toContainText('%', { timeout: 60_000 });
-  const cid = (await db.from('candidates').select('id').like('name', `${TS} Rajiv`).single()).data!.id;
-  // the report: record what you found on the call (the score follows), then open the scorecard from the buttons under the report
-  await rows.first().locator('button.fit').click(); const drawer = page.getByRole('dialog'); await expect(drawer.getByRole('heading', { name: /Fit — / })).toBeVisible();
-  await drawer.getByRole('button', { name: /^Record what you found on/ }).first().click(); await drawer.getByLabel('What the candidate said').fill(`Led the treasury team for four years and raised debt from nine banks. ${mark}`); await drawer.getByRole('button', { name: 'Save and re-score' }).click();
-  await expect(page.getByText(/Saved — the score (is now|stays)/)).toBeVisible({ timeout: 60_000 }); await expect(drawer.locator('.ans.saved').first()).toBeVisible();
-  const countBefore = (await db.from('screening_findings').select('id').eq('candidate_id', cid)).data!.length; const scoreRows = (await db.from('candidate_scores').select('computed_at,score').eq('candidate_id', cid)).data!;
-  await expect(drawer.getByRole('button', { name: /^Copy the whole screening sheet/ })).toBeVisible(); await drawer.getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click();
-  const sc = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last(); await expect(sc.getByRole('heading', { name: /^Scorecard — .*Rajiv/ })).toBeVisible();
-  // the preview is drawn (not blank), and a stale score would be refused — this one is fresh
-  const canvas = sc.locator('canvas[aria-label^="Preview of the scorecard"]'); await expect.poll(async () => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL().length), { message: 'the preview was drawn' }).toBeGreaterThan(20_000);
-  await expect(sc.getByRole('button', { name: /Save as PDF/ })).toBeEnabled(); await expect(sc.getByText(/nothing is uploaded/)).toBeVisible();
-  // your note and the whole transcript: a long paste, spoken as a conversation
-  const words = (n: number, w: string) => Array.from({ length: n }, (_, i) => `${w}${i + 1}`).join(' ');
-  await expect(sc.getByLabel(/^Prepared by/)).toHaveValue('Nayneessh Joshi');
-  await sc.getByLabel(/Your note for the stakeholders/).fill('Strong on treasury and lender relationships. One gap to close: IFRS. I would move him to the next round.');
-  const transcript = `Recruiter: Thanks for making the time, tell me about your last three years.\nRajiv: ${words(900, 'alpha')} ${mark}\n\nRecruiter: ${words(700, 'beta')}\nRajiv: ${words(900, 'gamma')} ENDOFTRANSCRIPT`;
-  await sc.getByLabel(/^Call transcript/).fill(transcript); await expect(sc.getByText(/\d[\d,]* words/)).toBeVisible(); await expect(sc.getByRole('button', { name: /Save as PDF \(\d+ pages\)/ })).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(600); await page.screenshot({ path: 'test-results/shots/scorecard-dialog.png', fullPage: false });
-  // the PDF: a real PDF, page 1 is the scorecard, the transcript follows and every word of it is there
-  const [pdfDl] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), sc.getByRole('button', { name: /Save as PDF/ }).click()]); expect(pdfDl.suggestedFilename()).toMatch(/^e2e.*scorecard\.pdf$|-scorecard\.pdf$/);
-  const pdfPath = 'test-results/shots/scorecard.pdf'; await pdfDl.saveAs(pdfPath); const bytes = new Uint8Array(readFileSync(pdfPath)); expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-'); expect(bytes.length, 'a few pages of images, small enough to e-mail').toBeGreaterThan(100_000); expect(bytes.length).toBeLessThan(4_500_000);
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise; expect(doc.numPages, 'scorecard + transcript pages').toBeGreaterThanOrEqual(3);
-  const textOf = async (n: number) => (await (await doc.getPage(n)).getTextContent()).items.map((i) => ('str' in i ? i.str : '')).join(' ');
-  const p1 = await textOf(1); expect(p1, 'who prepared it, top right, in capitals').toContain('PREPARED BY - NAYNEESSH JOSHI'); expect(p1).not.toMatch(/Questions covered|Gaps probed|STILL TO PROBE/i); expect(p1).toContain(`${TS} Rajiv`); expect(p1).toContain('HOW THE SCORE WAS MADE'); expect(p1).toContain('WHAT WE SET OUT TO PROBE'); expect(p1).toContain('Led the treasury team'); expect(p1).toContain('Strong on treasury'); expect(p1).toContain('Page 1 of'); expect(p1).not.toContain('alpha1 ');
-  for (let n = 1; n <= doc.numPages; n++) expect((await textOf(n)).replace(/\s+/g, ' ').length, `page ${n} is not blank`).toBeGreaterThan(400);
-  const last = await textOf(doc.numPages); expect(last).toContain('ENDOFTRANSCRIPT'); expect(await textOf(2)).toContain('CALL TRANSCRIPT'); const all = (await Promise.all(Array.from({ length: doc.numPages }, (_, i) => textOf(i + 1)))).join(' '); for (const w of ['alpha1', 'alpha900', 'beta350', 'beta700', 'gamma1', 'gamma900']) expect(all, w).toContain(w);
-  // the image: page 1 as a PNG, A4 at 200 dpi
-  const [pngDl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), sc.getByRole('button', { name: /Save as image/ }).click()]); expect(pngDl.suggestedFilename()).toMatch(/scorecard\.png$/); await pngDl.saveAs('test-results/shots/scorecard.png');
-  const png = readFileSync('test-results/shots/scorecard.png'); expect(png.subarray(1, 4).toString()).toBe('PNG'); expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1654, 2339]);
-  // your note and transcript are a draft kept in this browser: they come back after a reload — and nothing about them is in the database
-  await page.reload(); await rows.first().locator('button.fit').click(); await page.getByRole('dialog').getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click(); const sc2 = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last();
-  await expect(sc2.getByLabel(/Your note for the stakeholders/)).toHaveValue(/Strong on treasury/); await expect(sc2.getByLabel(/^Call transcript/)).toHaveValue(/ENDOFTRANSCRIPT/);
-  await expect(sc2.getByRole('button', { name: /Save as PDF/ })).toBeEnabled({ timeout: 30_000 }); await expect.poll(async () => sc2.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL().length), { message: 'the preview was drawn' }).toBeGreaterThan(20_000); // audit the finished dialog, not a button that is still switched off while its data loads
-  await page.waitForTimeout(700); expect(summarize(await contrastViolations(page, { min: 4.5 })), 'the scorecard dialog is readable on the green page').toEqual([]);
-  await page.setViewportSize({ width: 390, height: 800 }); await page.waitForTimeout(400); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll on a phone').toBe(true); await expect(sc2.getByRole('button', { name: /Save as PDF/ })).toBeVisible(); await expect(sc2.locator('canvas')).toBeVisible(); await page.screenshot({ path: 'test-results/shots/scorecard-phone.png', fullPage: false }); await page.setViewportSize({ width: 1440, height: 900 });
-  expect((await db.from('screening_findings').select('id').eq('candidate_id', cid)).data!.length, 'making a scorecard changes no finding').toBe(countBefore); expect((await db.from('candidate_scores').select('computed_at,score').eq('candidate_id', cid)).data, 'nor the stored score').toEqual(scoreRows);
-  expect(((await db.from('audit_log').select('id').like('changes', '%ENDOFTRANSCRIPT%')).data ?? []).length, 'the transcript is not in the audit log').toBe(0); expect(((await db.from('comments').select('id').like('body', '%ENDOFTRANSCRIPT%')).data ?? []).length).toBe(0); expect(((await db.from('candidates').select('id').like('notes', '%ENDOFTRANSCRIPT%')).data ?? []).length).toBe(0);
-  const allowed = new Set([new URL(process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4175').host, new URL(process.env.VITE_SUPABASE_URL ?? 'http://x').host, 'vercel.live']); expect([...hosts].filter((h) => !allowed.has(h)), 'hosts contacted').toEqual([]);
-  // an out-of-date score is not turned into a scorecard: change a detail the score uses, and the buttons ask for a re-score first
-  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await db.from('candidates').update({ current_location: 'Chennai', designation: 'Group Finance Head' }).eq('id', cid); await page.reload();
-  await expect(rows.first().locator('.fit')).toContainText('*'); await rows.first().locator('button.fit').click(); await expect(page.getByRole('dialog').getByText('Out of date.')).toBeVisible(); await page.getByRole('dialog').getByRole('button', { name: 'Make a scorecard to share (PDF or image)' }).click(); const sc3 = page.getByRole('dialog').filter({ hasText: 'Scorecard —' }).last();
-  await expect(sc3.getByText(/This score is out of date/)).toBeVisible(); await expect(sc3.getByRole('button', { name: /Save as PDF/ })).toBeDisabled(); await expect(sc3.getByRole('button', { name: /Save as image/ })).toBeDisabled();
 });
 
 test('dashboard: the period bar is part of the page — it scrolls away with the charts instead of floating over them', async ({ page }) => {
@@ -1731,16 +1593,14 @@ const readabilityRun = async (page: import('@playwright/test').Page) => {
   // the dashboard in its forest-green skin, as a page and as a side panel
   await page.goto('/'); await expect(page.locator('.dash-skin .donut-svg').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin');
   await page.goto('/?tab=candidates'); await expect(page.locator('.dash-skin .fn-row').first()).toBeVisible(); await page.waitForTimeout(800); await check('dashboard skin: candidates');
-  // select mode, bulk delete, bulk CV queue, fit scores and delete dialogs
+  // select mode, bulk delete, bulk CV queue and delete dialogs
   await openMenu(page, 'Talent Pool'); await page.getByRole('button', { name: 'Select', exact: true }).click(); await page.getByRole('checkbox').first().click(); await page.waitForTimeout(300); await check('talent select mode');
   await page.getByRole('region', { name: 'Selection' }).getByRole('button', { name: /^Delete \d/ }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await page.waitForTimeout(600); await check('bulk delete dialog'); /* after the dialog's fade-in has finished */ await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click(); await page.getByRole('button', { name: 'Selecting' }).click();
   await cvInput(page).setInputFiles([FIT('cv-cfo-strong.pdf'), FIT('cv-dev.pdf'), { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]); await expect(page.getByRole('dialog').locator('.modal-f [role=status]')).not.toContainText('Reading', { timeout: 60_000 }); await page.waitForTimeout(700); await check('bulk CV queue'); /* buttons change colour over a moment when they become usable */
   page.once('dialog', (d) => d.accept()); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0);
   await openMenu(page, 'Mandates'); await page.getByPlaceholder(/Search title/).fill('Senior Backend Engineer');
   if (await page.getByRole('button', { name: /Senior Backend Engineer/ }).count()) {
-    await page.getByRole('button', { name: /Senior Backend Engineer/ }).first().click(); await expect(page.locator('.fit').first()).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(500); await check('mandate with fit scores');
-    await page.locator('button.fit').first().click(); await expect(page.locator('.fit-reasons li').first()).toBeVisible(); await page.waitForTimeout(400); await check('fit report');
-    await page.getByRole('button', { name: /^Record what you found on/ }).first().click(); await expect(page.getByLabel('What the candidate said')).toBeVisible(); await page.waitForTimeout(500); await check('fit report with a finding being recorded'); await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Senior Backend Engineer/ }).first().click(); await expect(page.locator('table.t tbody tr').first()).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(500); await check('mandate with its candidates');
     await page.getByRole('button', { name: 'Add', exact: true }).first().click(); await expect(page.getByRole('heading', { name: 'What else to look for in the CVs' })).toBeVisible(); await page.waitForTimeout(600); await check('extra criteria dialog'); await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click(); await expect(page.getByRole('dialog')).toContainText('cannot be undone'); await page.waitForTimeout(600); await check('mandate delete dialog'); /* after the dialog's fade-in has finished */ await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   }

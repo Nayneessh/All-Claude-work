@@ -127,7 +127,7 @@ export default function CandidateProfile() {
       </Section>
 
       <div className="card pad">
-        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'timeline', label: 'History & comments' }, { value: 'fit', label: 'Fit & screening' }, { value: 'rounds', label: 'Interviews' }, { value: 'documents', label: `Documents (${files.data?.length ?? 0})` }, { value: 'checklist', label: 'Checklist' }]} />
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'timeline', label: 'History & comments' }, { value: 'fit', label: 'AI read' }, { value: 'rounds', label: 'Interviews' }, { value: 'documents', label: `Documents (${files.data?.length ?? 0})` }, { value: 'checklist', label: 'Checklist' }]} />
         {tab === 'timeline' && (
           <div className="stack">
             <div className="row" style={{ alignItems: 'flex-start' }}><div className="grow"><TextArea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" /><AiTidy value={comment} onApply={setComment} /></div>

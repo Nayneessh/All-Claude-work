@@ -9,7 +9,7 @@ type Importance = MandateCriterion['importance'];
 const IMPORTANCE: { value: Importance; label: string }[] = [{ value: 'must', label: 'Must-have' }, { value: 'important', label: 'Important' }, { value: 'nice', label: 'Nice to have' }];
 export const importanceLabel = (i: Importance) => IMPORTANCE.find((x) => x.value === i)!.label;
 
-/** "What else to look for": the extra things the hiring manager mentioned that are not in the job description. They count in every candidate's fit score. */
+/** "What else to look for": the extra things the hiring manager mentioned that are not in the job description. The AI looks for each in every CV. */
 export function CriteriaDialog({ mandateId, current, hasCandidates, onClose, onSaved }: { mandateId: string; current: MandateCriterion[]; hasCandidates: boolean; onClose: () => void; onSaved: () => void }) {
   const { run, busy } = useAction();
   const [rows, setRows] = useState<{ text: string; importance: Importance }[]>(current.length ? current.map((c) => ({ text: c.text, importance: c.importance })) : [{ text: '', importance: 'important' }]);
@@ -21,9 +21,9 @@ export function CriteriaDialog({ mandateId, current, hasCandidates, onClose, onS
   }
   return (
     <Modal wide title="What else to look for in the CVs" dirty={dirty} onClose={onClose}
-      footer={<><span className="tiny muted" style={{ marginRight: 'auto' }}>{hasCandidates ? 'Saving re-scores the candidates who have a CV.' : 'These count in every candidate’s fit score.'}</span><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="button" onClick={save} disabled={busy || !dirty}>{busy ? <span className="spinner" /> : 'Save'}</button></>}>
+      footer={<><span className="tiny muted" style={{ marginRight: 'auto' }}>{hasCandidates ? 'Saving marks the AI reads as out of date, so they are read again.' : 'The AI looks for these in every CV.'}</span><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" type="button" onClick={save} disabled={busy || !dirty}>{busy ? <span className="spinner" /> : 'Save'}</button></>}>
       <div className="stack">
-        <div className="dim small">Things the hiring manager told you that are <b>not in the job description</b> — a market, a kind of company, a skill, a trait. Each one is looked for in every CV and counts in the fit score; a missing must-have lowers it and becomes a question for your screening call. Write each as a short phrase; <b>“GCC or Middle East”</b> means either will do.</div>
+        <div className="dim small">Things the hiring manager told you that are <b>not in the job description</b> — a market, a kind of company, a skill, a trait. Each one is looked for in every CV by the AI; a missing must-have lowers the AI score and becomes something to settle on your call. Write each as a short phrase; <b>“GCC or Middle East”</b> means either will do.</div>
         <div className="stack-s" aria-label="Extra criteria">
           {rows.map((r, i) => (
             <div className="crit-row" key={i}>
