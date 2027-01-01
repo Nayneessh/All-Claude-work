@@ -1,5 +1,5 @@
 import { addDays, diffDays, type DateStr } from '../lib/time';
-import { lakhsOf } from './scoring/fit';
+import { lakhsOf } from './pay';
 import type { MC } from './analytics';
 import type { MandateRow, PipelineRow } from './types';
 

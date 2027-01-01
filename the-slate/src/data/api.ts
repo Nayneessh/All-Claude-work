@@ -3,7 +3,7 @@ import { jdStore, cvStore, safeName, docMime } from '../lib/storage';
 import { mergeSettings } from '../lib/settings';
 import { levelLabel } from '../domain/titleLevel';
 import type { Activity, Agency, AppNotification, Candidate, CandidateFile, Comment, ConfigKind, ConfigOption, MandateAgency, MandateDocument, MandateRow, PipelineRow,
-  FitScoreFull, FitScoreRow, MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride, MandateAssignment, Recruiter } from '../domain/types';
+  MandateCriterion, ScreeningFinding, SopDoc, Step, StatusHistory, Task, TaskDone, TaskOverride, MandateAssignment, Recruiter } from '../domain/types';
 import type { MandateInput } from '../domain/nl/mandateParser';
 import type { CandidateInput } from '../domain/nl/candidateParser';
 import type { FunnelRow, ActivityRow } from '../domain/analytics';
@@ -121,9 +121,6 @@ export const api = {
     }
     return out;
   },
-  mandateScores: (mandateId: string) => must(supabase.from('candidate_scores').select('candidate_id,mandate_id,score,band,engine,cv_file_id,jd_doc_id,inputs_key,computed_at').eq('mandate_id', mandateId)) as Promise<FitScoreRow[]>,
-  candidateScores: (candidateId: string) => must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId)) as Promise<FitScoreFull[]>,
-  fit: async (candidateId: string, mandateId: string) => (await must(supabase.from('candidate_scores').select('*').eq('candidate_id', candidateId).eq('mandate_id', mandateId).maybeSingle())) as FitScoreFull | null,
   // extra criteria for a mandate (beyond the JD) and the recruiter's findings after a screening call — both feed the score
   criteria: (mandateId: string) => must(supabase.from('mandate_criteria').select('id,mandate_id,text,importance,position').eq('mandate_id', mandateId).order('position')) as Promise<MandateCriterion[]>,
   saveCriteria: async (mandateId: string, list: { text: string; importance: 'must' | 'important' | 'nice' }[]) => (await must(supabase.rpc('slate_save_mandate_criteria', { p_mandate: mandateId, p: list }))) as number,
@@ -131,7 +128,6 @@ export const api = {
   mandateFindings: (mandateId: string) => must(supabase.from('screening_findings').select('id,candidate_id,mandate_id,key,topic,kind,verdict,magnitude,answer,updated_at').eq('mandate_id', mandateId)) as Promise<ScreeningFinding[]>,
   saveFinding: async (f: { candidate_id: string; mandate_id: string; key: string; topic: string; kind: 'skill' | 'general'; verdict: ScreeningFinding['verdict']; magnitude: number; answer: string }) => { await must(supabase.from('screening_findings').upsert(f, { onConflict: 'candidate_id,mandate_id,key' }).select('id')); },
   deleteFinding: async (id: string) => { await must(supabase.from('screening_findings').delete().eq('id', id).select('id')); },
-  saveFit: async (r: Omit<FitScoreFull, 'computed_at'>) => { await must(supabase.from('candidate_scores').upsert({ ...r, computed_at: new Date().toISOString() }, { onConflict: 'candidate_id,mandate_id' }).select('score')); },
   cvUrl: (path: string, download?: string) => cvStore.url(path, { download }),
 
   // ---------------------------------------------------------------- comments / steps / activity

@@ -1,52 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
-import { scoreFit } from '../../domain/scoring/fit';
-import { CV_CFO_STRONG, JD_CFO } from '../../domain/scoring/fixtures';
-import { checkFit, type CallGuide, type FitReading } from '../../../supabase/functions/slate-ai/logic';
-import { aiBlocks, builtInBlocks, reportFile } from './reportDocs';
+import { checkFit, type FitReading } from '../../../supabase/functions/slate-ai/logic';
+import { aiBlocks, reportFile } from './reportDocs';
 
-const NOW = new Date('2026-12-01T00:00:00Z');
-const fit = scoreFit({ jdText: JD_CFO, cvText: CV_CFO_STRONG, now: NOW, candidate: { designation: 'Chief Financial Officer', current_location: 'Mumbai' }, mandate: { title: 'Chief Financial Officer', location: 'Mumbai' } });
 const CV = 'Led a 450-person plant producing 1.2 million tonnes a year. Owned the Rs 180 crore opex budget. Over 10 years of talent acquisition experience.';
-const reading = (): FitReading => {
+const reading = (over: Record<string, unknown> = {}): FitReading => {
   const r = checkFit({ verdict: 'weak', holistic_score: 58, confidence: 'high', summary: 'The CV claims over 10 years of TA experience, falling short of the 15+ year must-have.', criteria: [
     { criterion: '15+ years of TA leadership', importance: 'must', verdict: 'missing', evidence: 'Over 10 years of talent acquisition experience', note: 'short by five years' },
     { criterion: 'US technology hiring', importance: 'must', verdict: 'meets', evidence: 'he hires directly for US tech roles every quarter', note: 'from the call' },
     { criterion: 'Owns a budget', importance: 'important', verdict: 'meets', evidence: 'Owned the Rs 180 crore opex budget', note: '' },
     { criterion: 'Plant scale', importance: 'nice', verdict: 'meets', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year', note: '' }],
-    risks: [{ risk: 'Seniority gap', severity: 'high', evidence: '', how_to_test: 'Ask for the biggest team they have led' }], gaps_not_in_cv: ['US compliance (W-2, C2C)'], hidden_strengths: [], career_pattern: { tenure: 'long', progression: 'steady', scope: 'wide' }, motivation_hypotheses: ['next step'] }, CV, 'Call: he hires directly for US tech roles every quarter.');
+    risks: [{ risk: 'Seniority gap', severity: 'high', evidence: '', how_to_test: 'Ask for the biggest team they have led' }, { risk: 'Long notice', severity: 'low', evidence: '', how_to_test: '' }], gaps_not_in_cv: ['US compliance (W-2, C2C)'],
+    hidden_strengths: [{ point: 'Runs a plant at scale', evidence: 'Led a 450-person plant producing 1.2 million tonnes a year' }], career_pattern: { tenure: 'long', progression: 'steady', scope: 'wide' }, motivation_hypotheses: ['bigger remit'], ...over }, CV, 'Recruiter: does he hire in the US? Candidate: he hires directly for US tech roles every quarter.');
   if (!r.ok) throw new Error(r.errors.join()); return r.value;
 };
-const guide: CallGuide = { opening: 'Open with the US mandate.', hooks: ['scope'], questions: [{ question: 'How many US hires last year?', why_ask: 'scale', listen_for: 'numbers', red_flag_answer: 'vague', targets: 'US hiring' }], verify_facts: ['dates'], commercials: { ask_about: ['CTC split'], watch_outs: ['notice'] }, likely_objections: [{ objection: 'Too junior', response: 'Show the scope' }], close: 'Agree next step.' };
+const pdfText = async (bytes: Uint8Array) => {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 } as never).promise;
+  let text = ''; for (let i = 1; i <= doc.numPages; i++) text += ((await (await doc.getPage(i)).getTextContent()).items as { str: string }[]).map((x) => x.str).join(' ') + ' '; return { text, pages: doc.numPages };
+};
 
-describe('the two downloadable reports', () => {
-  it('the built-in report has the score, reasons, breakdown, approach, questions and probes', async () => {
-    const f = reportFile('builtin', 'Rajiv Menon', 'CFO – Beta', builtInBlocks(fit, { who: 'Rajiv Menon', mandate: 'CFO – Beta', calculatedOn: '1 Dec 2026' }));
-    expect(f.name).toBe('rajiv-menon-cfo-beta-built-in-score.pdf');
-    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: f.bytes.slice(), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 } as never).promise;
-    let text = ''; for (let i = 1; i <= doc.numPages; i++) text += ((await (await doc.getPage(i)).getTextContent()).items as { str: string }[]).map((x) => x.str).join(' ') + ' ';
-    for (const must of ['built-in fit score', `${fit.score}%`, 'Why', 'How the', 'Suggested approach', 'Questions to ask', 'Probe']) expect(text).toContain(must);
-    writeFileSync(process.env.REPORT_DIR ? `${process.env.REPORT_DIR}/builtin.pdf` : '/dev/null', f.bytes);
-  });
-  it('the AI report shows the AI score, confidence, the call-sourced criterion, the gap explanation and the call guide', async () => {
-    const r = reading(); expect(r.from_call).toBe(1); expect(r.confidence).toBe('high');
-    const blocks = aiBlocks(r, { who: 'Divya Wadhiya', mandate: 'Head of TA', engineScore: 76, readOn: '28 Dec 2026', guide });
-    const f = reportFile('ai', 'Divya Wadhiya', 'Head of TA', blocks); expect(f.name).toBe('divya-wadhiya-head-of-ta-ai-deep-read.pdf');
-    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); const doc = await pdfjs.getDocument({ data: f.bytes.slice(), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 } as never).promise;
-    let text = ''; for (let i = 1; i <= doc.numPages; i++) text += ((await (await doc.getPage(i)).getTextContent()).items as { str: string }[]).map((x) => x.str).join(' ') + ' ';
-    for (const must of ['AI deep read', 'confidence in this read', 'differ by', 'must-haves missing', '15+ years of TA leadership', 'from your call', 'Call preparation', 'How many US hires last year?', 'not how good the candidate is']) expect(text).toContain(must);
+describe('the report you send with a candidate', () => {
+  it('is a short, picture-first report: score, must-haves, a bar per criterion, standouts, gaps and a summary — and no call preparation', async () => {
+    const r = reading(); expect(r.from_call).toBe(1);
+    const blocks = aiBlocks(r, { who: 'Divya Wadhiya', mandate: 'Head of TA', company: 'Acme', readOn: '1 Jan 2027' });
+    expect(blocks.slice(0, 6).map((b) => b.t)).toEqual(['title', 'tiles', 'visual', 'cols', 'h', 'p']); expect(blocks.at(-1)!.t).toBe('p'); expect(blocks.some((b) => b.t === 'h' && /call/i.test(b.text))).toBe(false);
+    const f = reportFile('Divya Wadhiya', 'Head of TA', blocks); expect(f.name).toBe('divya-wadhiya-head-of-ta-candidate-report.pdf');
+    const { text, pages } = await pdfText(f.bytes); expect(pages).toBeLessThanOrEqual(2);
+    for (const must of ['candidate report', 'Head of TA', 'Acme', 'AI score', 'must-haves met', '1 of 2', 'confidence in this read', 'Criterion by criterion', '15+ years of TA leadership', 'MISSING', 'MEETS', 'In their favour', 'Against', 'Still to settle', 'Seniority gap', 'US compliance', 'In brief', 'not a decision']) expect(text, must).toContain(must);
+    for (const never of ['Call preparation', 'Questions, in the order', 'built-in', 'deep read', 'nvidia', 'openrouter']) expect(text.toLowerCase(), never).not.toContain(never.toLowerCase());
     writeFileSync(process.env.REPORT_DIR ? `${process.env.REPORT_DIR}/ai.pdf` : '/dev/null', f.bytes);
   });
-  it('the AI report never shows "high" beside a built-in score that is far away, and says why', () => {
-    const r = reading(); const rs = r.rubric_score as number; expect(rs).not.toBeNull(); expect(r.confidence).toBe('high');
-    const json = (b: unknown) => JSON.stringify(b);
-    const low = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 41 }); const medium = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 20 }); const near = aiBlocks(r, { who: 'D', mandate: 'M', engineScore: rs + 5 }); const alone = aiBlocks(r, { who: 'D', mandate: 'M' });
-    expect(json(low)).toContain('(held down)'); expect(json(low)).toContain('Held down to low'); expect(json(low)).not.toContain('"value":"high"');
-    expect(json(medium)).toContain('Held down to medium'); expect(json(medium)).toContain('"value":"medium"');
-    for (const ok of [near, alone]) { expect(json(ok)).not.toContain('held down'); expect(json(ok)).toContain('"value":"high"'); }
+  it('the bars are in the order that matters (must-haves first, best first within each) and starred; the file is a real PDF', () => {
+    const v = aiBlocks(reading(), { who: 'D', mandate: 'M' }).find((b) => b.t === 'visual') as Extract<ReturnType<typeof aiBlocks>[number], { t: 'visual' }>;
+    expect(v.bars.map((x) => x.label)).toEqual(['★ US technology hiring', '★ 15+ years of TA leadership', 'Owns a budget', 'Plant scale']); expect(v.mix.map((m) => m.n)).toEqual([3, 0, 0, 1]);
+    const bytes = reportFile('D', 'M', aiBlocks(reading(), { who: 'D', mandate: 'M' })).bytes; expect(new TextDecoder('latin1').decode(bytes.slice(0, 8))).toMatch(/^%PDF-1\.4/);
   });
-  it('tolerates an older stored reading that has none of the new fields', () => {
-    const old = { ...reading() } as Partial<FitReading>; delete old.confidence_note; delete old.from_call; delete old.settled; delete old.model_confidence; const c = (old.criteria ?? []).map((x) => { const { source: _s, ...rest } = x as never as Record<string, unknown>; return rest; });
-    expect(() => aiBlocks({ ...(old as FitReading), criteria: c as never }, { who: 'X', mandate: 'Y' })).not.toThrow();
+  it('a long read still fits: 30 criteria, many risks and gaps run onto a second page without losing a word, and an older stored read with missing fields does not break it', async () => {
+    const crit = Array.from({ length: 30 }, (_, i) => ({ criterion: `Criterion number ${i + 1} about something quite specific that a hiring manager wrote down`, importance: i < 6 ? 'must' : 'important', verdict: i % 3 === 0 ? 'meets' : i % 3 === 1 ? 'partly' : 'unclear', evidence: i % 3 === 0 ? 'Led a 450-person plant producing 1.2 million tonnes a year' : '', note: '' }));
+    const big = reading({ criteria: crit, gaps_not_in_cv: Array.from({ length: 12 }, (_, i) => `Gap ${i + 1}: something the call must settle`) });
+    const { text, pages } = await pdfText(reportFile('D', 'M', aiBlocks(big, { who: 'D', mandate: 'M' })).bytes); expect(pages).toBeGreaterThanOrEqual(1); expect(pages).toBeLessThanOrEqual(3); expect(text).toContain('Gap 4');
+    const old = { ...reading() } as Partial<FitReading>; delete old.confidence_note; delete old.from_call; delete old.settled; delete old.model_confidence;
+    expect(() => aiBlocks({ ...(old as FitReading) }, { who: 'X', mandate: 'Y' })).not.toThrow();
   });
 });

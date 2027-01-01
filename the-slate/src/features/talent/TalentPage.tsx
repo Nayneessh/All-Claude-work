@@ -21,7 +21,7 @@ const PAGE = 24;
 const TALENT_SORTS: { value: string; label: string; firstDir: SortDir }[] = [
   { value: '', label: 'Default order', firstDir: 'asc' }, { value: 'updated', label: 'Last updated', firstDir: 'desc' }, { value: 'added', label: 'Date added', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' },
   { value: 'company', label: 'Current company', firstDir: 'asc' }, { value: 'designation', label: 'Designation', firstDir: 'asc' }, { value: 'location', label: 'Location', firstDir: 'asc' }, { value: 'source', label: 'Source', firstDir: 'asc' },
-  { value: 'fit', label: 'Fit for the chosen mandate', firstDir: 'desc' },
+  { value: 'fit', label: 'AI score for the chosen mandate', firstDir: 'desc' },
 ];
 const BY: Record<string, Accessor<Candidate>> = { updated: (c) => c.updated_at, added: (c) => c.created_at, name: (c) => c.name, company: (c) => c.current_company, designation: (c) => c.designation, location: (c) => c.current_location, source: (c) => c.source };
 async function readAll(f: Parameters<typeof api.searchCandidates>[0]) {
@@ -44,8 +44,8 @@ export default function TalentPage() {
   const sortKey0 = TALENT_SORTS.some((x) => x.value === sp.get('sort')) ? (sp.get('sort') ?? '') : ''; const sortKey = sortKey0 === 'fit' && !f.mandate ? '' : sortKey0; const sortDef = TALENT_SORTS.find((x) => x.value === sortKey)!; const sortDir: SortDir = sp.get('dir') === 'asc' ? 'asc' : sp.get('dir') === 'desc' ? 'desc' : sortDef.firstDir; const sorted = sortKey !== ''; // ("fit" needs a mandate to measure against)
   const setSort = (key: string, dir?: SortDir) => { const n = new URLSearchParams(sp); if (key) n.set('sort', key); else n.delete('sort'); if (key && dir) n.set('dir', dir); else n.delete('dir'); setSp(n, { replace: true }); setLimit(PAGE); };
   const q = useQuery({ queryKey: [...K.candidates, f, sorted ? 'all' : limit], queryFn: () => (sorted ? readAll(f) : api.searchCandidates({ ...f, limit })), placeholderData: keepPreviousData });
-  const fitQ = useQuery({ queryKey: ['scores', f.mandate], queryFn: () => api.mandateScores(f.mandate), enabled: sortKey === 'fit' && !!f.mandate });
-  const fitOf = new Map((fitQ.data ?? []).map((x) => [x.candidate_id, x.score]));
+  const fitQ = useQuery({ queryKey: ['ai', 'fits', f.mandate], queryFn: () => api.aiFits(f.mandate), enabled: sortKey === 'fit' && !!f.mandate });
+  const fitOf = new Map((fitQ.data ?? []).map((x) => [x.candidate_id, x.score as number | null]));
   const allRows = q.data?.rows ?? [];
   const rows = sorted ? sortRows(allRows, sortKey === 'fit' ? { fit: (c: Candidate) => fitOf.get(c.id) } : BY, { key: sortKey, dir: sortDir }).slice(0, limit) : allRows;
   const hasMore = rows.length < (sorted ? allRows.length : (q.data?.total ?? 0));

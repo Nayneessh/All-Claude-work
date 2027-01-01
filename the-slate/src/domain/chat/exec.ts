@@ -1,7 +1,6 @@
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import type { KeywordSet } from '../keywords';
 import type { Occurrence } from '../recurrence';
-import type { FitResult } from '../scoring';
 import type { ConfigOption, PipelineRow } from '../types';
 import { DIFFICULTIES } from '../types';
 import { fmtDateShort, fmtTime, type DateStr, addDays } from '../../lib/time';
@@ -21,13 +20,13 @@ export type Outcome = { kind: 'result'; result: ToolResult } | { kind: 'action';
 
 export interface Focus { candidateId?: string; mandateId?: string }
 export interface ChatData {
-  prep(candidateId: string, mandateId: string): Promise<{ fit: FitResult | null; ai: FitReading | null; guide: CallGuide | null; findings: { topic: string; answer: string }[] }>;
+  prep(candidateId: string, mandateId: string): Promise<{ ai: FitReading | null; guide: CallGuide | null; findings: { topic: string; answer: string }[] }>;
   strategy(mandateId: string): Promise<{ jd: JdReading | null; builtin: KeywordSet | null }>;
-  scores(candidateId: string): Promise<{ mandate_id: string; builtIn: number | null; ai: number | null; aiConfidence: string | null }[]>;
+  scores(candidateId: string): Promise<{ mandate_id: string; ai: number | null; aiConfidence: string | null }[]>;
   /** a candidate who is on no mandate yet has no pipeline row: name, role and place only (never contact details), for the digest the assistant may write from */
   candidateBasic?(candidateId: string): Promise<{ name: string; role: string | null; location: string | null } | null>;
   /** every score on one mandate (built-in and AI), for the digest the assistant may write from */
-  mandateScores?(mandateId: string): Promise<{ candidate_id: string; builtIn: number | null; ai: number | null }[]>;
+  mandateScores?(mandateId: string): Promise<{ candidate_id: string; ai: number | null }[]>;
   occurrences(from: DateStr, to: DateStr): Promise<Occurrence[]>;
 }
 export interface ExecEnv { ctx: ToolCtx; focus: Focus; categories: string[]; stages: ConfigOption[]; data: ChatData; today: DateStr }
@@ -141,8 +140,8 @@ async function getCandidate(a: Record<string, unknown>, env: ExecEnv): Promise<O
     ...(top.notice_period ? [{ label: 'Notice period', value: top.notice_period, local: true }] : []), ...(top.current_ctc ? [{ label: 'Current CTC', value: top.current_ctc, local: true }] : []), ...(top.expected_ctc ? [{ label: 'Expected CTC', value: top.expected_ctc, local: true }] : [])];
   const word: Record<string, string> = { active: 'in process', on_hold: 'on hold', selected: 'selected', offered: 'offered', joined: 'joined', rejected: 'rejected', dropped: 'dropped' };
   return ok({ ok: true, summary: `${p.found.name} — ${[top.designation, top.current_company].filter(Boolean).join(' at ') || 'role not recorded'}; on ${p.found.rows.length} mandate${p.found.rows.length === 1 ? '' : 's'}.`, factsTitle: p.found.name, facts,
-    table: { title: `${p.found.name}'s mandates`, total: p.found.rows.length, columns: [{ key: 'mandate', label: 'Mandate' }, { key: 'co', label: 'Company', role: 'sub' }, { key: 'stage', label: 'Stage', role: 'meta', prefix: 'stage' }, { key: 'status', label: 'Status', role: 'badge' }, { key: 'built', label: 'Built-in score', role: 'meta', prefix: 'score' }, { key: 'ai', label: 'AI score', role: 'meta', prefix: 'AI' }],
-      rows: p.found.rows.map((r) => { const s = by.get(r.mandate_id); return { href: `/talent/${r.candidate_id}`, cells: { mandate: r.mandate_title, co: r.mandate_company ?? '—', stage: env.ctx.stageLabel(r.stage), status: word[r.status] ?? r.status, built: s?.builtIn ?? '—', ai: s?.ai != null ? `${s.ai}${s.aiConfidence ? ` (${s.aiConfidence} confidence)` : ''}` : '—' } }; }) },
+    table: { title: `${p.found.name}'s mandates`, total: p.found.rows.length, columns: [{ key: 'mandate', label: 'Mandate' }, { key: 'co', label: 'Company', role: 'sub' }, { key: 'stage', label: 'Stage', role: 'meta', prefix: 'stage' }, { key: 'status', label: 'Status', role: 'badge' }, { key: 'ai', label: 'AI score', role: 'meta', prefix: 'AI' }],
+      rows: p.found.rows.map((r) => { const s = by.get(r.mandate_id); return { href: `/talent/${r.candidate_id}`, cells: { mandate: r.mandate_title, co: r.mandate_company ?? '—', stage: env.ctx.stageLabel(r.stage), status: word[r.status] ?? r.status, ai: s?.ai != null ? `${s.ai}${s.aiConfidence ? ` (${s.aiConfidence} confidence)` : ''}` : '—' } }; }) },
     links: [{ label: `Open ${p.found.name}`, href: `/talent/${p.found.candidate_id}` }],
     data: { name: p.found.name, currentRole: [top.designation, top.current_company].filter(Boolean).join(' at ') || null, mandates: tidyList(p.found.rows) } });
 }

@@ -26,7 +26,7 @@ const data = (): ChatData & { calls: string[] } => { const calls: string[] = [];
   return { calls,
     prep: async (c, m) => { calls.push(`prep ${c} ${m}`); return { fit: null, ai: null, guide: { opening: 'Open warmly.', hooks: [], questions: [{ question: 'Why now?', why_ask: '', listen_for: '', red_flag_answer: '', targets: '' }], verify_facts: [], commercials: { ask_about: [], watch_outs: [] }, likely_objections: [], close: '' }, findings: [] }; },
     strategy: async (m) => { calls.push(`strategy ${m}`); return { jd: null, builtin: null }; },
-    scores: async () => [{ mandate_id: 'a', builtIn: 76, ai: 11, aiConfidence: 'high' }],
+    scores: async () => [{ mandate_id: 'a', ai: 11, aiConfidence: 'high' }],
     occurrences: async (from, to) => [occ('Call Rahul', TODAY, '16:00'), occ('Send JD', TODAY, null, true), occ('Old one', '2026-11-20', '10:00')].filter((o) => o.day >= from && o.day <= to) }; };
 const env = (over: Partial<ExecEnv> = {}): ExecEnv & { data: ReturnType<typeof data> } => ({ ctx: { mandates: rows, pipeline: pipe, today: TODAY, stageLabel: (k: string) => stages.find((x) => x.key === k)?.label ?? k }, focus: {}, categories: ['Calls', 'Sourcing'], stages, data: data(), today: TODAY, ...over }) as never;
 const result = (o: Outcome): ToolResult => { if (o.kind !== 'result') throw new Error('expected a result'); return o.result; };
@@ -34,7 +34,7 @@ const result = (o: Outcome): ToolResult => { if (o.kind !== 'result') throw new 
 describe('looking things up from chat', () => {
   it('the five plain tools are unchanged', async () => { expect(result(await execCall('list_mandates', {}, env())).table?.total).toBe(3); expect(result(await execCall('get_overview', {}, env())).facts).toBeTruthy(); });
   it('a candidate: role, mandates with both scores; pay and notice are marked screen-only', async () => {
-    const r = result(await execCall('get_candidate', { name: 'Divya Wadhiya' }, env())); expect(r.table!.rows).toHaveLength(2); expect(r.table!.rows[0].cells).toMatchObject({ built: 76, ai: '11 (high confidence)' });
+    const r = result(await execCall('get_candidate', { name: 'Divya Wadhiya' }, env())); expect(r.table!.rows).toHaveLength(2); expect(r.table!.rows[0].cells).toMatchObject({ ai: '11 (high confidence)' }); expect(r.table!.columns.map((c) => c.key)).not.toContain('built');
     expect(r.facts!.filter((f) => f.local).map((f) => f.label).sort()).toEqual(['Current CTC', 'Notice period']); expect(JSON.stringify(r.data)).not.toMatch(/\+91|@example|LPA|60 days/);
   });
   it('a name that matches several people asks which; one that matches nobody says so', async () => {

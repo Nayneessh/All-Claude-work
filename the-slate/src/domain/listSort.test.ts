@@ -64,6 +64,6 @@ describe('the candidates of a mandate', () => {
   it('the AI score sorts like the fit score: highest first, people without one last whichever way', () => {
     const rows = [{ ai: 55 }, { ai: null }, { ai: 90 }, {}].map((x, i) => ({ c: { name: `c${i}`, status: 'active', stage: 'r1', closed_reason: null } as never, ...x })) as CandRow[];
     const names = (dir: 'asc' | 'desc') => sortCands(rows, 'ai', dir, []).map((r) => (r.c as unknown as { name: string }).name);
-    expect(names('desc')).toEqual(['c2', 'c0', 'c1', 'c3']); expect(names('asc')).toEqual(['c0', 'c2', 'c1', 'c3']); expect(CAND_SORTS.some((x) => x.value === 'ai')).toBe(true);
+    expect(names('desc')).toEqual(['c2', 'c0', 'c1', 'c3']); expect(names('asc')).toEqual(['c0', 'c2', 'c1', 'c3']); expect(CAND_SORTS.some((x) => x.value === 'ai'), 'one AI score sort, not two: the AI score is the only score').toBe(false); expect(CAND_SORTS.find((x) => x.value === 'fit')!.label).toBe('AI score');
   });
 });

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mandateKpis, withClocks } from '../analytics';
 import { mandate, pipeline, TODAY } from '../fixtures';
-import { scoreFit } from '../scoring/fit';
-import { CV_CFO_STRONG, JD_CFO } from '../scoring/fixtures';
+import { JD_CFO } from '../scoring/fixtures';
 import { suggestKeywords } from '../keywords';
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import { dashboardTool, findPeople, interviewPrep, searchStrategy } from './extra';
@@ -43,29 +42,28 @@ describe('finding a candidate by name', () => {
   });
 });
 
-const fit = scoreFit({ jdText: JD_CFO, cvText: CV_CFO_STRONG, now: new Date('2026-12-01T00:00:00Z'), candidate: { designation: 'Chief Financial Officer', current_location: 'Mumbai' }, mandate: { title: 'Chief Financial Officer', location: 'Mumbai' } });
 const ai = { hidden_strengths: [{ point: 'Ran a carve-out', evidence: '', found: true, source: 'cv' }], gaps_not_in_cv: ['US compliance'], risks: [{ risk: 'Seniority gap', severity: 'high', evidence: '', found: false, source: null, how_to_test: 'Ask for the biggest team led' }] } as unknown as FitReading;
 const guide = { opening: 'Open with the carve-out.', hooks: ['Scope of the role'], questions: [{ question: 'How many people did you lead?', why_ask: 'scale', listen_for: 'numbers', red_flag_answer: 'vague', targets: 'seniority' }], verify_facts: ['Dates at the last employer'],
   commercials: { ask_about: ['CTC split'], watch_outs: ['Notice of 90 days'] }, likely_objections: [{ objection: 'Too junior', response: 'Show the scope' }], close: 'Agree the next step.' } as CallGuide;
 
 describe('interview prep', () => {
-  it('uses everything that exists: guide, AI read and built-in score, without repeating a question', () => {
-    const r = interviewPrep({ who: 'Divya Wadhiya', mandate: 'CFO', fit, ai, guide, findings: [{ topic: 'Notice period', answer: '60 days, negotiable' }], href: '/talent/p1' });
+  it('uses everything that exists: the call plan and the AI read, without repeating a question', () => {
+    const r = interviewPrep({ who: 'Divya Wadhiya', mandate: 'CFO', ai, guide, findings: [{ topic: 'Notice period', answer: '60 days, negotiable' }], href: '/talent/p1' });
     expect(r.ok).toBe(true); const t = (n: string) => r.sections!.find((s) => s.title.startsWith(n));
-    expect(t('Open with')!.items[0].text).toBe('Open with the carve-out.'); expect(t('Questions to ask')!.items[0].text).toBe('How many people did you lead?'); expect(t('Questions to ask')!.items.length).toBeGreaterThan(3);
+    expect(t('Open with')!.items[0].text).toBe('Open with the carve-out.'); expect(t('Questions to ask')!.items[0].text).toBe('How many people did you lead?'); expect(t('Questions to ask')!.items.length).toBeGreaterThanOrEqual(1);
     expect(t('Probe')!.items.map((i) => i.text).join(' ')).toMatch(/US compliance/); expect(t('Probe')!.items.map((i) => i.text).join(' ')).toMatch(/Risk \(high\)/);
     expect(t('Already settled')!.items[0].text).toBe('Notice period'); expect(t('Pay')!.items.map((i) => i.text)).toContain('Watch out: Notice of 90 days');
     const qs = t('Questions to ask')!.items.map((i) => i.text.toLowerCase().slice(0, 50)); expect(new Set(qs).size).toBe(qs.length);
     expect(r.sections![0].copy).toMatch(/Questions to ask/);
   });
-  it('works from the built-in score alone, and says what would make it sharper', () => {
-    const r = interviewPrep({ who: 'Divya', mandate: 'CFO', fit, ai: null, guide: null, findings: [], href: '/x' }); expect(r.ok).toBe(true); expect(r.facts![0].value).toMatch(/AI deep read and the call guide/); expect(r.sections!.some((s) => s.title.startsWith('Questions'))).toBe(true);
+  it('works from the AI read alone, and says what would make it sharper', () => {
+    const r = interviewPrep({ who: 'Divya', mandate: 'CFO', ai, guide: null, findings: [], href: '/x' }); expect(r.ok).toBe(true); expect(r.facts![0].value).toMatch(/the call plan/); expect(r.sections!.some((s) => s.title.startsWith('Probe'))).toBe(true);
   });
   it('with nothing stored it says so, points to the candidate page, and invents nothing', () => {
-    const r = interviewPrep({ who: 'Divya', mandate: 'CFO', fit: null, ai: null, guide: null, findings: [], href: '/talent/p1' }); expect(r.ok).toBe(false); expect(r.sections).toBeUndefined(); expect(r.links![0].href).toBe('/talent/p1'); expect(r.summary).toMatch(/nothing to prepare/);
+    const r = interviewPrep({ who: 'Divya', mandate: 'CFO', ai: null, guide: null, findings: [], href: '/talent/p1' }); expect(r.ok).toBe(false); expect(r.sections).toBeUndefined(); expect(r.links![0].href).toBe('/talent/p1'); expect(r.summary).toMatch(/nothing to prepare/);
   });
   it('what the AI is sent afterwards leaves out nothing that was on screen only', () => {
-    const r = interviewPrep({ who: 'D', mandate: 'CFO', fit, ai, guide, findings: [], href: '/x' }); expect(digestOf(r).length).toBeLessThanOrEqual(4000);
+    const r = interviewPrep({ who: 'D', mandate: 'CFO', ai, guide, findings: [], href: '/x' }); expect(digestOf(r).length).toBeLessThanOrEqual(4000);
   });
 });
 

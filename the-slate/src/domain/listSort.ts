@@ -44,10 +44,10 @@ export function textMatches(parts: readonly (string | number | null | undefined)
 }
 
 // ================================================================================================ the candidates of one mandate
-export interface CandRow { c: PipelineRow; score?: { score: number; band: string } | null; state?: string; /** the AI deep read's score, when there is one */ ai?: number | null }
+export interface CandRow { c: PipelineRow; score?: { score: number; band: string } | null; state?: string; /** the AI read's score, when there is one */ ai?: number | null }
 export type CandSortKey = 'ranked' | 'default' | 'fit' | 'ai' | 'name' | 'company' | 'stage' | 'status' | 'source' | 'updated' | 'added' | 'joining';
 export const CAND_SORTS: { value: CandSortKey; label: string; firstDir: SortDir }[] = [
-  { value: 'ranked', label: 'Best fit first (turned down last)', firstDir: 'desc' }, { value: 'fit', label: 'Fit score', firstDir: 'desc' }, { value: 'ai', label: 'AI score', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' }, { value: 'company', label: 'Current company', firstDir: 'asc' },
+  { value: 'ranked', label: 'Best AI score first (turned down last)', firstDir: 'desc' }, { value: 'fit', label: 'AI score', firstDir: 'desc' }, { value: 'name', label: 'Name', firstDir: 'asc' }, { value: 'company', label: 'Current company', firstDir: 'asc' },
   { value: 'stage', label: 'Stage', firstDir: 'asc' }, { value: 'status', label: 'Status', firstDir: 'asc' }, { value: 'source', label: 'Source', firstDir: 'asc' },
   { value: 'updated', label: 'Last updated', firstDir: 'desc' }, { value: 'added', label: 'Date added', firstDir: 'desc' }, { value: 'joining', label: 'Joining date', firstDir: 'asc' }, { value: 'default', label: 'Order added (as stored)', firstDir: 'asc' },
 ];
@@ -55,7 +55,7 @@ export const CAND_SORTS: { value: CandSortKey; label: string; firstDir: SortDir 
 export const STATUS_ORDER: CandidateStatus[] = ['offered', 'selected', 'active', 'on_hold', 'joined', 'rejected', 'dropped'];
 export const STATUS_WORD: Record<CandidateStatus, string> = { active: 'In process', on_hold: 'On hold', selected: 'Selected', offered: 'Offered', joined: 'Joined', rejected: 'Rejected', dropped: 'Dropped' };
 export const LIVE_STATUSES: CandidateStatus[] = ['active', 'on_hold', 'selected', 'offered'];
-export const FIT_BANDS = [{ value: 'strong', label: 'Strong fit (80+)' }, { value: 'good', label: 'Good fit (65–79)' }, { value: 'possible', label: 'Possible fit (50–64)' }, { value: 'weak', label: 'Weak fit (under 50)' }, { value: 'none', label: 'Not scored' }];
+export const FIT_BANDS = [{ value: 'strong', label: 'Strong fit (80+)' }, { value: 'good', label: 'Good fit (65–79)' }, { value: 'partial', label: 'Partial fit (50–64)' }, { value: 'weak', label: 'Weak fit (under 50)' }, { value: 'none', label: 'Not read by the AI yet' }];
 export interface CandFilter { q: string; stage: string; status: string; source: string; fit: string }
 export const NO_CAND_FILTER: CandFilter = { q: '', stage: '', status: '', source: '', fit: '' };
 export const candFilterOn = (f: CandFilter) => !!(f.q.trim() || f.stage || f.status || f.source || f.fit);
@@ -65,7 +65,7 @@ export function filterCands<T extends CandRow>(rows: readonly T[], f: CandFilter
     if (f.stage && c.stage !== f.stage) return false;
     if (f.status && !(f.status === 'live' ? LIVE_STATUSES.includes(c.status) : c.status === f.status)) return false;
     if (f.source && (c.source ?? '') !== f.source) return false;
-    if (f.fit && (f.fit === 'none' ? !!score : score?.band !== f.fit)) return false;
+    if (f.fit && (f.fit === 'none' ? !!score : score?.band !== f.fit)) return false; // the score here is the AI read's
     return textMatches([c.name, c.current_company, c.designation, c.current_location, c.source, c.stage], f.q);
   });
 }

@@ -12,6 +12,10 @@ export type Block =
   | { t: 'h'; text: string }
   | { t: 'p'; text: string; muted?: boolean }
   | { t: 'bullets'; items: { tag?: string; tone?: Tone; text: string; sub?: string }[] }
+  /** a score ring and a donut side by side, then one bar per row (value 0..1) */
+  | { t: 'visual'; ring: { value: number | null; caption: string; tone: Tone }; mix: { label: string; n: number; tone: Tone }[]; mixTitle: string; barsTitle: string; bars: { label: string; value: number; tag: string; tone: Tone }[] }
+  /** two or three columns, each with a heading and short items */
+  | { t: 'cols'; cols: { title: string; tone: Tone; items: { text: string; tag?: string }[]; empty: string }[] }
   | { t: 'gap' };
 export interface ReportMeta { title: string; footer: string; created?: Date }
 
@@ -53,6 +57,15 @@ class Painter {
     this.ops().push(`${f}${s}${n2(x)} ${n2(PAGE.h - y - h)} ${n2(w)} ${n2(h)} re ${o.fill && o.stroke ? 'B' : o.fill ? 'f' : 'S'}`);
   }
   rule(y: number, color: RGB = GOLD, lw = 1) { this.ops().push(`${col(color)} RG ${n2(lw)} w ${M} ${n2(PAGE.h - y)} m ${n2(PAGE.w - M)} ${n2(PAGE.h - y)} l S`); }
+  /** a filled polygon, points in page coordinates measured from the top */
+  poly(pts: [number, number][], fill: RGB) { if (pts.length < 3) return; this.ops().push(`${col(fill)} rg ${pts.map(([x, y], i) => `${n2(x)} ${n2(PAGE.h - y)} ${i ? 'l' : 'm'}`).join(' ')} h f`); }
+  /** a ring segment from angle a0 to a1 (radians, 0 at the top, clockwise) between two radii */
+  slice(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number, fill: RGB) {
+    const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 45))); const pts: [number, number][] = [];
+    for (let i = 0; i <= steps; i++) { const a = a0 + ((a1 - a0) * i) / steps; pts.push([cx + r1 * Math.sin(a), cy - r1 * Math.cos(a)]); }
+    for (let i = steps; i >= 0; i--) { const a = a0 + ((a1 - a0) * i) / steps; pts.push([cx + r0 * Math.sin(a), cy - r0 * Math.cos(a)]); }
+    this.poly(pts, fill);
+  }
   newPage() { this.pages.push([]); this.y = M; }
   need(h: number) { if (this.y + h > LIMIT) this.newPage(); }
 }
@@ -82,6 +95,32 @@ export function buildReportPdf(blocks: Block[], meta: ReportMeta): Uint8Array {
         if (it.sub) for (const line of wrap(it.sub, CW - ind - 8, 8.5)) { p.need(12); p.text(line, M + ind + 8, p.y + 8.5, 8.5, { color: GREY }); p.y += 11.6; }
         p.y += 3.5;
       }
+    } else if (b.t === 'visual') {
+      const half = (CW - 12) / 2; const H = 124; p.need(H + 24); const top = p.y; const TAU = Math.PI * 2;
+      // left panel: the score ring
+      p.rect(M, top, half, H, { stroke: GOLD, lw: 0.8 }); const rc = { x: M + 66, y: top + 62 }; p.slice(rc.x, rc.y, 36, 48, 0, TAU - 0.001, [0.9, 0.91, 0.85]);
+      const v = b.ring.value; if (v != null && v > 0) p.slice(rc.x, rc.y, 36, 48, 0, Math.min(TAU - 0.002, (TAU * Math.min(100, v)) / 100), TONE[b.ring.tone]);
+      const vs = v == null ? '—' : String(v); p.text(vs, rc.x - textWidth(vs, 24, true) / 2, rc.y + 8.5, 24, { bold: true, color: TONE[b.ring.tone] }); p.text('of 100', rc.x - textWidth('of 100', 7.5) / 2, rc.y + 20, 7.5, { color: GREY });
+      p.text('AI score', M + 132, top + 40, 8, { color: GREY }); wrap(b.ring.caption, half - 144, 12, true).slice(0, 3).forEach((l, i) => p.text(l, M + 132, top + 56 + i * 14, 12, { bold: true, color: TONE[b.ring.tone] }));
+      // right panel: the verdict mix
+      const x2 = M + half + 12; p.rect(x2, top, half, H, { stroke: GOLD, lw: 0.8 }); const mc = { x: x2 + 66, y: top + 62 }; const tot = b.mix.reduce((n, m) => n + m.n, 0) || 1; let a = 0;
+      for (const m of b.mix.filter((q) => q.n > 0)) { const da = (TAU * m.n) / tot; p.slice(mc.x, mc.y, 28, 44, a + 0.012, Math.max(a + 0.02, a + da - 0.012), TONE[m.tone]); a += da; }
+      const nt = String(b.mix.reduce((n, m) => n + m.n, 0)); p.text(nt, mc.x - textWidth(nt, 17, true) / 2, mc.y + 3, 17, { bold: true, color: GREEN }); p.text(b.mixTitle, mc.x - textWidth(b.mixTitle, 7) / 2, mc.y + 13, 7, { color: GREY });
+      b.mix.forEach((m, i) => { const ly = top + 30 + i * 19; p.rect(x2 + 132, ly - 7, 9, 9, { fill: TONE[m.tone] }); p.text(`${m.label}`, x2 + 146, ly, 9.5); p.text(String(m.n), x2 + half - 22 - textWidth(String(m.n), 9.5, true), ly, 9.5, { bold: true }); });
+      p.y = top + H + 14; p.need(40); p.text(b.barsTitle, M, p.y + 10, 11, { bold: true, color: GREEN }); p.rule(p.y + 16, GOLD, 0.8); p.y += 26;
+      const labW = 228; const trackX = M + labW + 8; const tagW = 58; const trackW = CW - labW - 8 - tagW - 8;
+      for (const r of b.bars) {
+        p.need(17); const l1 = wrap(r.label, labW, 8.6)[0]; const cut = textWidth(l1, 8.6) >= labW - 2 ? `${l1.slice(0, Math.max(0, l1.length - 3))}...` : l1; p.text(cut, M, p.y + 8.5, 8.6);
+        p.rect(trackX, p.y + 1.5, trackW, 7, { fill: [0.92, 0.92, 0.88] }); if (r.value > 0) p.rect(trackX, p.y + 1.5, Math.max(3, trackW * Math.min(1, r.value)), 7, { fill: TONE[r.tone] });
+        p.text(r.tag, trackX + trackW + 8, p.y + 8.5, 8, { bold: true, color: TONE[r.tone] }); p.y += 15;
+      }
+      p.y += 6;
+    } else if (b.t === 'cols') {
+      const n = b.cols.length || 1; const gap = 12; const w = (CW - gap * (n - 1)) / n; const laid = b.cols.map((c) => c.items.length ? c.items.flatMap((it) => wrap(`${it.tag ? `${it.tag}: ` : ''}${it.text}`, w - 22, 8.8).slice(0, 4).map((line, k) => ({ line, first: k === 0 }))) : wrap(c.empty, w - 16, 8.8).map((line) => ({ line, first: false })));
+      const lines = Math.max(...laid.map((l) => l.length)); const H = 30 + lines * 11.6 + 8; p.need(H + 8); const top = p.y;
+      b.cols.forEach((c, i) => { const x = M + i * (w + gap); p.rect(x, top, w, H, { stroke: GOLD, lw: 0.8 }); p.rect(x, top, w, 3, { fill: TONE[c.tone] }); p.text(c.title, x + 8, top + 19, 10, { bold: true, color: TONE[c.tone] });
+        laid[i].forEach((l, k) => { if (l.first && c.items.length) p.rect(x + 8, top + 30 + k * 11.6 - 5.2, 3, 3, { fill: TONE[c.tone] }); p.text(l.line, x + (c.items.length ? 16 : 8), top + 30 + k * 11.6, 8.8, { color: c.items.length ? INK : GREY }); }); });
+      p.y = top + H + 10;
     } else p.y += 8;
   }
   // footer on every page

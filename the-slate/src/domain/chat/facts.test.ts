@@ -19,8 +19,8 @@ const stages: ConfigOption[] = ['screen', 'r1'].map((k, i) => ({ id: k, kind: 'p
 const occ = (title: string, day: string, done = false): Occurrence => ({ task: { id: title, title, difficulty: 'focus', category: 'Calls' } as never, originDay: day, day, start: '16:00', minutes: 30, estMinutes: 30, moved: false, done });
 const data = (over: Partial<ChatData> = {}): ChatData => ({
   prep: async () => ({ fit: null, ai: null, guide: null, findings: [] }), strategy: async () => ({ jd: null, builtin: null }),
-  scores: async () => [{ mandate_id: 'a', builtIn: 76, ai: 71, aiConfidence: 'medium' }],
-  mandateScores: async () => [{ candidate_id: 'p1', builtIn: 76, ai: 71 }, { candidate_id: 'p2', builtIn: 58, ai: null }],
+  scores: async () => [{ mandate_id: 'a', ai: 71, aiConfidence: 'medium' }],
+  mandateScores: async () => [{ candidate_id: 'p1', ai: 71 }, { candidate_id: 'p2', ai: null }],
   occurrences: async (from, to) => [occ('Call Rahul', TODAY), occ('Old one', '2026-11-20')].filter((o) => o.day >= from && o.day <= to), ...over });
 const env = (over: Partial<ExecEnv> = {}): ExecEnv => ({ ctx: { mandates: rows, pipeline: pipe, today: TODAY, stageLabel: (k: string) => stages.find((x) => x.key === k)?.label ?? k }, focus: {}, categories: ['Calls'], stages, data: data(), today: TODAY, ...over }) as never;
 
@@ -44,7 +44,7 @@ describe('what the assistant may write from', () => {
   it('a question about nothing in particular, with no page open, carries no records at all', async () => { expect(await gatherFacts('how do I handle a counter-offer?', env())).toBe(''); });
   it('a candidate page: who they are, where they stand and both scores — and none of their contact details, pay or notice', async () => {
     const f = await gatherFacts('write a follow-up message', env({ focus: { candidateId: 'p1' } }));
-    expect(f).toMatch(/THE CANDIDATE ON SCREEN/); expect(f).toContain('Divya Wadhiya'); expect(f).toContain('Head of TA'); expect(f).toContain('VP Sales'); expect(f).toMatch(/76/);
+    expect(f).toMatch(/THE CANDIDATE ON SCREEN/); expect(f).toContain('Divya Wadhiya'); expect(f).toContain('Head of TA'); expect(f).toContain('VP Sales'); expect(f).toMatch(/71/); expect(f).not.toMatch(/built-in/i);
     expect(f).not.toMatch(/\+91|98765|@example|LPA|60 days|notice|CTC/i);
   });
   it('a candidate on no mandate yet: name, role and place only', async () => {
@@ -54,7 +54,7 @@ describe('what the assistant may write from', () => {
   it('a mandate page: the mandate, its candidates, their scores and — when one was made — the AI reading of the job', async () => {
     const e = env({ focus: { mandateId: 'a' }, data: data({ strategy: async () => ({ jd: { headline: 'A revenue leader for B2B software in India', must_haves: [{ item: 'Ten years closing enterprise deals', why: '', quote: '', found: true }] } as never, builtin: null }) }) });
     const f = await gatherFacts('who should I push first?', e);
-    expect(f).toMatch(/THE MANDATE ON SCREEN/); expect(f).toMatch(/CANDIDATES ON THIS MANDATE/); expect(f).toContain('Ravi Menon'); expect(f).toMatch(/Ravi Menon: built-in score 58/); expect(f).toMatch(/Divya Wadhiya: built-in score 76, AI read 71/);
+    expect(f).toMatch(/THE MANDATE ON SCREEN/); expect(f).toMatch(/CANDIDATES ON THIS MANDATE/); expect(f).toContain('Ravi Menon'); expect(f).toMatch(/Ravi Menon: AI read not read yet/); expect(f).toMatch(/Divya Wadhiya: AI read 71/);
     expect(f).toMatch(/THE JOB IN BRIEF/); expect(f).toContain('revenue leader'); expect(f).toContain('Ten years closing enterprise deals'); expect(f).not.toMatch(/\+91|@example|LPA|60 days/);
   });
   it('tasks come only when the words ask for them; the dashboard when they ask for a brief or what needs attention', async () => {

@@ -15,8 +15,6 @@ import { Modal } from '../../ui/Modal';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
 import { useConfirm } from '../../ui/Confirm';
 import { useToast } from '../../ui/Toast';
-import { FitBadge, FitDrawer } from '../fit/FitReport';
-import { fitState, inputsKey, scoreMany } from '../fit/scoring';
 import { CriteriaDialog, importanceLabel } from './CriteriaDialog';
 import { KeywordCard } from './KeywordCard';
 import { standingOf } from '../../domain/rankOrder';
@@ -61,16 +59,14 @@ export default function MandateDetail() {
   // fit scores: who has a CV, what each is scored at, and whether that score still matches the CV and JD
   const toast = useToast();
   const candIds = (pipe.data ?? []).filter((p) => p.mandate_id === id).map((p) => p.candidate_id);
-  const scores = useQuery({ queryKey: ['scores', id], queryFn: () => api.mandateScores(id!), enabled: !!id });
   const criteria = useQuery({ queryKey: ['criteria', id], queryFn: () => api.criteria(id!), enabled: !!id });
-  const allFindings = useQuery({ queryKey: ['mandate-findings', id], queryFn: () => api.mandateFindings(id!), enabled: !!id });
   const aiFits = useQuery({ queryKey: ['ai', 'fits', id], queryFn: () => api.aiFits(id!), enabled: !!id }); const aiMap = new Map((aiFits.data ?? []).map((x) => [x.candidate_id, x]));
   const [critOpen, setCritOpen] = useState(false);
   const cvIds = useQuery({ queryKey: ['cv-ids', id, candIds.join(',')], queryFn: () => api.cvIds(candIds), enabled: !!id && candIds.length > 0 });
   const [stageRow, setStageRow] = useState<PipelineRow | null>(null); // "Update status" without leaving the mandate
   const added = async (cid: string) => { void cid; await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('Candidate added to this mandate'); };
   const intake = useCvIntake({ presetMandateId: id, onSaved: added, afterBatch: () => { void Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); } });
-  const [fitOpen, setFitOpen] = useState<{ candidateId: string; who: string; stale: boolean } | null>(null); const [scoring, setScoring] = useState<{ done: number; total: number } | null>(null); const [aq, setAq] = useState(''); const [akind, setAkind] = useState(''); const [aold, setAold] = useState(false); const [cq, setCq] = useState(''); // search and order for the activity and comments tabs
+  const [aq, setAq] = useState(''); const [akind, setAkind] = useState(''); const [aold, setAold] = useState(false); const [cq, setCq] = useState(''); // search and order for the activity and comments tabs
   const [cf, setCf] = useState<CandFilter>(NO_CAND_FILTER); const [csort, setCsort] = useState<SortState<CandSortKey> | null>(null); // the candidate list: what to show, and in which order (null = the page's own: best fit first once anyone is scored)
 
   if (q.isLoading) return <Loading />;
@@ -83,25 +79,12 @@ export default function MandateDetail() {
   const current = (docs.data ?? []).find((d) => d.is_current && d.kind === 'jd');
   const older = (docs.data ?? []).filter((d) => !d.is_current);
   const stageLabel = (k: string) => cfg.allStages.find((s) => s.key === k)?.label ?? k;
-  const scoreMap = new Map((scores.data ?? []).map((s) => [s.candidate_id, s]));
-  const findingsBy = new Map<string, NonNullable<typeof allFindings.data>>(); for (const f of allFindings.data ?? []) findingsBy.set(f.candidate_id, [...(findingsBy.get(f.candidate_id) ?? []), f]);
-  const fitReady = !!scores.data && !!docs.data && !!criteria.data && !!allFindings.data && (cands.length === 0 || !!cvIds.data); // until all three are in, show nothing about fit rather than a wrong flash
-  const fitRows = cands.map((c) => ({ c, ai: aiMap.get(c.candidate_id)?.score ?? null, aiBand: aiMap.get(c.candidate_id)?.band ?? null, score: scoreMap.get(c.candidate_id), state: fitState(scoreMap.get(c.candidate_id), cvIds.data?.get(c.candidate_id), current?.id, inputsKey(c, m, { criteria: criteria.data ?? [], findings: findingsBy.get(c.candidate_id) ?? [] })) }));
-  const todo = fitReady ? fitRows.filter((r) => r.state === 'unscored' || r.state === 'stale') : []; const staleN = todo.filter((r) => r.state === 'stale').length; const noCvN = fitReady ? fitRows.filter((r) => r.state === 'no_cv').length : 0;
-  const anyAi = fitRows.some((r) => r.ai != null); const aiTodo = fitReady ? cands.filter((c) => cvIds.data?.has(c.candidate_id) && !aiMap.has(c.candidate_id)).map((c) => ({ id: c.candidate_id, name: c.name })) : []; const anyScore = fitRows.some((r) => r.score); const sortKey: CandSortKey = csort?.key ?? (anyScore ? 'ranked' : 'default'); const sortDef = CAND_SORTS.find((x) => x.value === sortKey)!; const sortDir = csort?.dir ?? sortDef.firstDir;
+  const fitReady = !!docs.data && !!criteria.data && (cands.length === 0 || !!cvIds.data); // until these are in, show nothing about the AI read rather than a wrong flash
+  // the AI read's score is the only score: it ranks, sorts and filters the candidates
+  const fitRows = cands.map((c) => { const a = aiMap.get(c.candidate_id); return { c, ai: a?.score ?? null, aiBand: a?.band ?? null, score: a?.score != null ? { score: a.score, band: a.band ?? 'partial' } : undefined }; });
+  const aiTodo = fitReady ? cands.filter((c) => cvIds.data?.has(c.candidate_id) && !aiMap.has(c.candidate_id)).map((c) => ({ id: c.candidate_id, name: c.name })) : []; const noCvN = fitReady ? cands.filter((c) => !cvIds.data?.has(c.candidate_id)).length : 0;
+  const anyScore = fitRows.some((r) => r.score); const sortKey: CandSortKey = csort?.key ?? (anyScore ? 'ranked' : 'default'); const sortDef = CAND_SORTS.find((x) => x.value === sortKey)!; const sortDir = csort?.dir ?? sortDef.firstDir;
   const ranked = sortKey === 'ranked' && anyScore; const filtered = filterCands(fitRows, cf); const shown = sortCands(filtered, sortKey, sortDir, cfg.allStages.map((x) => x.key)); // "best fit first": still in the process first, then those who left on their own, then those turned down — each by fit
-  /** Scores the given candidates against the current JD, one after another, on this device. */
-  async function scoreAll(rows: typeof fitRows) {
-    if (!rows.length) return; setScoring({ done: 0, total: rows.length });
-    try {
-      const s = await scoreMany(m!.id, rows.map((r) => r.c.candidate_id), (done, total) => setScoring({ done, total }));
-      await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })));
-      if (s.noJd) toast.warn('This mandate has no job description to score against.');
-      else if (s.scored) toast.ok(`Scored ${s.scored} candidate${s.scored === 1 ? '' : 's'}${s.unreadable ? ` · ${s.unreadable} CV${s.unreadable === 1 ? '' : 's'} had no readable text` : ''}`);
-      else toast.warn(s.unreadable ? 'The CVs have no readable text (scans?), so they could not be scored.' : 'Nothing could be scored — check the job description has readable text.');
-    } finally { setScoring(null); }
-  }
-
   async function upload(file: File | undefined) {
     if (!file) return; const bad = validateDocument(file);
     if (bad) { await run(async () => { throw new Error(bad); }); return; }
@@ -110,7 +93,7 @@ export default function MandateDetail() {
     const ok = await run(() => api.uploadJd(m!.id, dataUid!, file, t.ok ? t.text : null), { success: current ? 'JD replaced' : 'JD uploaded', invalidate: refresh });
     if (fileRef.current) fileRef.current.value = '';
     if (ok && !t.ok) toast.warn(`${t.message} Candidates cannot be scored against it until a readable version is uploaded.`);
-    else if (ok) { const have = await api.cvIds(candIds); const withCv = fitRows.filter((r) => have.has(r.c.candidate_id)); if (withCv.length) await scoreAll(withCv); } // re-score everyone who has a CV against the new JD
+    else if (ok) toast.ok('Job description saved. The AI reads of the candidates are marked out of date: read them again when you are ready.');
   }
   /** Delete this mandate: what goes, what stays, and the choice about its candidates — all from the real numbers. */
   async function openDelete() {
@@ -183,11 +166,8 @@ export default function MandateDetail() {
             {tab === 'candidates' && (
               <div className="stack">
                 {funnel.data && funnel.data.length > 0 && cands.length > 0 && <FunnelChart steps={funnelSteps(funnel.data)} />}
-                {cands.length > 0 && fitReady && (scoring
-                  ? <div className="fit-banner small" role="status"><span className="spinner" /> Scoring CVs against the job description… {scoring.done} of {scoring.total}</div>
-                  : !current ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow">Upload the job description to rank these candidates by how well their CVs fit it.</span><button className="btn sm" onClick={() => fileRef.current?.click()}>Upload JD</button></div>
-                  : todo.length > 0 ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow"><b>{todo.length}</b> candidate{todo.length === 1 ? '' : 's'} {staleN === todo.length ? 'have a fit score that is out of date' : 'have a CV that is not scored against the job description yet'}. The score is calculated on your device.</span><button className="btn sm primary" onClick={() => scoreAll(todo)}>Score now</button></div>
-                  : <div className="row wrap small muted"><span className="grow">{anyScore ? (ranked ? `Ranked by fit with “${current.file_name}” — people still in the process first, then those who left on their own, then those turned down${noCvN ? ` · ${noCvN} without a CV` : ''}.` : `Fit is measured against “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.`) : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be scored.` : ''}</span></div>)}
+                {cands.length > 0 && fitReady && (!current ? <div className="fit-banner small"><Icon n="spark" size={16} /><span className="grow">Upload the job description and the AI can read each CV against it and rank these candidates.</span><button className="btn sm" onClick={() => fileRef.current?.click()}>Upload JD</button></div>
+                  : <div className="row wrap small muted"><span className="grow">{anyScore ? (ranked ? `Ranked by the AI read against “${current.file_name}” — people still in the process first, then those who left on their own, then those turned down${noCvN ? ` · ${noCvN} without a CV` : ''}.` : `The AI score is the AI's read against “${current.file_name}”${noCvN ? ` · ${noCvN} without a CV` : ''}.`) : noCvN ? `${noCvN} candidate${noCvN === 1 ? ' has' : 's have'} no CV, so cannot be read.` : ''}</span></div>)}
                 {cands.length > 0 && <AiBulkBar mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} todo={aiTodo} done={cands.filter((c) => aiMap.has(c.candidate_id)).length} total={cands.filter((c) => cvIds.data?.has(c.candidate_id)).length} />}
                 {cands.length > 1 && <ListBar
                   search={{ value: cf.q, onChange: (v) => setCf({ ...cf, q: v }), placeholder: 'Search name or company…', label: 'Search these candidates' }}
@@ -195,17 +175,17 @@ export default function MandateDetail() {
                     { key: 'stage', label: 'Stage', value: cf.stage, onChange: (v) => setCf({ ...cf, stage: v }), placeholder: 'Stage: any', options: cfg.allStages.filter((x) => cands.some((c) => c.stage === x.key)).map((x) => ({ value: x.key, label: x.label })) },
                     { key: 'status', label: 'Status', value: cf.status, onChange: (v) => setCf({ ...cf, status: v }), placeholder: 'Status: any', options: [{ value: 'live', label: 'Still in the process' }, ...(['offered', 'selected', 'active', 'on_hold', 'joined', 'rejected', 'dropped'] as const).filter((st) => cands.some((c) => c.status === st)).map((st) => ({ value: st, label: STATUS_WORD[st] }))] },
                     { key: 'source', label: 'Source', value: cf.source, onChange: (v) => setCf({ ...cf, source: v }), placeholder: 'Source: any', options: [...new Set(cands.map((c) => c.source).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b)) },
-                    ...(anyScore ? [{ key: 'fit', label: 'Fit', value: cf.fit, onChange: (v: string) => setCf({ ...cf, fit: v }), placeholder: 'Fit: any', options: FIT_BANDS }] : []),
+                    ...(anyScore ? [{ key: 'fit', label: 'AI score', value: cf.fit, onChange: (v: string) => setCf({ ...cf, fit: v }), placeholder: 'AI score: any', options: FIT_BANDS }] : []),
                   ]}
-                  sort={{ value: sortKey, onChange: (v) => setCsort({ key: v as CandSortKey, dir: CAND_SORTS.find((x) => x.value === v)!.firstDir }), options: CAND_SORTS.filter((x) => (anyScore || (x.value !== 'ranked' && x.value !== 'fit')) && (anyAi || x.value !== 'ai')).map((x) => ({ value: x.value, label: x.label })),
+                  sort={{ value: sortKey, onChange: (v) => setCsort({ key: v as CandSortKey, dir: CAND_SORTS.find((x) => x.value === v)!.firstDir }), options: CAND_SORTS.filter((x) => anyScore || (x.value !== 'ranked' && x.value !== 'fit')).map((x) => ({ value: x.value, label: x.label })),
                     dir: sortDir, onDir: sortKey === 'ranked' || sortKey === 'default' ? undefined : (d) => setCsort({ key: sortKey, dir: d }) }}
                   count={{ shown: shown.length, total: cands.length, noun: 'candidate' }} onClear={candFilterOn(cf) ? () => setCf(NO_CAND_FILTER) : undefined} />}
                 {cands.length === 0 ? <Empty title="No candidates yet"><div className="row wrap" style={{ justifyContent: 'center' }}><button className="btn primary" onClick={() => setAddCand(true)}>Add the first candidate</button><button className="btn" onClick={intake.choose}><Icon n="upload" size={15} /> Upload CVs</button></div></Empty> :
-                  shown.length === 0 ? <Empty title="No candidates match these filters"><button className="btn sm" onClick={() => setCf(NO_CAND_FILTER)}>Clear filters</button></Empty> : <div className="scroll-x"><table className="t"><thead><tr><SortTh label="Candidate" k="name" sort={csort} onSort={setCsort} /><SortTh label="Fit" k="fit" sort={csort} onSort={setCsort} firstDir="desc" title="Sort by fit — how well the CV fits the job description" />{anyAi && <SortTh label="AI" k="ai" sort={csort} onSort={setCsort} firstDir="desc" title="Sort by the AI deep-read score" />}<SortTh label="Current role" k="company" sort={csort} onSort={setCsort} className="hide-sm" title="Sort by current company" /><SortTh label="Stage" k="stage" sort={csort} onSort={setCsort} /><SortTh label="Status" k="status" sort={csort} onSort={setCsort} /><SortTh label="Source" k="source" sort={csort} onSort={setCsort} className="hide-sm" /><SortTh label="Updated" k="updated" sort={csort} onSort={setCsort} firstDir="desc" className="hide-sm" /><th><span className="sr-only">Remove</span></th></tr></thead>
-                    <tbody>{shown.map(({ c, score, state, ai, aiBand }, i) => (
+                  shown.length === 0 ? <Empty title="No candidates match these filters"><button className="btn sm" onClick={() => setCf(NO_CAND_FILTER)}>Clear filters</button></Empty> : <div className="scroll-x"><table className="t"><thead><tr><SortTh label="Candidate" k="name" sort={csort} onSort={setCsort} />{anyScore && <SortTh label="AI score" k="fit" sort={csort} onSort={setCsort} firstDir="desc" title="Sort by the AI read of the CV against the job description" />}<SortTh label="Current role" k="company" sort={csort} onSort={setCsort} className="hide-sm" title="Sort by current company" /><SortTh label="Stage" k="stage" sort={csort} onSort={setCsort} /><SortTh label="Status" k="status" sort={csort} onSort={setCsort} /><SortTh label="Source" k="source" sort={csort} onSort={setCsort} className="hide-sm" /><SortTh label="Updated" k="updated" sort={csort} onSort={setCsort} firstDir="desc" className="hide-sm" /><th><span className="sr-only">Remove</span></th></tr></thead>
+                    <tbody>{shown.map(({ c, score, ai, aiBand }, i) => (
                       <tr key={c.association_id} className="click" onClick={() => nav(`/talent/${c.candidate_id}`)}>
                         <td><b>{ranked && score ? <span className="muted tiny">#{i + 1} </span> : null}{c.name}</b></td>
-                        <td><FitBadge score={score?.score} band={score?.band} state={fitReady ? state : undefined} onClick={score ? () => setFitOpen({ candidateId: c.candidate_id, who: c.name, stale: state === 'stale' }) : undefined} /></td>{anyAi && <td><AiScoreChip score={ai} band={aiBand} /></td>}<td className="small dim hide-sm">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
+                        {anyScore && <td><AiScoreChip score={ai} band={aiBand} /></td>}<td className="small dim hide-sm">{[c.designation, c.current_company].filter(Boolean).join(' · ') || '—'}</td><td>{stageLabel(c.stage)}</td>
                         <td><Chip tone={c.status === 'joined' ? 'gold' : c.status === 'offered' || c.status === 'selected' ? 'green' : c.status === 'rejected' || c.status === 'dropped' ? 'red' : undefined}>{c.status.replace('_', ' ')}</Chip>{(c.status === 'rejected' || c.status === 'dropped') && c.closed_reason && <div className="tiny muted" style={{ marginTop: 2, maxWidth: 190 }}>{c.closed_reason.replace(/^Other:\s*/, '')}{standingOf(c.status, c.closed_reason) === 'left' ? ' — still a fit on paper' : ''}</div>} <button className="btn xs" onClick={(e) => { e.stopPropagation(); setStageRow(c); }} aria-label={`Update status of ${c.name}`} title="Change this candidate's stage or status here — no need to open the profile">Update status</button></td>
                         <td className="small hide-sm">{c.source ?? '—'}</td><td className="small muted hide-sm">{fmtDateShort(c.stage_updated_at.slice(0, 10))}</td>
                         <td>{!isMember && <button className="btn xs danger-ghost" onClick={(e) => removeCandidate(e, c)} aria-label={`Remove ${c.name} from this mandate`} title="Remove from this mandate (they stay in the Talent Pool)"><Icon n="trash" size={12} /></button>}</td></tr>))}</tbody></table></div>}
@@ -255,11 +235,10 @@ export default function MandateDetail() {
 
       {!isMember && edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
       {addCand && <CandidateForm presetMandateId={m.id} onClose={() => setAddCand(false)} onSaved={(cid) => { setAddCand(false); void added(cid); }} />}
-      {!isMember && critOpen && <CriteriaDialog mandateId={m.id} current={criteria.data ?? []} hasCandidates={cands.length > 0} onClose={() => setCritOpen(false)} onSaved={async () => { setCritOpen(false); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); const have = await api.cvIds(candIds); const rows = fitRows.filter((r) => have.has(r.c.candidate_id)); if (current && rows.length) await scoreAll(rows); }} />}
+      {!isMember && critOpen && <CriteriaDialog mandateId={m.id} current={criteria.data ?? []} hasCandidates={cands.length > 0} onClose={() => setCritOpen(false)} onSaved={async () => { setCritOpen(false); await Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k }))); }} />}
       {stageRow && <StageDialog row={stageRow} intent="update" onClose={() => setStageRow(null)} />}
       {intake.input}{intake.dialogs}
       {!isMember && statusDlg && <StatusDialog m={m} onClose={() => setStatusDlg(false)} />}
-      {fitOpen && <FitDrawer candidateId={fitOpen.candidateId} mandateId={m.id} who={fitOpen.who} mandate={m.title} stale={fitOpen.stale} onClose={() => setFitOpen(null)} onChanged={() => Promise.all(refresh.map((k) => qc.invalidateQueries({ queryKey: k })))} />}
       {fmtTime('00:00') && null}
       {!isMember && del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); nav('/mandates'); }} />}
     </div>

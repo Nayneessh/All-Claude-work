@@ -20,7 +20,6 @@ import { DashButton } from '../shell/DashDock';
 import { StageDialog, type StageIntent } from './StageDialog';
 import { AiStrip } from '../ai/AiStrip';
 import { FitTab } from '../fit/FitTab';
-import { scoreAfterCv, scoreCandidate } from '../fit/scoring';
 import { useToast } from '../../ui/Toast';
 import { JoiningOutlook } from '../signals/SignalCards';
 import { AiTidy } from '../ai/AiTidy';
@@ -89,8 +88,8 @@ export default function CandidateProfile() {
     if (bad || !target) { await run(async () => { throw new Error(bad ?? 'Associate the candidate with a mandate before uploading a CV.'); }); return; }
     const { readText } = await import('../../lib/cvImport'); const t = await readText(f); // read on this device, so the CV can be scored against job descriptions
     const id = await run(() => api.uploadCv(c!.id, target.mandate_id, dataUid!, f, t.ok ? t.text : null), { success: 'CV uploaded', invalidate: [...refresh, ['cv-latest'], ['cv-ids']] }); if (fileRef.current) fileRef.current.value = '';
-    if (id && t.ok) { const best = await scoreAfterCv(c!.id, { id, text: t.text }); await Promise.all([['fit'], ['scores'], ['cv-ids']].map((k) => qc.invalidateQueries({ queryKey: k }))); if (best !== null) toast.ok(`Fit calculated — best match ${best}%. See “Fit & screening”.`); }
-    else if (id && !t.ok) toast.warn(`${t.message} The CV is saved, but it cannot be scored.`);
+    if (id && t.ok) { await Promise.all([['ai'], ['cv-ids'], ['cv-latest']].map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('CV saved. Open the AI read to read it against the job description.'); }
+    else if (id && !t.ok) toast.warn(`${t.message} The CV is saved, but the AI cannot read it.`);
   }
 
   return (
@@ -155,7 +154,7 @@ export default function CandidateProfile() {
       {edit && <CandidateForm candidate={c} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
       {del && <DeleteDialog spec={del} onClose={() => setDel(null)} onDone={() => { setDel(null); nav('/talent', { replace: true }); }} />}
       {dlg && <StageDialog row={dlg.row} intent={dlg.intent} onClose={() => setDlg(null)} />}
-      {assoc && <Modal title="Add to a mandate" onClose={() => setAssoc(false)} footer={<><button className="btn" onClick={() => setAssoc(false)}>Cancel</button><button className="btn primary" disabled={busy || !assocId} onClick={async () => { const added = await run(() => api.associate(c.id, assocId).then(() => true), { success: 'Added to mandate', invalidate: refresh }); const mid = assocId; setAssoc(false); setAssocId(''); if (added) { const s = await scoreCandidate(c.id, mid); if (s.ok) { toast.ok(`Fit with this mandate’s job description: ${s.score}%`); await Promise.all([['fit'], ['scores']].map((k) => qc.invalidateQueries({ queryKey: k }))); } } }}>Add</button></>}>
+      {assoc && <Modal title="Add to a mandate" onClose={() => setAssoc(false)} footer={<><button className="btn" onClick={() => setAssoc(false)}>Cancel</button><button className="btn primary" disabled={busy || !assocId} onClick={async () => { const added = await run(() => api.associate(c.id, assocId).then(() => true), { success: 'Added to mandate', invalidate: refresh }); const mid = assocId; setAssoc(false); setAssocId(''); if (added) { void mid; await Promise.all([['ai'], ['cv-ids']].map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('Added. Open “AI read” to read the CV against this job description.'); } }}>Add</button></>}>
         <Field label="Mandate" hint="A candidate can be considered for several mandates; each has its own pipeline status."><MandatePicker value={assocId} onChange={setAssocId} mandates={(mandates.data ?? []).filter((m) => !rows.some((r) => r.mandate_id === m.id))} /></Field></Modal>}
       {round && <RoundDialog value={round.idx >= 0 ? rounds(round.row)[round.idx] : undefined} onClose={() => setRound(null)} onSave={async (v) => { const cur = rounds(round.row); const next = round.idx >= 0 ? cur.map((x, i) => (i === round.idx ? v : x)) : [...cur, v]; await saveRounds(round.row, next); setRound(null); }} />}
     </div>

@@ -2,7 +2,6 @@ import type { CallGuide, FitReading, JdReading } from '../../../supabase/functio
 import { stateMix, candidateStatusMix, isActiveMandate } from '../dash';
 import { mandateKpis, upcomingJoiners } from '../analytics';
 import { booleanString, keywordList, type KeywordSet } from '../keywords';
-import type { FitResult } from '../scoring';
 import type { PipelineRow } from '../types';
 import { fmtDateShort } from '../../lib/time';
 import { stateLabel, type ChatSection, type ToolCtx, type ToolResult } from './tools';
@@ -49,26 +48,26 @@ export function dashboardTool(ctx: ToolCtx, o: { tasksToday?: number; tasksOverd
 }
 
 // ------------------------------------------------------------------------------------------------ before an interview
-export interface PrepInput { who: string; mandate: string; fit: FitResult | null; ai: FitReading | null; guide: CallGuide | null; findings: { topic: string; answer: string }[]; href: string }
+export interface PrepInput { who: string; mandate: string; ai: FitReading | null; guide: CallGuide | null; findings: { topic: string; answer: string }[]; href: string }
 export function interviewPrep(i: PrepInput): ToolResult {
-  const { fit, ai, guide } = i; const sources = [fit && 'the built-in score', ai && 'the AI deep read', guide && 'the call guide'].filter(Boolean) as string[];
-  if (!sources.length) return { ok: false, summary: `There is nothing to prepare ${i.who}'s interview from yet — no score, no AI read and no call guide for ${i.mandate}. Open their Fit tab and score them (the CV and the job description must be uploaded), then ask me again.`, links: [{ label: `Open ${i.who}`, href: i.href }], data: { prepared: false } };
+  const { ai, guide } = i; const sources = [ai && 'the AI read', guide && 'the call plan'].filter(Boolean) as string[];
+  if (!sources.length) return { ok: false, summary: `There is nothing to prepare ${i.who}'s call from yet — no AI read and no call plan for ${i.mandate}. Open their AI read tab and read them (the CV and the job description must be uploaded), then ask me again.`, links: [{ label: `Open ${i.who}`, href: i.href }], data: { prepared: false } };
   const sections: ChatSection[] = [];
-  const open = guide?.opening ? [guide.opening] : fit?.approach.slice(0, 2) ?? [];
+  const open = guide?.opening ? [guide.opening] : [];
   if (open.length) sections.push({ title: 'Open with', hint: 'the first minute', items: open.map((text) => ({ text })) });
-  const talk = uniq([...(guide?.hooks ?? []), ...(ai?.hidden_strengths.map((h) => h.point) ?? []), ...(fit?.reasons.filter((r) => r.tone === 'plus').map((r) => `${r.title}${r.detail ? ` — ${r.detail}` : ''}`) ?? [])]).slice(0, 6);
+  const talk = uniq([...(guide?.hooks ?? []), ...(ai?.hidden_strengths.map((h) => h.point) ?? [])]).slice(0, 6);
   if (talk.length) sections.push({ title: 'Talking points — what will land with them', items: talk.map((text) => ({ text: cut(text, 220) })) });
-  const asked = [...(guide?.questions.map((q) => ({ text: q.question, sub: `${q.listen_for ? `Listen for: ${q.listen_for}. ` : ''}${q.red_flag_answer ? `Worrying: ${q.red_flag_answer}.` : ''}`.trim() || undefined })) ?? []), ...(fit?.questions.map((q) => ({ text: q.q, sub: q.why ? `Why: ${q.why}` : undefined })) ?? [])];
+  const asked = [...(guide?.questions.map((q) => ({ text: q.question, sub: `${q.listen_for ? `Listen for: ${q.listen_for}. ` : ''}${q.red_flag_answer ? `Worrying: ${q.red_flag_answer}.` : ''}`.trim() || undefined })) ?? [])];
   const seen = new Set<string>(); const questions = asked.filter((q) => { const k = flat(q.text).slice(0, 50); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
   if (questions.length) sections.push({ title: 'Questions to ask', hint: 'in this order', items: questions });
-  const probes = [...(fit?.probes.map((p) => ({ text: `${p.topic}: ${p.detail}` })) ?? []), ...(ai?.gaps_not_in_cv.map((g) => ({ text: `Not in the CV: ${g}` })) ?? []), ...(ai?.risks.map((r) => ({ text: `Risk (${r.severity}): ${r.risk}`, sub: r.how_to_test ? `Test it: ${r.how_to_test}` : undefined })) ?? [])].slice(0, 10);
+  const probes = [...(ai?.gaps_not_in_cv.map((g) => ({ text: `Not in the CV: ${g}` })) ?? []), ...(ai?.risks.map((r) => ({ text: `Risk (${r.severity}): ${r.risk}`, sub: r.how_to_test ? `Test it: ${r.how_to_test}` : undefined })) ?? [])].slice(0, 10);
   if (probes.length) sections.push({ title: 'Probe — missing, unclear or risky', items: probes });
   if (i.findings.length) sections.push({ title: 'Already settled on your calls', hint: 'do not ask these again', items: i.findings.slice(0, 6).map((f) => ({ text: f.topic, sub: cut(f.answer.replace(/\s+/g, ' '), 140) })) });
   if (guide?.verify_facts.length) sections.push({ title: 'Confirm the facts', items: guide.verify_facts.slice(0, 6).map((text) => ({ text })) });
   const money = [...(guide?.commercials.ask_about ?? []).map((text) => ({ text })), ...(guide?.commercials.watch_outs ?? []).map((text) => ({ text: `Watch out: ${text}` }))];
   if (money.length) sections.push({ title: 'Pay, notice and offers', items: money.slice(0, 8) });
   if (guide?.likely_objections.length) sections.push({ title: 'Likely objections', items: guide.likely_objections.slice(0, 5).map((x) => ({ text: x.objection, sub: x.response })) });
-  const gone = [!ai && 'the AI deep read', !guide && 'the call guide'].filter(Boolean);
+  const gone = [!ai && 'the AI read', !guide && 'the call plan'].filter(Boolean);
   const n = questions.length;
   return { ok: true, summary: `Interview prep for ${i.who} (${i.mandate}) — ${n} question${n === 1 ? '' : 's'} and ${probes.length} thing${probes.length === 1 ? '' : 's'} to probe, from ${sources.join(', ')}.`, factsTitle: `Prep: ${i.who}`,
     sections: sections.map((s, k) => (k === 0 ? { ...s, copy: plain(sections) } : s)), links: [{ label: `Open ${i.who}`, href: i.href }],

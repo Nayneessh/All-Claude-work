@@ -16,7 +16,6 @@ import type { CvResult } from '../../domain/cv/cvParser';
 import { fmtBytes } from '../../lib/format';
 import { friendlyError } from '../../lib/supabase';
 import { useToast } from '../../ui/Toast';
-import { scoreAfterCv } from '../fit/scoring';
 import { agencyOfSource, canonicalAgency } from '../../domain/agencyName';
 
 export type Form = Omit<CandidateInput, 'open_to_relocate'> & { id?: string; relocate: '' | 'yes' | 'no'; /** the agency that submitted this candidate (for billing); saved as the candidate's source */ agency?: string };
@@ -115,7 +114,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
     if (id) {
       discard(); setDirty(false);
       // the CV travels with the new candidate; if it cannot be stored the candidate is still saved and the CV can be added from the profile
-      if (cvFile) { try { const fid = await api.uploadCv(id, f.mandate_id || null, dataUid!, cvFile, cvText); if (f.mandate_id) { const best = await scoreAfterCv(id, cvText ? { id: fid, text: cvText } : undefined, [f.mandate_id]); if (best !== null) toast.ok(`Fit with the job description: ${best}%`); } } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
+      if (cvFile) { try { await api.uploadCv(id, f.mandate_id || null, dataUid!, cvFile, cvText); } catch (e) { toast.error(`Candidate saved, but the CV could not be stored: ${friendlyError(e)} — add it from the profile.`); } }
       onSaved(id);
     }
   }

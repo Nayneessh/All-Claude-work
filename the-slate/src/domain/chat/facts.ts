@@ -34,7 +34,7 @@ export async function gatherFacts(question: string, env: ExecEnv): Promise<strin
       if (m) {
         take(parts, 'CANDIDATES ON THIS MANDATE', await execCall('list_candidates', { mandate: m.m.title, status: 'all', limit: 20 }, env));
         const scores = await env.data.mandateScores?.(mandateId).catch(() => []) ?? [];
-        if (scores.length) { const name = new Map(env.ctx.pipeline.filter((p) => p.mandate_id === mandateId).map((p) => [p.candidate_id, p.name])); const lines = scores.filter((s) => name.has(s.candidate_id)).slice(0, 20).map((s) => `- ${name.get(s.candidate_id)}: built-in score ${s.builtIn ?? 'not run'}${s.ai != null ? `, AI read ${s.ai}` : ''}`); if (lines.length) parts.push(`## FIT SCORES (out of 100)\n${lines.join('\n')}`); }
+        if (scores.length) { const name = new Map(env.ctx.pipeline.filter((p) => p.mandate_id === mandateId).map((p) => [p.candidate_id, p.name])); const lines = scores.filter((s) => name.has(s.candidate_id)).slice(0, 20).map((s) => `- ${name.get(s.candidate_id)}: AI read ${s.ai ?? 'not read yet'}`); if (lines.length) parts.push(`## AI SCORES (out of 100)\n${lines.join('\n')}`); }
         const jd = (await env.data.strategy(mandateId).catch(() => null))?.jd; if (jd) parts.push(jdBrief(jd));
       }
     }

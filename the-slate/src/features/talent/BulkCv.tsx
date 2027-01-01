@@ -12,9 +12,6 @@ import { useToast } from '../../ui/Toast';
 import { useAuth } from '../auth/AuthProvider';
 import { blank, MandatePicker, validateCandidate, type Form } from './CandidateForm';
 import { findDuplicate, sameBatchPerson, type DuplicateHit } from './duplicates';
-import { bandOf } from '../../domain/scoring';
-import { FitBadge } from '../fit/FitReport';
-import { scoreAfterCv } from '../fit/scoring';
 
 /** How many CVs one batch may hold: enough for a day's sourcing, small enough that the list stays easy to scroll and the browser stays quick. */
 export const BULK_MAX = 50;
@@ -27,7 +24,7 @@ interface Item {
   /** names of details the CV did not give */
   missing: string[];
   dup?: DuplicateHit | null; dupOk: boolean; errors: Record<string, string>;
-  saving: boolean; saved?: { id: string; cvStored: boolean; fit?: number }; skipped: boolean; failure?: string;
+  saving: boolean; saved?: { id: string; cvStored: boolean }; skipped: boolean; failure?: string;
 }
 const CONTACT_KEYS = ['phone', 'phone2', 'email', 'email2'];
 const MISSING_LABEL: Record<string, string> = { name: 'name', phone: 'phone', email: 'email', current_company: 'company', designation: 'designation', current_location: 'location' };
@@ -88,8 +85,8 @@ export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /**
       const f = it.form;
       const id = (await api.saveCandidate({ name: f.name, current_company: f.current_company, designation: f.designation, phone: f.phone, phone2: f.phone2, email: f.email, email2: f.email2, source: canonicalAgency(agency, agencyNames) || source || undefined,
         current_location: f.current_location, mandate_id: mandateId || undefined } as never)) as string;
-      let cvStored = true; let fit: number | undefined; try { const fid = await api.uploadCv(id, mandateId || null, dataUid!, it.file, it.text); if (mandateId && it.text) fit = (await scoreAfterCv(id, { id: fid, text: it.text }, [mandateId])) ?? undefined; } catch { cvStored = false; }
-      patch(key, { saving: false, saved: { id, cvStored, fit } }); return 'saved';
+      let cvStored = true; try { await api.uploadCv(id, mandateId || null, dataUid!, it.file, it.text); } catch { cvStored = false; }
+      patch(key, { saving: false, saved: { id, cvStored } }); return 'saved';
     } catch (e) { patch(key, { saving: false, failure: friendlyError(e) }); return 'failed'; }
   }
   async function saveAll() {
@@ -124,7 +121,7 @@ export function BulkCv({ files, presetMandateId, onClose }: { files: File[]; /**
             if (it.skipped) return <div key={it.key} className="bulk-card skipped"><span className="trunc grow">{idx + 1}. {it.file.name}</span><Chip>Skipped</Chip><button className="btn xs" type="button" onClick={() => patch(it.key, { skipped: false })}>Undo</button></div>;
             if (it.saved) return (
               <div key={it.key} className="bulk-card saved" data-state="saved"><Icon n="check" size={16} /><div className="grow"><b>{it.form.name}</b><span className="muted small"> · {it.file.name}</span>{!it.saved.cvStored && <div className="small" style={{ color: 'var(--amber)' }}>Saved, but the CV could not be stored — add it from the profile.</div>}</div>
-                {it.saved.fit !== undefined && <FitBadge score={it.saved.fit} band={bandOf(it.saved.fit)} label="Fit with the job description" />}<Link className="btn xs" to={`/talent/${it.saved.id}`} target="_blank">Open profile</Link></div>);
+                <Link className="btn xs" to={`/talent/${it.saved.id}`} target="_blank">Open profile</Link></div>);
             return (
               <section key={it.key} className={`bulk-card ${hold ? 'hold' : ''}`} aria-label={`CV ${idx + 1}: ${it.file.name}`} data-state={it.state}>
                 <header className="bulk-h"><Icon n="file" size={16} /><span className="trunc grow" title={it.file.name}><b>{idx + 1}.</b> {it.file.name} <span className="muted tiny">{fmtBytes(it.file.size)}</span></span>

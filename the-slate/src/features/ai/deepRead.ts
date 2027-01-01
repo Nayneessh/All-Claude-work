@@ -3,7 +3,7 @@ import { api } from '../../data/api';
 import { aiKey, callNotesOf, fitPayload, jdPayload, mergeRubric } from '../../domain/ai/payload';
 import type { FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import type { MandateRow } from '../../domain/types';
-import { textOf } from '../fit/scoring';
+import { textOf } from './docText';
 import { runAi } from './aiClient';
 
 type Doc = { id: string; path: string; file_name: string };
