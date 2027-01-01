@@ -6,6 +6,7 @@ import { withClocks } from '../../domain/analytics';
 import { wantsAnalysis } from '../../domain/chat/analysis';
 import { confidentialNames, gatherFacts } from '../../domain/chat/facts';
 import { execCall, type ChatData, type ExecEnv, type Focus, type Outcome, type PendingAction } from '../../domain/chat/exec';
+import { recordOf } from '../../domain/callFacts';
 import { routeIntent } from '../../domain/chat/intents';
 import { routeQuestion } from '../../domain/chat/router';
 import { offerResult } from '../../domain/chat/offerCard';
@@ -90,6 +91,8 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
         // a question that asks for a view ("who might drop out?") needs the results thought over: one more request, with the results as facts
         const found = outs.flatMap((o) => (o.kind === 'result' && o.result.ok ? [o.result] : []));
         let said = plan.reply; let note: string | undefined;
+        const web = found.find((r) => (r.data as { web?: boolean } | null)?.web); // a web answer is the answer: the planner's own line ("let me look that up") is dropped
+        if (web) { const d = web.data as { answer: string; searched: boolean }; said = `${d.answer}${d.searched ? '' : '\n\n(No live search was possible just now, so this is from general knowledge and may be out of date.)'}`; }
         if (found.length && wantsAnalysis(q)) {
           try { said = (await askAnswer(q, history.current, env, live.current.focus, found.map(digestOf).join('\n\n').slice(0, 20_000))).reply || plan.reply; }
           catch (e) { note = `${e instanceof AiError ? e.message : 'The AI did not answer the second step.'} The look-ups are shown without the analysis.`; }
@@ -107,7 +110,7 @@ export function useChat(opts: { ai: boolean; focus: Focus }) {
   const confirm = useCallback(async (id: number, i: number) => {
     const target = items.find((x) => x.id === id)?.actions?.[i]; if (!target || target.state !== 'pending') return; patch(id, i, { state: 'saving' });
     try {
-      const note = await save(target.action, live.current.settings.defaultFollowupMinutes); await Promise.all([...ALL_RECRUITMENT_KEYS, ['slate'], K.tasks, ['ai'], ['scores'], ['fit'], ['findings']].map((key) => qc.invalidateQueries({ queryKey: key })));
+      const note = await save(target.action, live.current.settings.defaultFollowupMinutes); await Promise.all([...ALL_RECRUITMENT_KEYS, ['slate'], K.tasks, ['ai'], ['findings'], ['chat'], K.assignments, ['memory']].map((key) => qc.invalidateQueries({ queryKey: key })));
       patch(id, i, { state: 'done', note }); history.current = [...history.current, { role: 'user' as const, content: '(confirmed the prepared change)' }, { role: 'assistant' as const, content: `Saved: ${describe(target.action)}` }].slice(-KEEP_TURNS);
     } catch (e) { patch(id, i, { state: 'failed', note: e instanceof Error && e.message ? e.message.slice(0, 160) : 'It could not be saved — nothing was changed. Try again.' }); }
   }, [items, qc]);
@@ -143,7 +146,17 @@ async function askPlan(q: string, hist: { role: 'user' | 'assistant'; content: s
 }
 
 // ------------------------------------------------------------------------------------------------ saving a confirmed change
-export const describe = (a: PendingAction): string => (a.kind === 'add_tasks' ? `add ${a.tasks.length} task${a.tasks.length === 1 ? '' : 's'}` : a.kind === 'add_note' ? `add a note on ${a.candidateName}` : `move ${a.candidateName} to ${a.toLabel} (${a.mandateTitle})`);
+export const describe = (a: PendingAction): string => {
+  switch (a.kind) {
+    case 'add_tasks': return `add ${a.tasks.length} task${a.tasks.length === 1 ? '' : 's'}`;
+    case 'add_note': return `add a note on ${a.candidateName}`;
+    case 'move_stage': return `move ${a.candidateName} to ${a.toLabel} (${a.mandateTitle})`;
+    case 'set_priority': return `make ${a.mandateTitle} ${a.to} priority`;
+    case 'assign_mandate': return a.memberName ? `give ${a.mandateTitle} to ${a.memberName}` : `take ${a.mandateTitle} back to you`;
+    case 'update_candidate': return `update ${a.candidateName}: ${a.changes.map((c) => c.label.toLowerCase()).join(', ')}`;
+    case 'remember': return `remember “${a.text.slice(0, 60)}”`;
+  }
+};
 const describeAll = (xs: PendingAction[]) => `I have prepared this for you — check it, then confirm: ${xs.map(describe).join('; ')}.`;
 async function save(a: PendingAction, followup: number): Promise<string> {
   if (a.kind === 'add_tasks') {
@@ -151,5 +164,13 @@ async function save(a: PendingAction, followup: number): Promise<string> {
     return `${n} task${n === 1 ? '' : 's'} added to The Slate.`;
   }
   if (a.kind === 'add_note') { await api.addComment({ mandateId: a.mandateId, candidateId: a.candidateId, body: a.text }); return 'Note saved.'; }
+  if (a.kind === 'set_priority') { await api.setMandateUrgency(a.mandateId, a.to); return `${a.mandateTitle} is now ${a.to} priority.`; }
+  if (a.kind === 'assign_mandate') { await api.assignMandate(a.mandateId, a.memberId); return a.memberName ? `${a.mandateTitle} now sits with ${a.memberName}.` : `${a.mandateTitle} is back with you.`; }
+  if (a.kind === 'remember') { await api.addMemory(a.text); return 'Remembered. You can see or delete it in Settings.'; }
+  if (a.kind === 'update_candidate') {
+    const cand = await api.candidate(a.candidateId); if (!cand) throw new Error('That candidate could not be found.');
+    const patch: Record<string, unknown> = {}; for (const c of a.changes) patch[c.key] = c.to; // the whole record is sent, with only the stated facts changed
+    await api.saveCandidate(recordOf(cand, patch)); return `${a.candidateName}: ${a.changes.map((c) => c.label.toLowerCase()).join(', ')} updated.`;
+  }
   await api.setStage({ candidate: a.candidateId, mandate: a.mandateId, stage: a.toKey }); return `Moved to ${a.toLabel}.`;
 }

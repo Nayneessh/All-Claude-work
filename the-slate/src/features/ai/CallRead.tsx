@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
 import { ALL_RECRUITMENT_KEYS, useAction, useToday } from '../../data/hooks';
-import { emptyFields, labelOfField, patchFrom, type CallFieldKey } from '../../domain/callFacts';
+import { emptyFields, labelOfField, patchFrom, recordOf, type CallFieldKey } from '../../domain/callFacts';
 import type { Extraction } from '../../../supabase/functions/slate-ai/logic';
 import type { Candidate, MandateRow } from '../../domain/types';
 import { Chip, Icon, TextArea } from '../../ui/kit';
@@ -10,9 +10,6 @@ import { useToast } from '../../ui/Toast';
 import { aiHealth, runAi } from './aiClient';
 import { deepRead, type Crit } from './deepRead';
 
-/** The candidate record exactly as the save function wants it: it overwrites every field, so a change is sent as the whole record with the change in it. */
-const recordOf = (c: Candidate, patch: Record<string, unknown>) => { const t = (v: string | null) => v ?? ''; return { id: c.id, name: c.name, current_company: t(c.current_company), designation: t(c.designation), phone: t(c.phone), phone2: t(c.phone2), email: t(c.email), email2: t(c.email2), source: t(c.source),
-  current_ctc: t(c.current_ctc), expected_ctc: t(c.expected_ctc), additional_benefits: t(c.additional_benefits), notice_period: t(c.notice_period), current_location: t(c.current_location), open_to_relocate: c.open_to_relocate, notes: t(c.notes), ...patch }; };
 
 type Undo = { candidateId: string; restore: Record<string, unknown>; set: Record<string, unknown> } | null;
 

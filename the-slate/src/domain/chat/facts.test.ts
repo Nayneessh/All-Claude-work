@@ -69,3 +69,13 @@ describe('what the assistant may write from', () => {
   it('the names of confidential clients are listed so the server can mask them', () => { expect(confidentialNames(env())).toEqual(['Secret Steel Pvt']); });
   it('the job in brief says what the role is and what must be true', () => { expect(jdBrief({ headline: 'Head of plant', must_haves: [{ item: 'Ten years in steel' }] as never })).toMatch(/Head of plant[\s\S]*Ten years in steel/); });
 });
+
+describe('what the assistant has learned', () => {
+  it('the recruiter\'s own notes come first, in the facts, as standing instructions; none means no block', async () => {
+    const withNotes = await gatherFacts('hello', { ...env(), data: { ...env().data, memory: async () => ['Always write offers as 75/25', 'Keep messages under 60 words'] } });
+    expect(withNotes.startsWith('## WHAT YOU HAVE LEARNED ABOUT THIS RECRUITER')).toBe(true); expect(withNotes).toMatch(/- Always write offers as 75\/25/);
+    expect(await gatherFacts('hello', { ...env(), data: { ...env().data, memory: async () => [] } })).not.toMatch(/LEARNED/);
+    expect(await gatherFacts('hello', { ...env(), data: { ...env().data, memory: async () => { throw new Error('offline'); } } })).not.toMatch(/LEARNED/);
+  });
+});
+

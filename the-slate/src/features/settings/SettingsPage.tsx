@@ -11,6 +11,7 @@ import { ConfigEditor } from './ConfigEditor';
 import { DataTab } from './DataTab';
 import { useAuth } from '../auth/AuthProvider';
 import { AiStatus } from '../ai/AiStatus';
+import { AiMemory } from '../ai/AiMemory';
 import { cvAiAvailable, cvAiEnabled, setCvAiEnabled } from '../../lib/cvAi';
 
 type Tab = 'prefs' | 'notify' | 'lists' | 'agencies' | 'data';
@@ -77,6 +78,7 @@ function Prefs() {
       </div>
     </Section>
     <AiStatus />
+    <AiMemory />
     <CvReader />
     </div>
   );

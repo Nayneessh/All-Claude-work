@@ -27,7 +27,7 @@ export interface ToolResult {
   ok: boolean;
   /** one plain sentence, shown if the AI is off and given to the AI as the headline */
   summary: string;
-  table?: ChatTable; facts?: ChatFact[]; factsTitle?: string; tiles?: ChatTile[]; bars?: ChatBars[]; sections?: ChatSection[]; links?: { label: string; href: string }[];
+  table?: ChatTable; facts?: ChatFact[]; factsTitle?: string; tiles?: ChatTile[]; bars?: ChatBars[]; sections?: ChatSection[]; links?: { label: string; href: string; /** a page on the web, opened in a new tab (not an app route) */ external?: boolean }[];
   /** compact JSON for the AI: facts only, capped, no contact details or free text */
   data: unknown;
 }

@@ -116,7 +116,7 @@ function Result({ r, onGo, said }: { r: ToolResult; onGo: () => void; /** the se
           })}</ul>
           {t.total > t.rows.length && <div className="tiny muted" style={{ marginTop: 6 }}>Showing the first {t.rows.length} of {t.total}. Ask more narrowly to see the rest.</div>}
         </div>)}
-      {r.links && r.links.length > 0 && <div className="chat-links">{r.links.map((l) => <button key={l.href + l.label} type="button" className="btn sm" onClick={() => go(l.href)}>{l.label} →</button>)}</div>}
+      {r.links && r.links.length > 0 && <div className="chat-links">{r.links.map((l) => (l.external ? <a key={l.href + l.label} className="btn sm" href={l.href} target="_blank" rel="noopener noreferrer">{l.label} ↗</a> : <button key={l.href + l.label} type="button" className="btn sm" onClick={() => go(l.href)}>{l.label} →</button>))}</div>}
     </>
   );
 }
@@ -135,7 +135,8 @@ function Section({ s, onGo, onCopy }: { s: ChatSection; onGo: (h?: string) => vo
 const effortLabel = (d: string | null) => DIFFICULTIES.find((x) => x.value === (d ?? 'moderate'))?.label ?? 'Moderate';
 function ActionCard({ a, onConfirm, onCancel }: { a: ChatAction; onConfirm: () => void; onCancel: () => void }) {
   const p: PendingAction = a.action; const open = a.state === 'pending' || a.state === 'saving' || a.state === 'failed';
-  const title = p.kind === 'add_tasks' ? `Add ${p.tasks.length} task${p.tasks.length === 1 ? '' : 's'} to The Slate` : p.kind === 'add_note' ? `Add a note on ${p.candidateName}` : `Move ${p.candidateName} to ${p.toLabel}`;
+  const title = p.kind === 'add_tasks' ? `Add ${p.tasks.length} task${p.tasks.length === 1 ? '' : 's'} to The Slate` : p.kind === 'add_note' ? `Add a note on ${p.candidateName}` : p.kind === 'move_stage' ? `Move ${p.candidateName} to ${p.toLabel}`
+    : p.kind === 'set_priority' ? `Make ${p.mandateTitle} ${p.to} priority` : p.kind === 'assign_mandate' ? (p.memberName ? `Give ${p.mandateTitle} to ${p.memberName}` : `Take ${p.mandateTitle} back to you`) : p.kind === 'update_candidate' ? `Update ${p.candidateName}'s record` : 'Remember this about you';
   return (
     <div className={`chat-card chat-action ${a.state}`} data-testid="chat-action" role="group" aria-label={title}>
       <div className="chat-card-h">{title}</div>
@@ -149,8 +150,12 @@ function ActionCard({ a, onConfirm, onCancel }: { a: ChatAction; onConfirm: () =
             {t.notes && <span className="chat-row-s">Note: {t.notes}</span>}</li>))}</ul>
         {p.notes?.map((n, i) => <div key={i} className="small chat-note-line">{n}</div>)}
         {p.skipped.length > 0 && <div className="tiny muted">Skipped: {p.skipped.slice(0, 3).map((s) => `“${s.line.slice(0, 40)}” (${s.why})`).join(' · ')}</div>}</>}
-      {p.kind === 'add_note' && <div className="chat-quote">“{p.text}”<div className="tiny muted">{p.mandateTitle ? `On ${p.mandateTitle}.` : 'On the candidate, for every mandate they are on.'} It counts as a call note for the built-in score and the AI deep read.</div></div>}
+      {p.kind === 'add_note' && <div className="chat-quote">“{p.text}”<div className="tiny muted">{p.mandateTitle ? `On ${p.mandateTitle}.` : 'On the candidate, for every mandate they are on.'} It counts as a call note for the AI read.</div></div>}
       {p.kind === 'move_stage' && <div className="small">{p.mandateTitle}: <b>{p.fromLabel}</b> → <b>{p.toLabel}</b></div>}
+      {p.kind === 'set_priority' && <div className="small">Priority: <b>{p.from || 'not set'}</b> → <b>{p.to}</b></div>}
+      {p.kind === 'assign_mandate' && <div className="small">Recruiter: <b>{p.fromName ?? 'you'}</b> → <b>{p.memberName ?? 'you'}</b></div>}
+      {p.kind === 'update_candidate' && <ul className="chat-tasks">{p.changes.map((c) => <li key={c.key}><span className="chat-row-t">{c.label}</span><span className="chat-row-m"><span className="chip">{c.from || 'empty'}</span> → <span className="chip green">{typeof c.to === 'boolean' ? (c.to ? 'yes' : 'no') : c.to}</span></span></li>)}</ul>}
+      {p.kind === 'remember' && <div className="chat-quote">“{p.text}”<div className="tiny muted">Kept just for you, and followed from now on. You can read and delete every note in Settings.</div></div>}
       {open ? (
         <div className="row gap-s" style={{ marginTop: 8 }}>
           <button type="button" className="btn sm primary" onClick={onConfirm} disabled={a.state === 'saving'}>{a.state === 'saving' ? <span className="spinner" /> : a.state === 'failed' ? 'Try again' : 'Confirm'}</button>

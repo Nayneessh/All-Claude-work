@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../../data/api';
+import { runAi } from '../ai/aiClient';
 import { K } from '../../data/hooks';
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
 import type { ChatData } from '../../domain/chat/exec';
@@ -36,6 +37,11 @@ export function makeChatData(qc: QueryClient): ChatData {
       const ai = await q(['chat', 'm-ai-scores', mandateId], () => api.aiFits(mandateId));
       return ai.map((a) => a.candidate_id).map((id) => ({ candidate_id: id, ai: ai.find((a) => a.candidate_id === id)?.score ?? null }));
     },
+    async recruiters() { return (await q(['chat', 'recruiters'], api.recruiters)).map((r) => ({ user_id: r.user_id, username: r.username })); },
+    async assignments() { return (await q(['chat', 'assignments'], api.assignments)).map((a) => ({ mandate_id: a.mandate_id, member_id: a.member_id, member_name: a.member_name })); },
+    async candidateFields(id) { const c = await q(['chat', 'cand', id], () => api.candidate(id)); return c ? { notice_period: c.notice_period, current_ctc: c.current_ctc, expected_ctc: c.expected_ctc, current_location: c.current_location, open_to_relocate: c.open_to_relocate, current_company: c.current_company, designation: c.designation, additional_benefits: c.additional_benefits } : null; },
+    async memory() { return (await q(['chat', 'memory'], api.memory)).map((m) => m.text); },
+    async web(query) { const { result } = await runAi<{ reply: string; sources: { title: string; url: string }[]; searched: boolean }>('web', { question: query }); return { ...result, sources: (result.sources ?? []).filter((s) => /^https?:\/\/[^\s]+$/i.test(s.url)).slice(0, 6) }; },
     async occurrences(from, to) {
       const [tasks, done, ov] = await Promise.all([q(['slate', 'tasks'], api.tasks), q(['chat', 'done', from, to], () => api.done(from, to)), q(['chat', 'ov', from, to], () => api.overrides(from, to))]);
       return expandOccurrences(tasks.filter((t) => !t.parent_id), ov, done, from, to);

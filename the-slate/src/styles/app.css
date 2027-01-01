@@ -474,3 +474,8 @@ html, * { scrollbar-width: thin; scrollbar-color: rgba(163,230,53,.38) transpare
 .ai-q-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--gold-bg); color: var(--gold-2); font-size: 12px; font-weight: 800; } .ai-q-t { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; } .ai-q-more { padding: 2px 8px 8px 38px; display: grid; gap: 4px; }
 @media (max-width: 900px) { .ai-grid2, .ai-stands { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .ai-hero { grid-template-columns: auto minmax(0, 1fr); } .ai-hero-facts { grid-column: 1 / -1; } .ai-bar-btn { grid-template-columns: minmax(0, 1fr) 52px; } .ai-bar-track { display: none; } }
+
+/* what the assistant has learned */
+.ai-memory { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-memory li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2, transparent); overflow-wrap: anywhere; }
+.ai-memory li > svg { flex: none; margin-top: 3px; color: var(--gold, currentColor); }

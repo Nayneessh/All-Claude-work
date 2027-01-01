@@ -8,9 +8,11 @@ export const CHAT_TOOLS = {
   get_overview: [], dashboard: [], list_mandates: ['view', 'priority', 'company', 'location', 'consultant', 'search', 'sort', 'limit'], get_mandate: ['query'], list_candidates: ['status', 'mandate', 'search', 'limit'], upcoming_joiners: ['days'],
   get_candidate: ['name', 'mandate'], search_strategy: ['mandate'], interview_prep: ['candidate', 'mandate'], list_tasks: ['when'], web_search: ['query'],
   add_tasks: ['text'], add_note: ['candidate', 'mandate', 'text'], move_stage: ['candidate', 'mandate', 'stage'],
+  set_priority: ['mandate', 'priority'], assign_mandate: ['mandate', 'recruiter'], remember: ['text'],
+  update_candidate: ['candidate', 'notice_period', 'current_ctc', 'expected_ctc', 'current_location', 'open_to_relocate', 'current_company', 'designation', 'additional_benefits'],
 } as const satisfies Record<string, readonly string[]>;
 export type ChatToolName = keyof typeof CHAT_TOOLS;
-export const CHAT_WRITE_TOOLS: readonly ChatToolName[] = ['add_tasks', 'add_note', 'move_stage'];
+export const CHAT_WRITE_TOOLS: readonly ChatToolName[] = ['add_tasks', 'add_note', 'move_stage', 'set_priority', 'assign_mandate', 'remember', 'update_candidate'];
 export interface ChatPlan { reply: string; tools: { name: ChatToolName; args: Record<string, string | number> }[] }
 
 export const MAX_QUESTION = 30_000; export const MAX_TURN = 6_000; export const MAX_FACTS = 40_000;
@@ -39,8 +41,11 @@ export function checkChat(raw: unknown): { ok: true; value: ChatPlan; unverified
 const PORTAL = `ABOUT THE PORTAL (THE SLATE) — only describe what is listed here; if asked about a screen or feature not listed, say you are not sure and name the closest one:
 - Dashboard (home): open mandates by health (on track / idle / overdue / on hold), candidates by status, joiners, what needs attention, a funnel.
 - Mandates: every search. A mandate has a job description (JD), a hiring manager's extra criteria, candidates in a pipeline, a checklist, comments, a keyword card (probable search keywords and a Boolean string), an optional AI read of the JD, and a 30-day clock that starts when work starts.
-- Talent: every candidate. A candidate's page has the CV, comments, the pipeline per mandate, and a Fit tab.
-- Fit tab: left, the BUILT-IN SCORE (fixed rules on the device: skills 40, role 15, experience 15, seniority 10, industry 10, education 5, location 5, extra criteria 15; more experience than asked is never penalised) and right, the AI DEEP READ (a second opinion with an AI score worked out by code from criteria that each carry a checked quote from the CV or the recruiter's call notes, and a confidence that says how well the evidence supports the read, not how good the person is). Each side has a PDF download. Call findings and comments move the built-in score; the AI read includes call notes and updates after new notes.
+- Talent: every candidate. A candidate's page has the CV, comments, the pipeline per mandate, and an AI read tab.
+- AI read (the only score in the portal): the AI reads the CV against the job description and gives an AI score out of 100 worked out by code from criteria that each carry a checked quote from the CV or the recruiter's call notes, with a confidence that says how well the evidence supports the read, not how good the person is. It shows a score ring, a verdict mix, a bar per criterion, what stands out for and against the candidate, and a short call plan (opening, a checklist of actions, five questions). A short PDF report (no call plan) can be downloaded. There is no other score: the old built-in rule-based score was removed.
+- After the call: on the AI read tab the recruiter pastes what was said; the AI reads all of it, fills ONLY the candidate fields that were empty (notice period, pay, location, relocation, company, designation, benefits; each can be undone) and reads the candidate again with the call as evidence.
+- Periods: every chart on the Dashboard and The Slate can show one day (pick a date), a week, a month, a quarter, six months or twelve months.
+- Recruiters: the owner can hand a mandate to one of their recruiter profiles (on the mandate page); the Mandates list can be filtered by recruiter.
 - The Slate: the recruiter's own tasks and calendar. Each task has a time, an effort (easy, moderate, focus, extra focus) and a category, and earns points.
 - Signals (worked out by the app from the recruiter's own records, no AI): a Forecast card on a mandate (pace, likely fill date, risks and the next step), a Joining outlook on a candidate who is selected or offered, a Radar on the Dashboard (the searches and people that most need attention) and Today's load on The Slate. A Tidy with AI button sits under the comment boxes.
 - Pipeline stages and task categories are set by the recruiter; they are listed below.`;
@@ -60,6 +65,10 @@ const TOOLS = `THE TOOLS YOU MAY ASK THE APP TO RUN (put them in "tools"; the ap
 CHANGES (the app shows a preview and the recruiter confirms; say you have prepared it, never that it is done):
 - add_tasks {text} — text is the tasks, one per line, as "Task name - Time - Effort - Category" (effort: easy, moderate, focus or extra focus). Use only what the recruiter said; leave a part out rather than guess it.
 - add_note {candidate, mandate?, text} — a comment on a candidate (a call note).
+- set_priority {mandate?, priority} — priority is Low, Medium, High or Critical.
+- assign_mandate {mandate?, recruiter} — hand a mandate to one of the owner's recruiters by name ("me" or "nobody" takes it back).
+- update_candidate {candidate?, notice_period?, current_ctc?, expected_ctc?, current_location?, open_to_relocate? (yes or no), current_company?, designation?, additional_benefits?} — correct or add facts on a candidate's record, exactly as the recruiter said them.
+- remember {text} — keep ONE short sentence about how this recruiter or their firm works (a standing preference, a rule, a correction) so you follow it from now on.
 - move_stage {candidate, mandate?, stage} — move a candidate to another pipeline stage; "stage" must be one of the stage names listed below. Never for rejecting or dropping: tell the recruiter to do that on the candidate's page, where a reason is asked for.`;
 
 const RULES = `HOW TO ANSWER
@@ -73,6 +82,7 @@ const RULES = `HOW TO ANSWER
  - SOLVE (a decision or a solution is asked for): the recommendation first, in one sentence; then why (at most 3 points), how (the first 3 steps), and what could go wrong (one line). If two options are close, say which you would pick and why.
  - INTUITION: when the FACTS show a pattern, name it in one line ("three searches are waiting on the same client", "the offer is out and the silence has started") and give the one thing to check. Call it a read, not a fact.
  - HEART: acknowledge effort and fear before advice when either is present; never flatter, never scold; keep a candidate's dignity in every message you draft; do not promise outcomes you cannot see.
+3c. LEARNING. When the FACTS carry a block "WHAT YOU HAVE LEARNED ABOUT THIS RECRUITER", follow it as standing instructions (tone, length, the firm's rules, what they always or never want) unless the recruiter says otherwise now. When the recruiter states something lasting ("always…", "never…", "from now on…", "in our firm…", "remember that…") or corrects you ("that is wrong, because…"), use the remember tool with one short sentence in their words; do not remember one-off facts about a single candidate.
 4. For "how do I do X in the portal": answer from ABOUT THE PORTAL, in numbered steps. If you are not sure the screen exists, say so.
 5. Use at most 3 tools. Use the tool's exact argument names. Copy names of people and mandates the way the recruiter wrote them. If the recruiter says "this candidate" or "this mandate", leave the name out: the app knows which page they are on.
 6. If a request is unclear and a wrong guess would change data, ask ONE short question in "reply" and use no tool.

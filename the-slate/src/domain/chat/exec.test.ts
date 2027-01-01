@@ -24,9 +24,12 @@ const occ = (title: string, day: string, start: string | null, done = false): Oc
 
 const data = (): ChatData & { calls: string[] } => { const calls: string[] = [];
   return { calls,
-    prep: async (c, m) => { calls.push(`prep ${c} ${m}`); return { fit: null, ai: null, guide: { opening: 'Open warmly.', hooks: [], questions: [{ question: 'Why now?', why_ask: '', listen_for: '', red_flag_answer: '', targets: '' }], verify_facts: [], commercials: { ask_about: [], watch_outs: [] }, likely_objections: [], close: '' }, findings: [] }; },
+    prep: async (c, m) => { calls.push(`prep ${c} ${m}`); return { ai: null, guide: { opening: 'Open warmly.', hooks: [], questions: [{ question: 'Why now?', why_ask: '', listen_for: '', red_flag_answer: '', targets: '' }], verify_facts: [], commercials: { ask_about: [], watch_outs: [] }, likely_objections: [], close: '' }, findings: [] }; },
     strategy: async (m) => { calls.push(`strategy ${m}`); return { jd: null, builtin: null }; },
     scores: async () => [{ mandate_id: 'a', ai: 11, aiConfidence: 'high' }],
+    recruiters: async () => [{ user_id: 'u-sub1', username: 'SUBJECT_01' }, { user_id: 'u-asha', username: 'Asha Rao' }], assignments: async () => [{ mandate_id: 'b', member_id: 'u-asha', member_name: 'Asha Rao' }],
+    candidateFields: async () => ({ notice_period: '60 days', current_ctc: '', expected_ctc: null, current_location: 'Pune', open_to_relocate: null, current_company: 'Infinx', designation: 'Head of TA', additional_benefits: null }),
+    web: async (query) => { calls.push(`web ${query}`); return { reply: 'Vienna is the capital of Austria.', sources: [{ title: 'Britannica', url: 'https://www.britannica.com/place/Vienna' }], searched: true }; },
     occurrences: async (from, to) => [occ('Call Rahul', TODAY, '16:00'), occ('Send JD', TODAY, null, true), occ('Old one', '2026-11-20', '10:00')].filter((o) => o.day >= from && o.day <= to) }; };
 const env = (over: Partial<ExecEnv> = {}): ExecEnv & { data: ReturnType<typeof data> } => ({ ctx: { mandates: rows, pipeline: pipe, today: TODAY, stageLabel: (k: string) => stages.find((x) => x.key === k)?.label ?? k }, focus: {}, categories: ['Calls', 'Sourcing'], stages, data: data(), today: TODAY, ...over }) as never;
 const result = (o: Outcome): ToolResult => { if (o.kind !== 'result') throw new Error('expected a result'); return o.result; };
@@ -83,3 +86,35 @@ describe('changes are previews, never writes', () => {
     expect(result(await execCall('move_stage', { candidate: 'Ravi Menon', stage: 'round 1' }, env())).summary).toMatch(/which one/);
   });
 });
+
+describe('the new confirmed actions and the web', () => {
+  it('set_priority: previews a change, refuses the same value and anything that is not a priority', async () => {
+    expect(await execCall('set_priority', { mandate: 'VP Sales', priority: 'critical' }, env())).toMatchObject({ kind: 'action', action: { kind: 'set_priority', mandateId: 'a', to: 'Critical' } });
+    expect(result(await execCall('set_priority', { mandate: 'VP Sales', priority: 'urgent!!' }, env())).summary).toMatch(/Which priority/);
+    expect(result(await execCall('set_priority', { mandate: 'nothing like it', priority: 'High' }, env())).summary).toMatch(/No mandate matches/);
+  });
+  it('assign_mandate: finds the recruiter by part of the name, takes it back with “me”, and refuses a stranger or the same person', async () => {
+    expect(await execCall('assign_mandate', { mandate: 'VP Sales', recruiter: 'subject 01' }, env())).toMatchObject({ kind: 'action', action: { kind: 'assign_mandate', mandateId: 'a', memberId: 'u-sub1', memberName: 'SUBJECT_01', fromName: null } });
+    expect(await execCall('assign_mandate', { mandate: 'this mandate', recruiter: 'me' }, env({ focus: { mandateId: 'b' } }))).toMatchObject({ kind: 'action', action: { memberId: null, fromName: 'Asha Rao' } });
+    expect(result(await execCall('assign_mandate', { mandate: 'VP Sales', recruiter: 'me' }, env())).summary).toMatch(/already with you/);
+    expect(result(await execCall('assign_mandate', { mandate: 'VP Sales', recruiter: 'Zed' }, env())).summary).toMatch(/No recruiter matches.*SUBJECT_01, Asha Rao/);
+    expect(result(await execCall('assign_mandate', { mandate: 'this mandate', recruiter: 'asha' }, env({ focus: { mandateId: 'b' } }))).summary).toMatch(/already with Asha Rao/);
+  });
+  it('update_candidate: lists only real changes (from → to), understands yes/no, and says so when there is nothing to change', async () => {
+    const o = await execCall('update_candidate', { candidate: 'Divya Wadhiya', notice_period: '45 days', current_location: 'pune', open_to_relocate: 'Yes', expected_ctc: '90 lakhs' }, env());
+    expect(o).toMatchObject({ kind: 'action', action: { kind: 'update_candidate', candidateId: 'p1' } }); if (o.kind !== 'action' || o.action.kind !== 'update_candidate') throw new Error();
+    expect(o.action.changes.map((c) => [c.key, c.from, c.to])).toEqual([['notice_period', '60 days', '45 days'], ['expected_ctc', '', '90 lakhs'], ['open_to_relocate', '', true]]); // the location is the same apart from capitals: not a change
+    expect(result(await execCall('update_candidate', { candidate: 'Divya Wadhiya', notice_period: '60 days' }, env())).summary).toMatch(/Nothing to change/);
+    expect(result(await execCall('update_candidate', { candidate: 'Divya Wadhiya', name: 'x', email: 'a@b.co', phone: '9876543210' }, env())).summary).toMatch(/Nothing to change/); // contact details are not editable from chat
+  });
+  it('remember: one short sentence, previewed; an empty one is asked for', async () => {
+    expect(await execCall('remember', { text: '  Always write offers as 75/25 fixed and variable  ' }, env())).toMatchObject({ kind: 'action', action: { kind: 'remember', text: 'Always write offers as 75/25 fixed and variable' } });
+    expect(result(await execCall('remember', { text: '' }, env())).summary).toMatch(/What should I remember/);
+  });
+  it('web_search: a read-only answer with its sources as outside links; only the question is sent', async () => {
+    const e = env(); const r = result(await execCall('web_search', { query: 'capital of Austria' }, e));
+    expect(r.ok).toBe(true); expect(e.data.calls).toContain('web capital of Austria'); expect(r.links).toEqual([{ label: 'Britannica', href: 'https://www.britannica.com/place/Vienna', external: true }]); expect((r.data as { answer: string }).answer).toMatch(/Vienna/);
+    expect(result(await execCall('web_search', { query: '' }, e)).summary).toMatch(/What should I look up/);
+  });
+});
+

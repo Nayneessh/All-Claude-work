@@ -45,6 +45,10 @@ export const api = {
   assignments: () => all<MandateAssignment>((a, b) => supabase.from('mandate_assignments').select('mandate_id,member_id,member_name').range(a, b)),
   /** The owner's recruiters (limited-access profiles); a profile sees only itself. */
   recruiters: async () => (await must(supabase.from('slate_members').select('user_id,username').order('username'))) as Recruiter[],
+  /** What the assistant has been asked to remember about this person (their own notes only). */
+  memory: async () => (await must(supabase.from('ai_memory').select('id,kind,text,created_at').order('created_at', { ascending: false }).limit(100))) as { id: string; kind: 'preference' | 'fact' | 'correction'; text: string; created_at: string }[],
+  addMemory: async (text: string, kind: 'preference' | 'fact' | 'correction' = 'preference') => { await must(supabase.from('ai_memory').insert({ text: text.trim(), kind }).select('id').single()); },
+  forgetMemory: async (id: string) => { await must(supabase.from('ai_memory').delete().eq('id', id).select('id').single()); },
   assignMandate: async (mandateId: string, memberId: string | null) => (await must(supabase.rpc('slate_assign_mandate', { p_mandate: mandateId, p_member: memberId }))) as { assigned: boolean; member?: string },
   mandateAgencies: () => all<MandateAgency>((a, b) => supabase.from('mandate_agencies').select('id,mandate_id,agency_id,shared_at').range(a, b)),
   saveAgency: async (a: Partial<Agency> & { name: string }) => {

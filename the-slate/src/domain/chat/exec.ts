@@ -1,4 +1,5 @@
 import type { CallGuide, FitReading, JdReading } from '../../../supabase/functions/slate-ai/logic';
+import { CALL_FIELDS, type CallFieldKey } from '../callFacts';
 import type { KeywordSet } from '../keywords';
 import type { Occurrence } from '../recurrence';
 import type { ConfigOption, PipelineRow } from '../types';
@@ -15,7 +16,11 @@ import { findMandates, runTool, type ToolCtx, type ToolResult } from './tools';
 export type PendingAction =
   | { kind: 'add_tasks'; tasks: ChatTask[]; skipped: { line: string; why: string }[]; /** what the recruiter should know before confirming (how the tasks were laid out, what does not fit) */ notes?: string[] }
   | { kind: 'add_note'; candidateId: string; candidateName: string; mandateId: string | null; mandateTitle: string | null; text: string }
-  | { kind: 'move_stage'; candidateId: string; candidateName: string; mandateId: string; mandateTitle: string; fromLabel: string; toKey: string; toLabel: string };
+  | { kind: 'move_stage'; candidateId: string; candidateName: string; mandateId: string; mandateTitle: string; fromLabel: string; toKey: string; toLabel: string }
+  | { kind: 'set_priority'; mandateId: string; mandateTitle: string; from: string; to: 'Low' | 'Medium' | 'High' | 'Critical' }
+  | { kind: 'assign_mandate'; mandateId: string; mandateTitle: string; fromName: string | null; memberId: string | null; memberName: string | null }
+  | { kind: 'update_candidate'; candidateId: string; candidateName: string; changes: { key: CallFieldKey; label: string; from: string; to: string | boolean }[] }
+  | { kind: 'remember'; text: string };
 export type Outcome = { kind: 'result'; result: ToolResult } | { kind: 'action'; action: PendingAction };
 
 export interface Focus { candidateId?: string; mandateId?: string }
@@ -28,6 +33,14 @@ export interface ChatData {
   /** every score on one mandate (built-in and AI), for the digest the assistant may write from */
   mandateScores?(mandateId: string): Promise<{ candidate_id: string; ai: number | null }[]>;
   occurrences(from: DateStr, to: DateStr): Promise<Occurrence[]>;
+  /** the owner's recruiters and who has which mandate */
+  recruiters?(): Promise<{ user_id: string; username: string }[]>; assignments?(): Promise<{ mandate_id: string; member_id: string; member_name: string }[]>;
+  /** a candidate's record as it is now (for "from → to") */
+  candidateFields?(id: string): Promise<Record<CallFieldKey, string | boolean | null> | null>;
+  /** the notes this person has asked the assistant to keep */
+  memory?(): Promise<string[]>;
+  /** a web search (the question only goes out); the answer and where it came from */
+  web?(query: string): Promise<{ reply: string; sources: { title: string; url: string }[]; searched: boolean }>;
 }
 export interface ExecEnv { ctx: ToolCtx; focus: Focus; categories: string[]; stages: ConfigOption[]; data: ChatData; today: DateStr }
 
@@ -109,6 +122,42 @@ export async function execCall(name: string, rawArgs: unknown, env: ExecEnv): Pr
         return { kind: 'action', action: { kind: 'add_note', candidateId: p.found.candidate_id, candidateName: p.found.name, mandateId: row?.mandate_id ?? null, mandateTitle: row?.mandate_title ?? null, text } };
       }
       case 'move_stage': return moveStage(a, env);
+      case 'set_priority': {
+        const m = whichMandate(env, str(a.mandate)); if ('ask' in m) return m.ask;
+        const want = (['Low', 'Medium', 'High', 'Critical'] as const).find((x) => x.toLowerCase() === str(a.priority, 20).toLowerCase()); if (!want) return say('Which priority? Low, Medium, High or Critical.');
+        const cur = env.ctx.mandates.find((x) => x.m.id === m.found.id)?.m.urgency ?? ''; if (cur === want) return say(`${m.found.title} is already ${want}.`);
+        return { kind: 'action', action: { kind: 'set_priority', mandateId: m.found.id, mandateTitle: m.found.title, from: cur, to: want } };
+      }
+      case 'assign_mandate': {
+        const m = whichMandate(env, str(a.mandate)); if ('ask' in m) return m.ask;
+        const people = (await env.data.recruiters?.().catch(() => [])) ?? []; const asg = (await env.data.assignments?.().catch(() => [])) ?? []; const cur = asg.find((x) => x.mandate_id === m.found.id) ?? null;
+        const who = flat(str(a.recruiter, 60)); if (!who) return say(`Who should have it? ${people.length ? `Your recruiters: ${people.map((p) => p.username).join(', ')}.` : 'There is no recruiter profile yet.'}`);
+        if (/^(me|myself|nobody|no one|none|owner|unassign|take it back|back to me)$/.test(who)) { if (!cur) return say(`${m.found.title} is already with you.`); return { kind: 'action', action: { kind: 'assign_mandate', mandateId: m.found.id, mandateTitle: m.found.title, fromName: cur.member_name, memberId: null, memberName: null } }; }
+        if (!people.length) return say('There is no recruiter profile to hand it to yet.');
+        const hit = people.filter((p) => flat(p.username) === who || flat(p.username).includes(who) || who.includes(flat(p.username))); if (hit.length !== 1) return say(`${hit.length ? 'Which one?' : `No recruiter matches “${str(a.recruiter, 40)}”.`} Your recruiters: ${people.map((p) => p.username).join(', ')}.`);
+        if (cur?.member_id === hit[0].user_id) return say(`${m.found.title} is already with ${hit[0].username}.`);
+        return { kind: 'action', action: { kind: 'assign_mandate', mandateId: m.found.id, mandateTitle: m.found.title, fromName: cur?.member_name ?? null, memberId: hit[0].user_id, memberName: hit[0].username } };
+      }
+      case 'update_candidate': {
+        const p = whichPerson(env, str(a.candidate ?? a.name)); if ('ask' in p) return p.ask;
+        const now = (await env.data.candidateFields?.(p.found.candidate_id).catch(() => null)) ?? null; const row = p.found.rows[0] as unknown as Record<string, string | boolean | null>;
+        const changes: Extract<PendingAction, { kind: 'update_candidate' }>['changes'] = [];
+        for (const f of CALL_FIELDS) {
+          if (a[f.key] === undefined || a[f.key] === null || String(a[f.key]).trim() === '') continue;
+          let to: string | boolean = str(a[f.key], 200);
+          if (f.key === 'open_to_relocate') { const v = to.toLowerCase(); if (/^(yes|true|y|open)/.test(v)) to = true; else if (/^(no|false|n|not)/.test(v)) to = false; else continue; }
+          const was = now ? now[f.key] : row?.[f.key]; const show = (v: unknown) => (v === null || v === undefined || v === '' ? '' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+          if (show(was).toLowerCase() === show(to).toLowerCase()) continue; changes.push({ key: f.key, label: f.label, from: show(was), to });
+        }
+        if (!changes.length) return say(`Nothing to change on ${p.found.name}: say which fact, for example “notice period 60 days”. I can update ${CALL_FIELDS.map((f) => f.label.toLowerCase()).join(', ')}.`);
+        return { kind: 'action', action: { kind: 'update_candidate', candidateId: p.found.candidate_id, candidateName: p.found.name, changes } };
+      }
+      case 'remember': { const text = str(a.text, 600); if (text.length < 3) return say('What should I remember? One short sentence.'); return { kind: 'action', action: { kind: 'remember', text } }; }
+      case 'web_search': {
+        const query = str(a.query, 200); if (!query) return say('What should I look up?'); if (!env.data.web) return say('The web search is not available right now.');
+        const w = await env.data.web(query);
+        return ok({ ok: true, summary: w.searched ? `From the web — ${w.sources.length} source${w.sources.length === 1 ? '' : 's'}` : 'Answered from general knowledge (no live search was possible)', links: w.sources.map((s) => ({ label: s.title, href: s.url, external: true })), data: { web: true, searched: w.searched, answer: w.reply.slice(0, 6000), sources: w.sources.map((s) => s.title) } });
+      }
       default: return say(`I don't have a way to do “${str(name, 40)}”.`);
     }
   } catch { return say('That did not work — try again in a moment.'); }

@@ -22,6 +22,7 @@ const take = (parts: string[], title: string, o: Outcome) => { if (o.kind === 'r
 /** Which part of the portal a question needs, decided by the app (never by the model): the page that is open, plus tasks or the dashboard when the words ask for them. */
 export async function gatherFacts(question: string, env: ExecEnv): Promise<string> {
   const parts: string[] = []; const { candidateId, mandateId } = env.focus;
+  try { const notes = (await env.data.memory?.().catch(() => []))?.slice(0, 40) ?? []; if (notes.length) parts.push(`## WHAT YOU HAVE LEARNED ABOUT THIS RECRUITER (follow these)\n${notes.map((n) => `- ${n.replace(/\s+/g, ' ').slice(0, 300)}`).join('\n').slice(0, 2400)}`); } catch { /* no notes */ }
   try {
     if (candidateId) {
       const o = await execCall('get_candidate', {}, env);
