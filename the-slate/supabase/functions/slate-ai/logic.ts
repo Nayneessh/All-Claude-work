@@ -8,7 +8,7 @@
 
 import { chatPrompt, MAX_FACTS, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
 
-export const TASKS = ['jd', 'fit', 'call', 'chat'] as const;
+export const TASKS = ['jd', 'fit', 'call', 'chat', 'web', 'extract'] as const;
 export type Task = (typeof TASKS)[number];
 export const MAX_DOC_CHARS = 400_000; // about 100,000 tokens: a whole CV or job description, however long; only a runaway file is cut
 export const MAX_NOTES_CHARS = 200_000; // the recruiter's comments on a mandate
@@ -50,12 +50,18 @@ export interface FitReading {
   disagreement: boolean; unverified: number;
 }
 export interface CallGuide {
+  /** three to five short things to DO before or during the call (older saved guides have none) */ actions?: string[];
   opening: string; hooks: string[];
   questions: { question: string; why_ask: string; listen_for: string; red_flag_answer: string; targets: string }[];
   verify_facts: string[]; commercials: { ask_about: string[]; watch_outs: string[] };
   likely_objections: { objection: string; response: string }[]; close: string;
 }
-export type Result = JdReading | FitReading | CallGuide | ChatPlan;
+/** An answer built from a live web search: the text, and where it came from. `searched` is false when the search could not be made and the answer comes from what the model knows. */
+export interface WebAnswer { reply: string; tools: []; sources: { title: string; url: string }[]; searched: boolean }
+/** Facts found in what the recruiter wrote or pasted about a call; only those with a quote that is really in the text. */
+export interface Extraction { fields: { key: string; value: string; quote: string }[]; dropped: number }
+export const EXTRACT_KEYS = ['notice_period', 'current_ctc', 'expected_ctc', 'current_location', 'open_to_relocate', 'current_company', 'designation', 'additional_benefits'] as const;
+export type Result = JdReading | FitReading | CallGuide | ChatPlan | WebAnswer | Extraction;
 
 // ---------------------------------------------------------------- small helpers
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -217,13 +223,27 @@ export function checkCall(raw: unknown): Checked<CallGuide> {
   if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
   const c = isObj(raw.commercials) ? raw.commercials : {};
   const v: CallGuide = {
-    opening: str(raw.opening, 2400), hooks: strs(raw.hooks, 10, 800),
+    actions: strs(raw.actions, 6, 300), opening: str(raw.opening, 2400), hooks: strs(raw.hooks, 10, 800),
     questions: arr(raw.questions, 30).filter(isObj).map((x) => ({ question: str(x.question, 1000), why_ask: str(x.why_ask, 800), listen_for: str(x.listen_for, 800), red_flag_answer: str(x.red_flag_answer, 800), targets: str(x.targets, 400) })).filter((x) => x.question),
     verify_facts: strs(raw.verify_facts, 20, 800), commercials: { ask_about: strs(c.ask_about, 15, 600), watch_outs: strs(c.watch_outs, 15, 600) },
     likely_objections: arr(raw.likely_objections, 15).filter(isObj).map((x) => ({ objection: str(x.objection, 800), response: str(x.response, 1500) })).filter((x) => x.objection), close: str(raw.close, 1500),
   };
   const errors: string[] = []; if (!v.opening) errors.push('"opening" is missing.'); if (v.questions.length < 5) errors.push('"questions" needs at least 5 items.');
   return errors.length ? { ok: false, errors } : { ok: true, value: v, unverified: 0 };
+}
+
+/** Keeps only the facts whose quote really is in the text, and the right shape of value. The code decides what may be filled in, not the model. */
+export function checkExtract(raw: unknown, notes: string, want: readonly string[]): Checked<Extraction> {
+  if (!isObj(raw)) return { ok: false, errors: ['The answer was not a JSON object.'] };
+  const doc = normalise(notes); const out: Extraction['fields'] = []; let dropped = 0; const seenKey = new Set<string>();
+  for (const x of arr(raw.fields, 20).filter(isObj)) {
+    const key = str(x.key, 40) as (typeof EXTRACT_KEYS)[number]; let value = str(x.value, 200); const quote = str(x.quote, 400);
+    if (!(EXTRACT_KEYS as readonly string[]).includes(key) || !want.includes(key) || seenKey.has(key) || !value) { dropped++; continue; }
+    if (!quote || !quoteFound(quote, doc, 8)) { dropped++; continue; }
+    if (key === 'open_to_relocate') { const v = value.toLowerCase(); value = /^(yes|true|open)/.test(v) ? 'yes' : /^(no|false|not)/.test(v) ? 'no' : ''; if (!value) { dropped++; continue; } }
+    seenKey.add(key); out.push({ key, value, quote });
+  }
+  return { ok: true, value: { fields: out, dropped }, unverified: dropped };
 }
 
 // ---------------------------------------------------------------- what the model is told
@@ -267,6 +287,7 @@ const SCHEMA_FIT = `{
  "motivation_hypotheses": ["why might this person move, in order of likelihood"]
 }`;
 const SCHEMA_CALL = `{
+ "actions": ["3 to 5 short imperative things the recruiter must DO before or during this call, most important first (e.g. 'Confirm the notice period and any buy-out')"],
  "opening": "3-4 lines to open the call: why this role, why this person, tailored — no generic pitch",
  "hooks": ["3 things in THIS candidate's background that make the role attractive to them"],
  "questions": [ { "question": "the exact words to ask", "why_ask": "what it tests", "listen_for": "a good answer sounds like", "red_flag_answer": "a worrying answer sounds like", "targets": "the criterion, risk or gap this question is for" } ],
@@ -276,7 +297,7 @@ const SCHEMA_CALL = `{
  "close": "how to end the call and the next step"
 }`;
 
-export interface Payload { /** the chat task: the recruiter's message, the last few turns, the pipeline stages and task categories (names only), and what is open on screen */ question?: string; history?: { role: 'user' | 'assistant'; content: string }[]; stages?: string[]; categories?: string[]; focus?: string; /** the chat task: the records for the page on screen, shortened (names, titles, statuses, scores — never contact details, notes or CV text) */ facts?: string; title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; /** the recruiter's free-text comments on the candidate (call notes, transcripts) */ callNotes?: string[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string }
+export interface Payload { /** the chat task: the recruiter's message, the last few turns, the pipeline stages and task categories (names only), and what is open on screen */ question?: string; history?: { role: 'user' | 'assistant'; content: string }[]; stages?: string[]; categories?: string[]; focus?: string; /** the chat task: the records for the page on screen, shortened (names, titles, statuses, scores — never contact details, notes or CV text) */ facts?: string; title?: string; company?: string; location?: string; level?: string; exp?: string; jdText?: string; cvText?: string; criteria?: { text: string; importance: string }[]; comments?: string[]; findings?: { topic: string; answer: string }[]; /** the recruiter's free-text comments on the candidate (call notes, transcripts) */ callNotes?: string[]; rubric?: { criterion: string; importance: Importance }[]; fit?: unknown; engine?: { score: number; band: string } | null; candidateFacts?: string; mask?: string[]; /** for the job-description task: which half is asked for */ part?: 'a' | 'b'; /** today's date (YYYY-MM-DD): tenure and years of experience are worked out up to it */ today?: string; /** the extract task: which candidate fields are empty and worth looking for */ want?: string[] }
 const block = (label: string, t: string) => `<<<${label}\n${t}\n${label}>>>`;
 const facts = (p: Payload) => [`Today's date: ${p.today ?? new Date().toISOString().slice(0, 10)}`, p.title && `Title: ${p.title}`, p.company && `Employer: ${p.company}`, p.location && `Location: ${p.location}`, p.exp && `Experience asked: ${p.exp}`].filter(Boolean).join('\n');
 
@@ -289,6 +310,15 @@ export function buildPrompt(task: Task, p: Payload): { system: string; user: str
     const clean = (t: string, n: number) => deidentify(t, mask).slice(0, n);
     return chatPrompt({ today: p.today ?? new Date().toISOString().slice(0, 10), question: clean(p.question ?? '', MAX_QUESTION), history: (p.history ?? []).slice(-8).map((h) => ({ role: h.role, content: clean(h.content, MAX_TURN) })),
       stages: (p.stages ?? []).slice(0, 30), categories: (p.categories ?? []).slice(0, 30), focus: p.focus, facts: p.facts ? clean(p.facts, MAX_FACTS) : undefined });
+  }
+  if (task === 'web') { // one question, nothing from the recruiter's records: only the words typed, with identifiers removed
+    const q = deidentify(p.question ?? '', mask).slice(0, 2000);
+    return { maxTokens: 1500, system: `You answer one question for a recruiter in India, using the web search results supplied with it for anything that may have changed recently. Rules: answer the question asked, directly, in plain English; at most 8 short bullets or 2 short paragraphs; name the source (site name) in brackets after a fact taken from a result; if the results are thin or disagree, say so in one sentence; never invent a figure, date or quote; if you could not search, answer from what you know and say "from general knowledge, not checked online". No emojis.`, user: q };
+  }
+  if (task === 'extract') {
+    const want = (p.want ?? []).filter((k) => (EXTRACT_KEYS as readonly string[]).includes(k)); const notes = callNotesText({ callNotes: p.callNotes, findings: p.findings, mask });
+    const meaning: Record<string, string> = { notice_period: 'notice period, as said (e.g. "60 days", "3 months", "immediate")', current_ctc: 'current pay package, as said', expected_ctc: 'expected pay package, as said', current_location: 'the city where the person is based now', open_to_relocate: '"yes" or "no": whether they would relocate', current_company: 'current employer', designation: 'current job title', additional_benefits: 'other benefits or perks they mentioned (car, ESOPs, joining bonus, housing…)' };
+    return { maxTokens: 1200, system: `${COMMON}\n\nTASK: read everything the recruiter wrote or pasted about a call with a candidate (a transcript or notes) and pick out ONLY the facts the CANDIDATE stated about themselves for these fields, and nothing else:\n${want.map((k) => `- ${k}: ${meaning[k]}`).join('\n')}\nFor each fact give the value and a VERBATIM quote (8 to 200 characters) copied from the text that shows it. Leave a field out when the text does not clearly say it; never guess, never convert figures, never take something the recruiter said about the role or the offer as the candidate's own. If the text says it twice differently, use the latest.\n\nReturn this JSON shape:\n{ "fields": [ { "key": "notice_period", "value": "...", "quote": "verbatim from the text" } ] }`, user: block('CALL_TEXT', notes) };
   }
   const jd = seen(p.jdText, mask); const cv = seen(p.cvText, mask);
   const extra = (p.criteria ?? []).map((c) => `- [${c.importance}] ${c.text}`).join('\n'); const comments = (p.comments ?? []).map((c) => `- ${deidentify(c, mask)}`).join('\n').slice(0, MAX_NOTES_CHARS);
@@ -306,7 +336,7 @@ export function buildPrompt(task: Task, p: Payload): { system: string; user: str
       user: [facts(p), rubric && `RUBRIC (judge each, in this order):\n${rubric}`, extra && `EXTRA CRITERIA FROM THE HIRING MANAGER (treat as binding):\n${extra}`, found && block("RECRUITER'S CALL NOTES", found), p.candidateFacts && `STATED BY THE CANDIDATE (not on the CV): ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
   }
   const fit = p.fit ? JSON.stringify(p.fit).slice(0, 60_000) : '';
-  return { maxTokens: 3600, system: `${COMMON}\n\nTASK: prepare the recruiter for the first call with this candidate. Use the fit analysis already done: every question must target a risk, a gap or an unproven criterion from it — no generic questions ("tell me about yourself", "where do you see yourself in five years"). Ask in the order a skilled recruiter would: rapport and context, then scope and outcomes, then the exposed gaps, then motivation, then pay and notice. 8 to 10 questions. Tell the recruiter what a good answer and a worrying answer sound like. Be honest about the role's weak points: a good call answers the candidate's objections.\n\nReturn this JSON shape:\n${SCHEMA_CALL}`,
+  return { maxTokens: 3600, system: `${COMMON}\n\nTASK: prepare the recruiter for the first call with this candidate. Use the fit analysis already done: every question must target a risk, a gap or an unproven criterion from it — no generic questions ("tell me about yourself", "where do you see yourself in five years"). Ask in the order a skilled recruiter would: rapport and context, then scope and outcomes, then the exposed gaps, then motivation, then pay and notice. Exactly 6 questions. Keep EVERY string short: a question under 20 words, everything else under 14 words. Tell the recruiter what a good answer and a worrying answer sound like. Be honest about the role's weak points: a good call answers the candidate's objections.\n\nReturn this JSON shape:\n${SCHEMA_CALL}`,
     user: [facts(p), fit && `FIT ANALYSIS ALREADY DONE (JSON):\n${fit}`, p.candidateFacts && `STATED BY THE CANDIDATE: ${p.candidateFacts}`, block('JOB_DESCRIPTION', jd), block('CV', cv)].filter(Boolean).join('\n\n') };
 }
 

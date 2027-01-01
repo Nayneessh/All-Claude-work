@@ -181,3 +181,33 @@ describe('long documents are read in full, by a model whose window holds them', 
     const sent = JSON.parse(f.chat()[0].init.body as string); const user = String(sent.messages.at(-1).content); expect(user.length).toBeGreaterThan(160_000); expect(sent.models).not.toContain('openrouter/free');
   });
 });
+
+describe('the web task: a live search when it can be made, an honest plain answer when it cannot', () => {
+  const ok = (content: string, annotations?: unknown[]) => ({ body: { choices: [{ message: { content, ...(annotations ? { annotations } : {}) } }], model: 'nvidia/nemotron-3.5-super-vl:free', usage: { total_tokens: 900 } } });
+  it('asks with the search plugin and no JSON mode, sends only the question (identifiers removed), and returns the sources the service cited', async () => {
+    const f = fakeBy(() => ok('The repo rate is 5.25% [RBI].', [{ type: 'url_citation', url_citation: { url: 'https://rbi.org.in/x', title: 'RBI policy statement' } }, { type: 'other' }]));
+    const r = await runTask(env, f.deps, 'web', { question: 'What is the latest RBI repo rate? Call me on +91 98765 43210 or a@b.com' });
+    expect(r.ok).toBe(true); if (!r.ok) return; expect(r.result).toMatchObject({ reply: 'The repo rate is 5.25% [RBI].', searched: true, sources: [{ title: 'RBI policy statement', url: 'https://rbi.org.in/x' }] });
+    const sent = JSON.parse(f.chat()[0].init.body as string); expect(sent.plugins).toEqual([{ id: 'web', max_results: 4 }]); expect(sent.response_format).toBeUndefined(); expect(JSON.stringify(sent.messages)).not.toMatch(/98765|a@b\.com/); expect(sent.messages).toHaveLength(2);
+  });
+  it('when the search is refused (no balance), it answers once more without it and says it did not search', async () => {
+    const f = fakeBy((b) => (b.messages.length && JSON.stringify(b).includes('"plugins"') ? { status: 402, body: { error: { message: 'insufficient credits' } } } : ok('From general knowledge: Vienna.')));
+    const r = await runTask(env, f.deps, 'web', { question: 'What is the capital of Austria?' });
+    expect(r.ok).toBe(true); if (r.ok) expect(r.result).toMatchObject({ reply: 'From general knowledge: Vienna.', searched: false, sources: [] }); expect(f.chat()).toHaveLength(2); expect(JSON.parse(f.chat()[1].init.body as string).plugins).toBeUndefined();
+  });
+  it('needs a question', () => { expect(checkRequest({ task: 'web', payload: {} })).toEqual({ ok: false, error: 'question_missing' }); });
+});
+
+describe('the extract task: only facts whose quote is really in the text, only for fields that were empty, never a guess', () => {
+  const notes = 'Recruiter: what is your notice? Candidate: I serve a 60 day notice period here. Recruiter: and pay? Candidate: I am at 48 lakhs fixed and expect around 60 lakhs. I am based in Pune and would not relocate. The role pays 55 lakhs.';
+  it('keeps verified facts, drops a quote that is not in the text, a field that was not asked for, and a duplicate', async () => {
+    const good = JSON.stringify({ fields: [{ key: 'notice_period', value: '60 days', quote: 'I serve a 60 day notice period' }, { key: 'expected_ctc', value: '60 lakhs', quote: 'expect around 60 lakhs' }, { key: 'current_ctc', value: '48 lakhs', quote: 'I am at 48 lakhs fixed' },
+      { key: 'current_location', value: 'Mumbai', quote: 'I am based in Mumbai' }, { key: 'open_to_relocate', value: 'no', quote: 'would not relocate' }, { key: 'designation', value: 'Head', quote: 'I am the head of operations' }, { key: 'notice_period', value: '90 days', quote: 'I serve a 60 day notice period' }] });
+    const f = fakeBy(() => ({ body: { choices: [{ message: { content: good } }], model: 'nvidia/nemotron-3.5-super-vl:free' } }));
+    const r = await runTask(env, f.deps, 'extract', { callNotes: [notes], want: ['notice_period', 'expected_ctc', 'current_ctc', 'current_location', 'open_to_relocate'] });
+    expect(r.ok).toBe(true); if (!r.ok) return; const res = r.result as { fields: { key: string; value: string }[]; dropped: number };
+    expect(res.fields.map((x) => `${x.key}=${x.value}`)).toEqual(['notice_period=60 days', 'expected_ctc=60 lakhs', 'current_ctc=48 lakhs', 'open_to_relocate=no']); expect(res.dropped).toBe(3); // the invented Mumbai, the unasked designation, the duplicate
+    expect(JSON.parse(f.chat()[0].init.body as string).messages.at(-1).content).toMatch(/CALL_TEXT/);
+  });
+  it('needs some text and at least one field to look for', () => { expect(checkRequest({ task: 'extract', payload: { callNotes: ['short'], want: ['notice_period'] } })).toEqual({ ok: false, error: 'text_too_short' }); expect(checkRequest({ task: 'extract', payload: { callNotes: [notes], want: [] } })).toEqual({ ok: false, error: 'text_too_short' }); });
+});
