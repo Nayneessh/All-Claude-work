@@ -1571,7 +1571,7 @@ test('day and night: the top-bar button switches the whole app, the choice is re
   const lum = (c: string) => { const [r, g, b] = (c.match(/\d+(?:\.\d+)?/g) ?? ['0', '0', '0']).map(Number); return (r + g + b) / 3; };
   await expect(html).toHaveAttribute('data-theme', 'dark'); expect(lum(await canvas())).toBeLessThan(40); // night is the default
   await page.getByRole('button', { name: 'Switch to day mode' }).click();
-  await expect(html).toHaveAttribute('data-theme', 'light'); await expect(page.getByRole('button', { name: 'Switch to night mode' })).toBeVisible(); expect(lum(await canvas())).toBeGreaterThan(200);
+  await expect(html).toHaveAttribute('data-theme', 'light'); await expect(page.getByRole('button', { name: 'Switch to night mode' })).toBeVisible(); expect(await canvas(), 'the day page is completely white').toBe('rgb(255, 255, 255)');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light'); expect(await page.evaluate(() => localStorage.getItem('slate.theme'))).toBe('light');
   await page.reload(); await expect(html).toHaveAttribute('data-theme', 'light'); // remembered
   const order = await page.evaluate(() => { const h = [...document.head.querySelectorAll('script')].map((x) => x.getAttribute('src') ?? ''); return { init: h.findIndex((x) => x.endsWith('/theme-init.js')), app: h.findIndex((x) => /assets\/index-.*\.js$/.test(x)) }; });

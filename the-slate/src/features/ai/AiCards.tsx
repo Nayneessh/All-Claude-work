@@ -25,8 +25,6 @@ function useReview<T>(mandateId: string, kind: 'jd' | 'fit' | 'call', candidateI
 }
 const Off = () => <div className="small muted">The AI reader is not switched on yet. (Owner: see docs/AI.md.)</div>;
 const Quote = ({ q, found, source }: { q: string; found: boolean; source?: 'cv' | 'call' | null }) => (q ? <div className={`ai-quote ${found ? '' : 'off'}`} title={found ? (source === 'call' ? 'Found in your call notes' : 'Found in the document') : 'Not found in the documents: treat with care'}>{found ? '✓' : '⚠'} {found && source === 'call' ? <b>your call: </b> : null}“{q}”</div> : null);
-const List = ({ items }: { items: ReactNode[] }) => (items.length ? <ul className="ai-list small">{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : <div className="small muted">None.</div>);
-const H = ({ children }: { children: ReactNode }) => <div className="bold small" style={{ marginTop: 10 }}>{children}</div>;
 const IMP = { must: 'gold', important: 'info', nice: undefined } as const;
 
 function Copy({ text, label }: { text: string; label: string }) {
@@ -36,19 +34,34 @@ function Copy({ text, label }: { text: string; label: string }) {
 const Foot = ({ stale }: { meta: Record<string, unknown>; stale: boolean }) => (stale ? <div className="tiny muted" style={{ marginTop: 8 }}><Chip tone="amber">out of date — run again</Chip></div> : null);
 
 // ================================================================= the job description
+type JdPane = 'must' | 'problems' | 'implied' | 'where' | 'rubric' | 'ask';
+/** The AI's read of the job description, as a picture first: the headline and seniority, six numbers that are also the tabs, and ONE pane open at a time in an even grid — so the page never grows by a screen. */
 export function JdReadingView({ r }: { r: JdReading }) {
+  const [pane, setPane] = useState<JdPane>('must');
+  const tabs: { k: JdPane; label: string; n: number; icon: string; tone?: string }[] = [
+    { k: 'must', label: 'Must-haves', n: r.must_haves.length, icon: 'target' }, { k: 'problems', label: 'Problems', n: r.red_flags.length, icon: 'flag', tone: r.red_flags.length ? 'warn' : undefined },
+    { k: 'implied', label: 'Unwritten', n: r.hidden_requirements.length, icon: 'bulb' }, { k: 'where', label: 'Where to look', n: r.talent_pools.length, icon: 'pin' },
+    { k: 'rubric', label: 'Rubric', n: r.screening_rubric.length, icon: 'list' }, { k: 'ask', label: 'Ask the manager', n: r.questions_for_hiring_manager.length, icon: 'help' },
+  ];
+  const Card = ({ children, tone }: { children: ReactNode; tone?: string }) => <div className={`ai-mini ${tone ?? ''}`}>{children}</div>;
   return (
-    <div className="stack-s">
-      <div className="bold">{r.headline}</div><div className="small">{r.role_in_plain_words}</div>
-      <div className="small"><b>Seniority read:</b> {r.seniority_read.level}{r.seniority_read.note ? ` — ${r.seniority_read.note}` : ''}<Quote q={r.seniority_read.evidence} found={true} /></div>
-      {r.red_flags.length > 0 && <><H>Problems with this JD</H><List items={r.red_flags.map((f) => <span><Chip tone="amber">{f.issue}</Chip> {f.detail}<Quote q={f.quote} found={f.found} /></span>)} /></>}
-      <H>Must-haves</H><List items={r.must_haves.map((m) => <span><b>{m.item}</b> — {m.why}<Quote q={m.quote} found={m.found} /></span>)} />
-      {r.nice_to_haves.length > 0 && <><H>Nice to have</H><List items={r.nice_to_haves.map((m) => <span>{m.item}<Quote q={m.quote} found={m.found} /></span>)} /></>}
-      {r.hidden_requirements.length > 0 && <><H>Not written, but implied</H><List items={r.hidden_requirements.map((h) => <span><b>{h.item}</b> — {h.reasoning}</span>)} /></>}
-      <H>Where to look</H><List items={r.talent_pools.map((t) => <span><Chip tone={t.kind === 'company' ? 'purple' : 'info'}>{t.kind}</Chip> <b>{t.value}</b> — {t.why}</span>)} />
-      <H>Screening rubric (what every CV is judged against)</H>
-      <List items={r.screening_rubric.map((c) => <span><Chip tone={IMP[c.importance]}>{c.importance}</Chip> <b>{c.criterion}</b> — {c.how_to_verify}</span>)} />
-      {r.questions_for_hiring_manager.length > 0 && <><H>Ask the hiring manager</H><List items={r.questions_for_hiring_manager} /></>}
+    <div className="stack-s ai-jd" data-testid="jd-read">
+      <div className="ai-jd-hero"><span className="ai-jd-i"><Icon n="brief" size={20} /></span><div className="grow"><div className="bold ai-clamp">{r.headline}</div><div className="small muted ai-clamp">{r.role_in_plain_words}</div></div>
+        <span className="chip gold" title={r.seniority_read.note || undefined}>{r.seniority_read.level}</span></div>
+      <div className="ai-tabs" role="tablist" aria-label="What the AI found in the job description">
+        {tabs.map((t) => <button key={t.k} type="button" role="tab" aria-selected={pane === t.k} className={`ai-tab ${pane === t.k ? 'on' : ''} ${t.tone ?? ''}`} onClick={() => setPane(t.k)}><Icon n={t.icon} size={14} /><span>{t.label}</span><b>{t.n}</b></button>)}
+      </div>
+      <div className="ai-cards" role="tabpanel">
+        {pane === 'must' && <>{r.must_haves.map((m, i) => <Card key={`m${i}`}><b>{m.item}</b><div className="small muted">{m.why}</div><Quote q={m.quote} found={m.found} /></Card>)}
+          {r.nice_to_haves.length > 0 && <Card tone="soft"><div className="tiny muted">Nice to have</div><div className="row wrap" style={{ gap: 4 }}>{r.nice_to_haves.map((m, i) => <Chip key={i}>{m.item}</Chip>)}</div></Card>}
+          {!r.must_haves.length && <div className="small muted">None found.</div>}<Card tone="soft"><div className="tiny muted">Seniority</div><div className="small">{r.seniority_read.level}{r.seniority_read.note ? ` — ${r.seniority_read.note}` : ''}</div><Quote q={r.seniority_read.evidence} found={true} /></Card></>}
+        {pane === 'problems' && (r.red_flags.length ? r.red_flags.map((f, i) => <Card key={i} tone="warn"><Chip tone="amber">{f.issue}</Chip><div className="small">{f.detail}</div><Quote q={f.quote} found={f.found} /></Card>) : <div className="small muted">No problems found in this job description.</div>)}
+        {pane === 'implied' && (r.hidden_requirements.length ? r.hidden_requirements.map((h, i) => <Card key={i}><b>{h.item}</b><div className="small muted">{h.reasoning}</div></Card>) : <div className="small muted">Nothing unwritten stands out.</div>)}
+        {pane === 'where' && (r.talent_pools.length ? r.talent_pools.map((t, i) => <Card key={i}><div><Chip tone={t.kind === 'company' ? 'purple' : 'info'}>{t.kind}</Chip> <b>{t.value}</b></div><div className="small muted">{t.why}</div></Card>) : <div className="small muted">None.</div>)}
+        {pane === 'rubric' && <>{r.screening_rubric.map((c, i) => <Card key={i}><div><Chip tone={IMP[c.importance]}>{c.importance}</Chip> <b>{c.criterion}</b></div><div className="small muted">{c.how_to_verify}</div></Card>)}
+          <div className="tiny muted ai-cards-note">Screening rubric (what every CV is judged against)</div></>}
+        {pane === 'ask' && (r.questions_for_hiring_manager.length ? r.questions_for_hiring_manager.map((q, i) => <Card key={i}><span className="small">{q}</span></Card>) : <div className="small muted">Nothing to ask.</div>)}
+      </div>
     </div>
   );
 }
@@ -88,7 +101,7 @@ export function AiJdCard({ mandate, jdDoc, criteria }: { mandate: MandateRow; jd
       actions={health.data?.ai && jdDoc ? <button className="btn sm primary" onClick={analyse} disabled={busy} title="Uses two AI requests">{busy ? <><span className="spinner" /> Reading… up to 2 minutes</> : r ? 'Run again' : 'Analyse with AI'}</button> : undefined}>
       {rev.isLoading || health.isLoading ? <Loading /> : !jdDoc ? <div className="small muted">Upload the job description first.</div>
         : !r ? (health.data?.ai ? <div className="small muted">Finds what a keyword scan misses: the real seniority, what is implied but unwritten, contradictions that will cost weeks, where the right people sit, ready-to-paste search strings and a rubric to judge every CV against. Uses two AI requests.</div> : <Off />)
-        : <div className="stack-s"><div className="row"><span className="small grow">{r.headline}</span><button className="btn xs" onClick={() => setOpen((o) => !o)}>{open ? 'Hide the full read' : 'Show the full read'}</button></div>
+        : <div className="stack-s"><div className="row">{!open && <span className="small grow">{r.headline}</span>}{open && <span className="grow" />}<button className="btn xs" onClick={() => setOpen((o) => !o)}>{open ? 'Hide the full read' : 'Show the full read'}</button></div>
           {open && <JdReadingView r={r} />}<Foot meta={rev.data!.meta} stale={stale} /></div>}
     </Section>
   );

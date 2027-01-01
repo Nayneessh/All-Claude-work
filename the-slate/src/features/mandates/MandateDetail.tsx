@@ -216,13 +216,10 @@ export default function MandateDetail() {
                 {older.length > 0 && <details><summary className="small muted" style={{ cursor: 'pointer' }}>{older.length} earlier version{older.length > 1 ? 's' : ''}</summary>{older.map((d) => <div key={d.id} className="row small" style={{ marginTop: 6 }}><span className="grow trunc">{d.file_name}</span><span className="muted tiny">{fmtDateShort(d.created_at.slice(0, 10))}</span><button className="btn xs" onClick={() => openDoc(d.path, d.file_name, true)}>Download</button><button className="btn xs danger-ghost" onClick={() => removeJd(d)} aria-label={`Delete ${d.file_name}`}><Icon n="trash" size={12} /></button></div>)}</details>}
               </div>) : <Empty title="No JD uploaded">PDF or Word, up to 10 MB. Stored privately.</Empty>}
           </Section>
-          <AiJdCard mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
           <Section title="What else to look for" sub="beyond the JD" actions={isMember ? undefined : <button className="btn sm" onClick={() => setCritOpen(true)}><Icon n="edit" size={14} /> {(criteria.data ?? []).length ? 'Edit' : 'Add'}</button>}>
             {(criteria.data ?? []).length === 0 ? <div className="small muted">Nothing beyond the job description yet. After you speak to the hiring manager, add what else they want — the AI looks for it in every CV.</div>
               : <div className="crit-chips">{criteria.data!.map((c) => <Chip key={c.id} tone={c.importance === 'must' ? 'gold' : c.importance === 'nice' ? undefined : 'info'} title={importanceLabel(c.importance)}>{c.importance === 'must' ? '★ ' : ''}{c.text}</Chip>)}</div>}
           </Section>
-          <KeywordCard mandateId={m.id} title={m.title} location={m.location} company={m.company_name ?? null} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
-          <AiKeywordsCard mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
           <Section title="Consultants & agencies" actions={isMember ? undefined : <AddConsultant mandateId={m.id} refresh={refresh} />}>
             {myLinks.length === 0 ? <div className="muted small">Not shared with any external consultant.</div> : <div className="stack-s">{myLinks.map((l) => (
               <div key={l.id} className="row"><Chip tone="purple">{agName(l.agency_id)}</Chip><span className="small muted grow">{l.shared_at ? `shared ${fmtDateShort(l.shared_at.slice(0, 10))}` : 'assigned, not yet shared'}</span>
@@ -231,6 +228,13 @@ export default function MandateDetail() {
           </Section>
           <Section title="Checklist progress"><div className="stack-s"><Progress pct={m.open_steps + m.done_steps ? (m.done_steps / (m.open_steps + m.done_steps)) * 100 : 0} /><div className="small muted">{m.done_steps} done · {m.open_steps} open{m.overdue_steps > 0 && <span className="red"> · {m.overdue_steps} overdue</span>}</div></div></Section>
         </div>
+      </div>
+
+      {/* the AI's read of the job description and the search keywords sit in full-width rows of their own, in an even grid — not squeezed into the narrow side column (which made the page very long) */}
+      <div className="mand-ai">
+        <div className="span2"><AiJdCard mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} /></div>
+        <KeywordCard mandateId={m.id} title={m.title} location={m.location} company={m.company_name ?? null} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
+        <AiKeywordsCard mandate={m} jdDoc={current} criteria={(criteria.data ?? []).map((c) => ({ text: c.text, importance: c.importance }))} />
       </div>
 
       {!isMember && edit && <MandateForm mandate={m} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}

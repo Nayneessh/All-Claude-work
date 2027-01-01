@@ -4,6 +4,6 @@
   var t = 'dark';
   try { var s = localStorage.getItem('slate.theme'); if (s === 'light' || s === 'dark') t = s; } catch (e) { /* storage blocked: night */ }
   var d = document.documentElement; d.setAttribute('data-theme', t);
-  var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'light' ? '#F6F1DF' : '#050E08');
+  var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'light' ? '#FFFFFF' : '#050E08');
   var c = document.querySelector('meta[name="color-scheme"]'); if (c) c.setAttribute('content', t === 'light' ? 'light' : 'dark');
 })();

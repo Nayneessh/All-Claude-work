@@ -24,7 +24,7 @@ test('live AI: read the job description, deep-read a CV and prepare the call —
   const analyse = page.getByRole('button', { name: 'Analyse with AI' }); await expect(analyse, 'the AI reader is switched on').toBeVisible({ timeout: 30_000 });
   await analyse.click(); await expect(page.getByText('AI read of the job description saved')).toBeVisible({ timeout: 240_000 });
   await expect(page.getByRole('button', { name: 'Show the full read' })).toBeVisible(); await page.getByRole('button', { name: 'Show the full read' }).click();
-  await expect(page.getByText('Must-haves')).toBeVisible(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
+  await expect(page.getByTestId('jd-read').getByRole('tab', { name: /Must-haves/ })).toBeVisible(); await page.getByTestId('jd-read').getByRole('tab', { name: /Rubric/ }).click(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'AI search keywords' })).toBeVisible(); await expect(page.getByText('Titles to search')).toBeVisible();
   const stored = (await db.from('ai_reviews').select('kind,result,meta').eq('mandate_id', mid).eq('kind', 'jd').single()).data!; const r = stored.result as { screening_rubric: unknown[]; keywords: { titles: string[] } };
   expect(r.screening_rubric.length).toBeGreaterThanOrEqual(4); expect(r.keywords.titles.length).toBeGreaterThan(0); console.log('JD read by', (stored.meta as { model: string }).model, 'rubric', r.screening_rubric.length, 'titles', r.keywords.titles.slice(0, 4).join(' | '));

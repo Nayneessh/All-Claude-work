@@ -3,15 +3,15 @@
    applies under <html data-theme="light">. Tokens first, then the few places where night mode wrote a raw colour. Every text tone is audited for 4.5:1. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #FFFEF9; --bg-2: #F8F4E4; --surface: #FFFFFF; --surface-2: #F6F2E2; --surface-3: #EBE5CA; --line: rgba(31,100,60,.20); --line-2: rgba(31,100,60,.38);
+  --bg: #FFFFFF; --bg-2: #FFFFFF; --surface: #FFFFFF; --surface-2: #F6F2E2; --surface-3: #EBE5CA; --line: rgba(31,100,60,.20); --line-2: rgba(31,100,60,.38);
   --text: #14341F; --text-2: #34513F; --text-3: #4A6252;
-  --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F4EFD9 100%); --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44);
+  --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: #FFFFFF; --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44);
   --gold: #C9A022; --gold-2: #765700; --gold-3: #A47E12; --gold-bg: rgba(201,160,34,.16); --gold-line: rgba(150,115,15,.52);
   --green: #1E8A50; --green-2: #12693A; --green-3: #0F5A32; --green-bg: rgba(30,138,80,.12); --green-line: rgba(30,138,80,.46);
   --red: #C0392B; --red-text: #A12B1F; --red-bg: rgba(192,57,43,.10); --amber: #86570A; --amber-bg: rgba(214,150,20,.16); --info: #1F5FBF; --info-bg: rgba(31,95,191,.10);
   --shadow: 0 8px 26px rgba(70,60,15,.16); --shadow-sm: 0 2px 10px rgba(70,60,15,.12);
-  --page-a: #F6F1DF; --page-b: #EEF2E0;
-  --page: radial-gradient(900px 480px at 92% -8%, rgba(46,139,78,.13), transparent 62%), radial-gradient(760px 420px at -6% 108%, rgba(201,160,34,.15), transparent 60%), linear-gradient(135deg, #F8F4E4 0%, #F3F0DC 55%, #EEF1DD 100%);
+  --page-a: #FFFFFF; --page-b: #FFFFFF;
+  --page: none; /* the day page is plain white: no glow, no tint */
   --ink: #5C4400; --ink-2: #664B03; --ink-3: #6B5006; --focus: #8A6A06;
   /* charts: the same six hues, one step deeper so each keeps 3:1 against white */
   --viz-1: #9A7A0E; --viz-2: #2F6FD6; --viz-3: #178A53; --viz-4: #7B58D0; --viz-5: #C75F1F; --viz-6: #0E8C86; --viz-other: #6E7F9E;
@@ -31,20 +31,20 @@
   --text: #14341F; --text-2: #34513F; --text-3: #4A6252; --gold-2: #765700; --focus: #8A6A06; --line: rgba(31,100,60,.20); --line-2: rgba(31,100,60,.38);
 }
 :root[data-theme="light"] .btn.ghost { --text: var(--ink); --text-2: var(--ink-2); --text-3: var(--ink-3); }
-:root[data-theme="light"] .dash-skin { --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F4EFD9 100%); --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44); --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
+:root[data-theme="light"] .dash-skin { --lime: #2E8B4E; --lime-2: #17592E; --sk-panel: #FFFFFF; --sk-edge: rgba(31,100,60,.26); --sk-edge-2: rgba(31,100,60,.44); --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
 :root[data-theme="light"] :is(.main, .drawer) .dash-skin :is(.card, .stat-tile, .insight, .empty-banner) { --text: #14341F; --text-2: #34513F; --text-3: #4A6252; --surface: #FFFFFF; --surface-2: #F6F2E2; --surface-3: #EBE5CA; }
 :root[data-theme="light"] :is(.main, .drawer) .dash-skin.dash-skin { --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
 :root[data-theme="light"] :is(.main, .drawer) .dash-skin .st-value { color: #0E2A19; }
-:root[data-theme="light"] :is(.main, .drawer) .dash-skin .dash-bar { background: rgba(255,253,244,.9); --surface: #FFFFFF; --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
+:root[data-theme="light"] :is(.main, .drawer) .dash-skin .dash-bar { background: #FFFFFF; --surface: #FFFFFF; --text: #14341F; --text-2: #34513F; --text-3: #4A6252; }
 :root[data-theme="light"] :is(.main, .drawer) .dash-skin .seg { background: rgba(246,242,226,.9); }
 :root[data-theme="light"] .drawer .modal-b:has(> .dash-skin) { background: var(--page-a); }
 
 /* ---- shell ---- */
-:root[data-theme="light"] .topbar { background: linear-gradient(180deg, rgba(255,253,244,.97), rgba(250,246,230,.92)); }
+:root[data-theme="light"] .topbar { background: #FFFFFF; border-bottom: 1px solid rgba(31,100,60,.16); }
 :root[data-theme="light"] .nav-scrim { background: rgba(24,44,30,.40); }
 :root[data-theme="light"] .scrim { background: rgba(24,44,30,.48); }
 :root[data-theme="light"] .drawer-wrap { background: rgba(24,44,30,.42); }
-:root[data-theme="light"] .modal, :root[data-theme="light"] .drawer { background: linear-gradient(165deg, #FFFFFF 0%, #FBF8EC 55%, #F5F0DB 100%); }
+:root[data-theme="light"] .modal, :root[data-theme="light"] .drawer { background: #FFFFFF; }
 :root[data-theme="light"] .modal-f { background: rgba(31,100,60,.05); }
 :root[data-theme="light"] .nav a.active { background: linear-gradient(90deg, rgba(46,139,78,.14), transparent); }
 :root[data-theme="light"] .dash-tab { background: #FFFFFF; color: #765700; }
@@ -132,3 +132,8 @@
 /* ---- contrast fixes found by the audit ---- */
 :root[data-theme="light"] .logo-slot { color: #6B4F00; border-color: #B8901A; }
 :root[data-theme="light"] button.lg.off { opacity: .85; }
+
+/* ---- the page is white everywhere a screen is white: menu, top bar, dialogs, drawers ---- */
+:root[data-theme="light"] .nav { background: #FFFFFF; }
+:root[data-theme="light"] :is(.ai-panel, .ai-hero, .ai-stand, .ai-mini, .ai-jd-hero, .ai-tab, .ai-fact, .ai-bar-row) { background: #FFFFFF; }
+:root[data-theme="light"] .ai-tab.on { background: var(--gold-bg); }

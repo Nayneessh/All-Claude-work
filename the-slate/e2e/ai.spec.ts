@@ -42,9 +42,10 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   const jdKey = aiKey(jd.id, ''); expect((await db.rpc('slate_save_ai_review', { p_kind: 'jd', p_mandate: mandateId, p_candidate: null, p_key: jdKey, p_result: jdReading, p_meta: { model: 'stand-in:free', unverified: 1, repaired: false } })).error).toBeNull();
   await page.reload(); await expect(page.getByText('A plant head who has run a million-tonne site, not a manager')).toBeVisible();
   await page.getByRole('button', { name: 'Show the full read' }).click();
-  await expect(page.getByText('Problems with this JD')).toBeVisible(); await expect(page.getByText('No pay band')).toBeVisible();
+  const jdRead = page.getByTestId('jd-read'); await expect(jdRead.getByRole('tab', { name: /Problems/ })).toContainText('1'); await expect(jdRead.getByRole('tab', { name: /Must-haves/ })).toHaveAttribute('aria-selected', 'true'); // one pane at a time, with a count on each tab
   await expect(page.getByText('✓ “Must have 15+ years”')).toBeVisible(); await expect(page.getByText('⚠ “must hold an MBA from a top school”')).toBeVisible();
-  await expect(page.getByText('("Plant Head" OR "Works Head") AND steel')).toBeVisible(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
+  await jdRead.getByRole('tab', { name: /Problems/ }).click(); await expect(page.getByText('No pay band')).toBeVisible();
+  await expect(page.getByText('("Plant Head" OR "Works Head") AND steel')).toBeVisible(); await jdRead.getByRole('tab', { name: /Rubric/ }).click(); await expect(page.getByText('Screening rubric (what every CV is judged against)')).toBeVisible();
   await expect(page.getByText(/stand-in:free/), 'the model is never named on screen').toHaveCount(0); await expect(page.getByText(/Read by /), 'no "Read by …" line').toHaveCount(0); await expect(page.getByText(/are removed before anything is sent/), 'no explanatory footer').toHaveCount(0); await expect(page.getByText('out of date — run again')).toHaveCount(0);
 
   // the candidate: a CV on file, and the deep read built from the checked rubric
@@ -80,4 +81,51 @@ test('the AI reader: results are shown honestly, stored once, and marked when th
   // no rule-based score is written any more
   expect((await db.from('candidate_scores').select('id').eq('candidate_id', candId)).data).toHaveLength(0);
   expect((await db.from('mandate_criteria').select('text').eq('mandate_id', mandateId)).data).toEqual([{ text: 'Middle East experience' }]);
+});
+
+/**
+ * The same screens on a phone, a tablet, a laptop and a big desktop, in night and in day: nothing is wider than the screen (no element pokes out, no sideways scroll),
+ * opening the full read of the job description does not throw the page down the screen, and the day page is completely white.
+ */
+const SIZES = [{ w: 375, h: 812, name: 'phone' }, { w: 768, h: 1024, name: 'tablet' }, { w: 1280, h: 800, name: 'laptop' }, { w: 1920, h: 1080, name: 'desktop' }] as const;
+const pokeOut = () => {
+  const vw = document.documentElement.clientWidth; const bad: string[] = [];
+  const scrolls = (el: Element | null) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const o = getComputedStyle(e).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
+  for (const el of document.querySelectorAll('.main *')) { const r = el.getBoundingClientRect(); if (r.width === 0 || r.height === 0) continue; if (r.right > vw + 1 && !scrolls(el.parentElement)) bad.push(`${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} right=${Math.round(r.right)} of ${vw}`); if (bad.length > 5) break; }
+  const sideways = Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, (document.querySelector('.main') as HTMLElement | null) ? (document.querySelector('.main') as HTMLElement).scrollWidth - (document.querySelector('.main') as HTMLElement).clientWidth : 0);
+  return { bad, sideways };
+};
+test('layout: the AI screens fit a phone, a tablet, a laptop and a desktop, in day and night — nothing spills, the full read does not throw the page, and day is white', async ({ page }) => {
+  test.setTimeout(240_000);
+  const db = await dbClient(); const mandateId = (await db.from('mandates').select('id').eq('title', `${T} Plant Head`).single()).data!.id as string; const candId = (await db.from('candidates').select('id').like('name', `${TA} Rohan%`).single()).data!.id as string;
+  // a very long read on purpose: 40 criteria with long names, long quotes, many risks and gaps
+  const long = 'a requirement written the way hiring managers write them — very long, with many words and no sensible place to break ';
+  const crit = Array.from({ length: 40 }, (_, i) => ({ criterion: `${i + 1}. ${long}`.repeat(1), importance: i < 6 ? 'must' : i < 20 ? 'important' : 'nice', verdict: ['meets', 'partly', 'unclear', 'missing'][i % 4], claimed_verdict: 'meets', evidence: i % 2 ? 'Led a 450-person plant producing 1.2 million tonnes a year' : '', found: i % 2 === 1, note: long }));
+  const huge = { ...fitReading, criteria: crit, gaps_not_in_cv: Array.from({ length: 12 }, (_, i) => `Gap ${i + 1}: ${long}`), risks: Array.from({ length: 10 }, (_, i) => ({ risk: `Risk ${i + 1}: ${long}`, severity: ['high', 'medium', 'low'][i % 3], evidence: '', found: false, how_to_test: long })) };
+  const cv = (await db.from('candidate_files').select('id').eq('candidate_id', candId).eq('kind', 'cv').single()).data!; const jd = (await db.from('mandate_documents').select('id').eq('mandate_id', mandateId).eq('is_current', true).single()).data!;
+  const crits = (await db.from('mandate_criteria').select('text,importance').eq('mandate_id', mandateId).order('position')).data ?? [];
+  const fitKey = aiKey(jd.id, cv.id, mergeRubric(jdReading as unknown as Parameters<typeof mergeRubric>[0], crits as never).map((x) => `${x.criterion}~${x.importance}`).join('|'), '');
+  expect((await db.rpc('slate_save_ai_review', { p_kind: 'fit', p_mandate: mandateId, p_candidate: candId, p_key: fitKey, p_result: huge, p_meta: { model: 'stand-in:free' } })).error).toBeNull();
+  const jdLong = { ...jdReading, must_haves: Array.from({ length: 14 }, (_, i) => ({ item: `Must ${i + 1}: ${long}`, why: long, quote: 'Must have 15+ years', found: true })), red_flags: Array.from({ length: 6 }, (_, i) => ({ issue: `Problem ${i + 1}`, detail: long, quote: '', found: false })) };
+  expect((await db.rpc('slate_save_ai_review', { p_kind: 'jd', p_mandate: mandateId, p_candidate: null, p_key: aiKey(jd.id, ''), p_result: jdLong, p_meta: { model: 'stand-in:free' } })).error).toBeNull();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.addInitScript((t) => localStorage.setItem('slate.theme', t), theme);
+    for (const z of SIZES) {
+      await page.setViewportSize({ width: z.w, height: z.h }); const at = `${z.name} ${theme}`;
+      await page.goto('/'); await page.evaluate((t) => localStorage.setItem('slate.theme', t), theme);
+      for (const path of ['/', '/mandates', `/mandates/${mandateId}`, '/talent', `/talent/${candId}`, '/slate', '/settings']) {
+        await page.goto(path); await page.waitForLoadState('networkidle'); await page.waitForTimeout(250);
+        if (path === `/mandates/${mandateId}`) {
+          const y0 = await page.evaluate(() => (document.querySelector('.main') as HTMLElement)?.scrollTop ?? window.scrollY); const open = page.getByRole('button', { name: 'Show the full read' }); await open.click();
+          await expect(page.getByTestId('jd-read')).toBeVisible(); const y1 = await page.evaluate(() => (document.querySelector('.main') as HTMLElement)?.scrollTop ?? window.scrollY);
+          expect(Math.abs(y1 - y0), `${at}: opening the full read must not throw the page (${y0} → ${y1})`).toBeLessThan(400);
+          for (const t of [/Problems/, /Unwritten/, /Where to look/, /Rubric/, /Ask the manager/, /Must-haves/]) { await page.getByTestId('jd-read').getByRole('tab', { name: t }).click(); expect(await page.evaluate(pokeOut), `${at}: the ${t} pane`).toMatchObject({ bad: [], sideways: 0 }); }
+          const h = await page.getByTestId('jd-read').evaluate((e) => e.getBoundingClientRect().height); expect(h, `${at}: the full read is a panel, not a wall of text`).toBeLessThan(z.h * 1.2);
+        }
+        if (path === `/talent/${candId}`) { await page.getByRole('tab', { name: 'AI read' }).click(); await expect(page.getByTestId('ai-read')).toBeVisible(); await page.getByTestId('ai-read').getByRole('button', { name: /Career pattern/ }).click(); await page.getByTestId('ai-read').getByRole('button', { name: /Union handling|1\. a requirement/ }).first().click(); }
+        const r = await page.evaluate(pokeOut); expect(r, `${at}: ${path} — nothing wider than the screen`).toMatchObject({ bad: [], sideways: 0 });
+        if (theme === 'light') expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), `${at}: the day page is white`).toBe('rgb(255, 255, 255)');
+      }
+    }
+  }
 });
