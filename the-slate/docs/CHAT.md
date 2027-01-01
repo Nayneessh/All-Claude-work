@@ -119,3 +119,10 @@ The same server setup as the AI reader (`docs/AI.md`): the secret `OPENROUTER_AP
 - Interview prep and search strategy are only as good as what is stored: with no job description or CV the output says what is missing rather than guessing.
 - Not covered: SOP, checklists, deleting anything, editing a candidate's contact details, and the terminal stages (rejected, dropped, offered, selected, joined) — use the pages for those.
 - The AI path was tested with a stand-in for the model (plans, failures, follow-ups, the confirm flow, what is sent) in a browser against a fake backend. It has **not been run against a live free model** from the build environment; try a few questions after deploying and check the OpenRouter daily count.
+
+## 1 Jan 2027 — the chat does the work
+- It no longer refuses general questions: recruitment and the portal first, then anything a capable colleague would answer.
+- New confirmed actions, each a preview with *Confirm* / *Cancel*: set a mandate's priority, give a mandate to a recruiter (or take it back), correct a candidate's notice, pay, location, relocation, company, designation or benefits (shows *from → to*), remember a note about how you work.
+- `web_search`: the answer replaces the planner's "let me look that up" and its sources are links that open in a new tab.
+- Learned notes travel with every question as a block "What you have learned about this recruiter".
+

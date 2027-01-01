@@ -1,5 +1,8 @@
 # Candidate scorecard — a one-page PDF or image to send to the people who decide
 
+> **Removed on 1 Jan 2027** with the built-in score. The candidate report is now the short AI report (PDF, `docs/AI.md`), without call preparation.
+
+
 Added 6 Dec 2026. It changes nothing that already existed: no data, no table, no calculation. It reads what the report already shows and puts it on a page.
 
 ## Where it is

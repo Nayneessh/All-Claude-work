@@ -46,3 +46,16 @@ What is left is yours: `docs/HANDOVER.md` §2.
 - **Counsel, solve, intuition, heart:** the assistant's instructions now carry them; it predicts only from the signals it is handed. A counsel or decision question gets a reasoned second step with the same signals. Function `slate-ai` v12 (live-tested on invented data: a prediction grounded in its basis, counsel that opens with the human line, a decision that leads with the recommendation).
 - **AI on every function:** more chips on every page, a strip on Settings, **Tidy with AI** under the comment boxes (contact details never leave the device).
 - New key (OpenRouter) in place, the old key revoked (401).
+
+## 1 Jan 2027 — AI read only, a recruiter for every mandate, periods, a chat that does the work
+- **Built-in score removed** (screens, rankings, PDFs, chat, tests). The AI read is the only score; it ranks and filters the candidates of a mandate and the Talent Pool. Old stored scores stay in the database, unread. Uploading a CV or adding a criterion never starts an AI request by itself.
+- **AI read as a picture:** score ring, must-haves met, confidence, a donut of verdicts, one bar per criterion (click for the reason and the checked quote), *In their favour / Against / Settle on the call*, career pattern on request. **Call plan:** an opening, a "Do these" checklist, five questions (expand for what good and worrying answers sound like), pay chips, objections folded away.
+- **PDF:** short, picture-first (ring, verdict mix, bars, three columns, summary), never the call plan.
+- **After the call:** paste or type the conversation (no length limit); the AI reads all of it, fills ONLY empty candidate fields it finds the candidate stating (each with its quote, each undoable) and reads the candidate again with the call as evidence.
+- **A recruiter for a mandate:** the owner picks *Me / <recruiter>* on the mandate page; a chip on the cards, a filter on Mandates; a recruiter sees it read-only. Additive table `mandate_assignments` + `slate_assign_mandate`.
+- **Periods everywhere:** Day (pick a date), Week, Month, Quarter, 6 months, 12 months on the Dashboard and The Slate.
+- **Chat does the work:** it answers any question (no longer refuses general ones), looks things up on the web when asked for anything recent (needs OpenRouter credit; otherwise it says it answered from general knowledge), and prepares — with Confirm — a mandate's priority, its recruiter, a candidate's facts, a note to remember, as well as tasks, notes and stages.
+- **Learning (memory, not retraining):** *remember that…* or Settings → *What the assistant has learned about you* keeps short notes (max 100 each, yours only, deletable); every question carries them. Additive table `ai_memory`.
+- **Design:** the day page is completely white; the job-description read is tabs of tiles in a full-width even grid (it used to run down a narrow side column); a layout test checks 7 pages × 4 screen sizes × both themes for anything wider than the screen.
+- Function `slate-ai` v13. Live checks with invented text: a general question answered, a remember request, an invented call transcript read (five facts, each with its quote; the recruiter's own offer figures ignored), three actions planned from one sentence.
+

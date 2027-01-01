@@ -97,3 +97,11 @@ What the live tests changed in the code: the free models are mostly **reasoning 
 | "No free model is available under the privacy setting" | `SLATE_AI_DATA_COLLECTION=deny` and no free model qualifies |
 | "The AI's answer could not be used" | the model twice failed to give a usable answer; try again or choose another model |
 | "has no readable text" | the JD or CV is a scan or photo; upload a text PDF or Word file |
+
+## 1 Jan 2027 — what changed
+- **One score.** The built-in rule-based score is gone. The AI read (criteria with checked quotes; the number worked out by code; a confidence that says how well the evidence supports it) is the only score, shown as a ring, a donut, bars and three "stands out" columns. The call plan is short: an opening, 3–5 actions, five questions.
+- **Tasks on the function:** `jd`, `fit`, `call`, `chat`, plus `web` (a question only, de-identified; the OpenRouter web plugin; if the search cannot be made — no balance — the answer says it is from general knowledge) and `extract` (facts from call text; a fact survives only if its quote is really in the text and the field was asked for).
+- **Internet:** the model has none of its own. The `web` task uses OpenRouter's search plugin, which needs account credit (a one-time $10 also lifts the daily cap from 50 to about 1,000 requests). Until then answers are honest about not having searched.
+- **Learning:** `ai_memory` (RLS: own notes only; 100 max). Notes are handed to the assistant as standing instructions. The model itself is not retrained.
+- **Chat actions (all confirmed first):** `add_tasks`, `add_note`, `move_stage`, `set_priority`, `assign_mandate`, `update_candidate` (only the eight call fields; never name, phone or e-mail), `remember`. Reads: the look-ups and `web_search`.
+

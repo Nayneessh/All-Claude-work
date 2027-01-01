@@ -1,5 +1,8 @@
 # Candidate fit score — CV against the job description
 
+> **Removed on 1 Jan 2027.** The built-in (rule-based) score no longer exists in the tool: its parameters were not live and not AI-driven. The only score is the AI read (`docs/AI.md`). This page is kept as a record of the old engine; the stored `candidate_scores` rows are untouched in the database and no screen reads them.
+
+
 For every CV attached to a candidate on a mandate that has a **job description**, THE SLATE calculates a **fit score out of 100** (shown as a percentage), the **top 5 reasons**, a **suggested approach**, **questions to ask when you screen**, and **what to probe** because it is missing or unclear in the CV. Candidates on a mandate are **ranked** by the percentage.
 
 ## Where you see it
