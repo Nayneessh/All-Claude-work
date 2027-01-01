@@ -13,11 +13,15 @@ export interface DashData {
 export const NONE_LOCATION = '(no location)';
 
 // ------------------------------------------------------------------------------------------------ periods
-export type RangeKey = '7d' | '30d' | '90d' | '6m' | '1y';
+export type RangeKey = 'day' | '7d' | '30d' | '90d' | '6m' | '1y';
 /** Window lengths are whole multiples of their bucket size so every chart has complete buckets. */
 export const RANGES: { key: RangeKey; label: string; days: number }[] = [
-  { key: '7d', label: '7 days', days: 7 }, { key: '30d', label: '30 days', days: 30 }, { key: '90d', label: '3 months', days: 91 }, { key: '6m', label: '6 months', days: 182 }, { key: '1y', label: '1 year', days: 364 },
+  { key: 'day', label: 'Day', days: 1 }, { key: '7d', label: 'Week', days: 7 }, { key: '30d', label: 'Month', days: 30 }, { key: '90d', label: 'Quarter', days: 91 }, { key: '6m', label: '6 months', days: 182 }, { key: '1y', label: '12 months', days: 364 },
 ];
+/** A single day ("Day") shows the numbers for that date against the day before, and the charts per day for the fortnight that ends on it. */
+export const DAY_CHART_DAYS = 14;
+/** What a window is compared with, in words: "vs the previous …". */
+export const vsLabel = (range: RangeKey, days: number): string => (range === 'day' ? 'day' : days <= 31 ? `${days} days` : range === '90d' ? 'quarter' : range === '6m' ? '6 months' : '12 months');
 export const rangeDays = (k: RangeKey): number => RANGES.find((r) => r.key === k)?.days ?? 30;
 export const rangeLabel = (k: RangeKey): string => RANGES.find((r) => r.key === k)?.label ?? '30 days';
 
@@ -363,4 +367,4 @@ export function candidateInsights(c: InsightCtx & { joiners7: number; atRisk: nu
   return rank(out);
 }
 const rank = (xs: Insight[]): Insight[] => xs.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone]).slice(0, 6);
-const rangeText = (days: number): string => (days <= 7 ? '7 days' : days <= 31 ? `${days} days` : days <= 91 ? '3 months' : days <= 182 ? '6 months' : 'year');
+const rangeText = (days: number): string => (days <= 1 ? 'day' : days <= 7 ? '7 days' : days <= 31 ? `${days} days` : days <= 91 ? '3 months' : days <= 182 ? '6 months' : 'year');

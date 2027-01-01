@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agencyStats, agingBy, criticalAttention, funnelSteps, mandateKpis, summarizeActivity, upcomingJoiners, type ActivityRangeKey, type AgingBy } from '../../domain/analytics';
 import { activityGrid, bucketsFor, candidateNames, computeFunnel, countByBucket, eventDays, eventNames, foldStacks, locationStats, locKey, mandateInsights, mandateNames, scoped, stateMix, stateStacks, timeToFill, urgencyByState, funnelLeak, normKey, withStackNames, without, STATE_META, ACTIVE_STATES,
-  type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey } from '../../domain/dash';
+  type DashFilter, type Insight, type NameItem, type NamedStackRow, type RangeKey, vsLabel } from '../../domain/dash';
 import { addDays, fmtDateShort } from '../../lib/time';
 import { Icon, Seg, Section } from '../../ui/kit';
 import { sortRows, type SortState } from '../../domain/listSort';
@@ -13,12 +13,12 @@ import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
 import { TopRow } from './TopRow';
 import type { DashCtx } from './useDash';
 
-const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
+const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { day: '1w', '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
 const AGE = [{ key: 'b0', label: '0–15 days', color: '#8F7A2A' }, { key: 'b16', label: '16–30 days', color: '#BC9619' }, { key: 'b31', label: '31–60 days', color: '#E5C04F' }, { key: 'b61', label: '60+ days', color: 'var(--red)' }] as const;
 const SERIES = [{ key: 'opened', label: 'Mandates opened' }, { key: 'candidates', label: 'Candidates added' }, { key: 'offered', label: 'Offers' }, { key: 'joined', label: 'Joinings' }, { key: 'rejected', label: 'Rejections' }, { key: 'selected', label: 'Selections' }] as const;
 
 export function MandatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: DashFilter; setFilter: (f: DashFilter | ((p: DashFilter) => DashFilter)) => void }) {
-  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx; const vs = `${days <= 31 ? `${days} days` : range === '90d' ? '3 months' : range === '6m' ? '6 months' : 'year'}`;
+  const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx; const vs = vsLabel(range, days);
   const drill = (to: string) => nav(to);
   const [hidden, setHidden] = useState<Set<string>>(new Set(['selected', 'rejected'])); const [metricKind, setMetricKind] = useState<'open' | 'candidates'>('open'); const [aging, setAging] = useState<AgingBy>('company');
   const pick = (k: keyof DashFilter, v: string) => setFilter((f) => toggleDim(f, k, v));

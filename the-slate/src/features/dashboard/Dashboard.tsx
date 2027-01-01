@@ -30,7 +30,7 @@ export function DashboardView({ mode = 'page', initialTab = 'mandates' }: { mode
   const range: RangeKey = RANGES.some((r) => r.key === params.get('range')) ? (params.get('range') as RangeKey) : '30d';
   const [filter, setFilterRaw] = useState<DashFilter>({});
   const setFilter = useCallback((f: DashFilter | ((p: DashFilter) => DashFilter)) => setFilterRaw((p) => clean(typeof f === 'function' ? f(p) : f)), []);
-  const { ctx, loading, error, refetch, realEmpty } = useDashData(range);
+  const day = params.get('date') ?? ''; const { ctx, loading, error, refetch, realEmpty } = useDashData(range, day);
   const labels = useMemo(() => {
     if (!ctx) return new Map<string, string>(); const m = new Map<string, string>();
     for (const l of locationStats(ctx.mcs, ctx.data.pipeline, ctx.inactivityDays)) m.set(`location|${l.key}`, l.label);
@@ -43,11 +43,11 @@ export function DashboardView({ mode = 'page', initialTab = 'mandates' }: { mode
   return (
     <div className="stack dash-skin" style={{ gap: 14 }}>
       <div className="row wrap">{mode === 'page' && <h1>Dashboard</h1>}<span className="muted">Everything below is calculated live from your records</span>
-        <span className="right row dash-pills"><span className="pill live"><i className="live-dot" aria-hidden="true" /> LIVE</span><span className="pill">Last {RANGES.find((r) => r.key === range)?.label ?? ''}</span></span></div>
+        <span className="right row dash-pills"><span className="pill live"><i className="live-dot" aria-hidden="true" /> LIVE</span><span className="pill">{range === 'day' ? `On ${ctx?.today ?? 'today'}` : `Last ${RANGES.find((r) => r.key === range)?.label ?? ''}`}</span></span></div>
       {mode === 'page' && <AiStrip page="dashboard" />}
       {mode === 'page' && <DeskRadar />}
       <Tabs value={tab} onChange={(v) => setParam('tab', v === 'mandates' ? null : v)} tabs={[{ value: 'mandates', label: 'Mandates' }, { value: 'candidates', label: 'Candidates' }]} />
-      <DashBar range={range} onRange={(r) => setParam('range', r === '30d' ? null : r)} filter={filter} labelFor={labelFor}
+      <DashBar range={range} date={day} onDate={(d) => setParam('date', d || null)} onRange={(r) => setParam('range', r === '30d' ? null : r)} filter={filter} labelFor={labelFor}
         onClear={() => setFilter({})} onRemove={(k) => setFilter((f) => ({ ...f, [k]: undefined }))}
         extra={hasFilter(filter) && tab === 'mandates' ? <button type="button" className="btn sm" onClick={() => { const q = new URLSearchParams({ view: filter.state ? (filter.state === 'closed' ? 'closed' : filter.state) : 'all' }); if (filter.urgency) q.set('urgency', filter.urgency); if (filter.location) q.set('location', labels.get(`location|${filter.location}`) ?? filter.location); if (filter.company) q.set('company', labels.get(`company|${filter.company}`) ?? filter.company); if (filter.level) q.set('level', labels.get(`level|${filter.level}`) ?? filter.level); nav(`/mandates?${q}`); }}>Open this list →</button> : undefined} />
       {realEmpty && <EmptyHint />}

@@ -1119,8 +1119,15 @@ test('dashboard: hovering shows exact values, the period changes the numbers, an
   // keyboard: focus the chart and scrub with the arrow keys
   await page.locator('.trend-svg').focus(); await page.waitForTimeout(250); await page.keyboard.press('ArrowLeft'); await expect(page.locator('.viz-tip')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.viz-tip')).toHaveCount(0);
   // period selector re-draws and is reflected in the URL
-  await page.getByRole('tab', { name: '1 year' }).click(); await expect(page).toHaveURL(/range=1y/); await expect(page.locator('.trend-svg')).toBeVisible();
-  await page.getByRole('tab', { name: '7 days' }).click(); await expect(page).toHaveURL(/range=7d/);
+  await page.getByRole('tab', { name: '12 months' }).click(); await expect(page).toHaveURL(/range=1y/); await expect(page.locator('.trend-svg')).toBeVisible();
+  await page.getByRole('tab', { name: 'Week' }).click(); await expect(page).toHaveURL(/range=7d/);
+  // "Day": pick a date; the numbers are for that day against the day before, the charts run per day over the fortnight that ends on it
+  await page.getByRole('tab', { name: 'Day' }).click(); await expect(page).toHaveURL(/range=day/); const dateBox = page.getByLabel('Show one day'); await expect(dateBox).toBeVisible();
+  const threeAgo = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10); await dateBox.fill(threeAgo); await expect(page).toHaveURL(new RegExp(`date=${threeAgo}`)); await expect(page.locator('.trend-svg')).toBeVisible();
+  await expect(page.getByText(/in the previous day/).first()).toBeVisible(); await expect(page.getByText(/^On 20\d\d-\d\d-\d\d$/)).toBeVisible();
+  // the six periods are the same on every chart page: the Slate's productivity charts offer them too
+  await page.goto('/slate'); await page.getByRole('button', { name: /Dashboard/ }).first().click(); const per = page.getByRole('group', { name: 'Period' }); for (const n of ['Day', 'Week', 'Month', 'Quarter', '6 months', '12 months']) await expect(per.getByRole('button', { name: n })).toBeVisible();
+  await per.getByRole('button', { name: '12 months' }).click(); await expect(page.locator('.trend-svg').first()).toBeVisible(); await per.getByRole('button', { name: 'Day' }).click(); await expect(page.locator('.trend-svg').first()).toBeVisible();
 });
 
 test('dashboard: with real records every chart is drawn — and there is no sample-data switch any more', async ({ page }) => {
@@ -1278,7 +1285,7 @@ test('The Slate: productivity trends render from real completions', async ({ pag
   await openMenu(page, 'The Slate'); await page.getByRole('button', { name: /^Dashboard/ }).click(); await expect(page.getByRole('dialog', { name: 'Slate dashboard' })).toBeVisible();
   await expect(page.getByText('Productivity trends')).toBeVisible(); await expect(page.locator('.trend-svg')).toBeVisible(); await expect(page.getByText('Completion rate')).toBeVisible();
   await expect(page.getByText('Effort mix')).toBeVisible(); await expect(page.getByText('Consistency')).toBeVisible();
-  await page.getByRole('button', { name: '7 days' }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
+  await page.getByRole('button', { name: 'Week' }).click(); await expect(page.locator('.trend-svg')).toBeVisible();
 });
 
 test('calendar: drag moves a task, resizing stores the real duration and keeps the estimate', async ({ page }) => {

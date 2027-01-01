@@ -29,14 +29,15 @@ export function PeriodTip({ title, def, cmp, today, days, unit = '', rows, foot 
 
 export const FILTER_NAMES: Record<keyof DashFilter, string> = { state: 'Status', urgency: 'Priority', location: 'Location', company: 'Company', level: 'Level', status: 'Candidate status', source: 'Source' };
 /** The single row above the charts: period, and the chips for whatever the charts are currently focused on. */
-export function DashBar({ range, onRange, filter, labelFor, onClear, onRemove, extra }: {
-  range: RangeKey; onRange: (r: RangeKey) => void; filter: DashFilter; labelFor: (k: keyof DashFilter, v: string) => string; onClear: () => void; onRemove: (k: keyof DashFilter) => void; extra?: ReactNode;
+export function DashBar({ range, onRange, date, onDate, filter, labelFor, onClear, onRemove, extra }: {
+  range: RangeKey; onRange: (r: RangeKey) => void; /** the chosen date for "Day" (empty = today) */ date?: string; onDate?: (d: string) => void; filter: DashFilter; labelFor: (k: keyof DashFilter, v: string) => string; onClear: () => void; onRemove: (k: keyof DashFilter) => void; extra?: ReactNode;
 }) {
   const active = (Object.keys(filter) as (keyof DashFilter)[]).filter((k) => filter[k]);
   return (
     <div className="dash-bar" role="toolbar" aria-label="Dashboard controls">
       <span className="lbl">Period</span>
       <Seg value={range} onChange={onRange} options={RANGES.map((r) => ({ value: r.key, label: r.label }))} />
+      {range === 'day' && onDate && <label className="row gap-s small"><span className="muted">Date</span><input type="date" className="input" style={{ height: 34, width: 150 }} aria-label="Show one day" value={date ?? ''} onChange={(e) => onDate(e.target.value)} /></label>}
       {active.length > 0 && <div className="fchips" aria-label="Charts are focused on">
         {active.map((k) => <span className="fchip" key={k}>{FILTER_NAMES[k]}: {labelFor(k, String(filter[k]))}<button type="button" aria-label={`Remove ${FILTER_NAMES[k]} focus`} onClick={() => onRemove(k)}>×</button></span>)}
         {active.length > 1 && <button type="button" className="btn sm ghost" onClick={onClear}>Clear all</button>}

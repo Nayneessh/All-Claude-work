@@ -2,21 +2,21 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ACTIVITY_GROUPS, candidateStats, funnelSteps, rejectDropStats, summarizeActivity, upcomingJoiners, type ActivityRangeKey } from '../../domain/analytics';
 import { activityGrid, candidateInsights, candidateLocationStats, candidateNames, candidateStatusMix, computeFunnel, countBy, countByBucket, eventDays, eventNames, foldTop, locKey, normKey, scoped, sourceStats, without, funnelLeak,
-  type DashFilter, type Insight, type NameItem, type RangeKey } from '../../domain/dash';
+  type DashFilter, type Insight, type NameItem, type RangeKey, vsLabel } from '../../domain/dash';
 import { fmtDateShort } from '../../lib/time';
 import { ChartCard, Columns, Delta, Donut, Funnel, Heat, HBars, StatTile, TipBody, TipRow, Trend } from '../../ui/viz';
 import { ENTITY, GroupTitle, metric, PeriodTip, toggleDim } from './common';
 import { TopRow } from './TopRow';
 import type { DashCtx } from './useDash';
 
-const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
+const ACT_RANGE: Record<RangeKey, ActivityRangeKey> = { day: '1w', '7d': '1w', '30d': '30d', '90d': '3m', '6m': '6m', '1y': '1y' };
 const CAND_GROUPS = ['candidates', 'movement', 'interviews', 'comments', 'documents'];
 const VIZ = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)', 'var(--viz-6)'];
 const SERIES = [{ key: 'candidates', label: 'Candidates added' }, { key: 'selected', label: 'Selections' }, { key: 'offered', label: 'Offers' }, { key: 'joined', label: 'Joinings' }, { key: 'rejected', label: 'Rejections' }] as const;
 
 export function CandidatesTab({ ctx, filter, setFilter }: { ctx: DashCtx; filter: DashFilter; setFilter: (f: DashFilter | ((p: DashFilter) => DashFilter)) => void }) {
   const nav = useNavigate(); const { data, mcs, today, tz, days, buckets, inactivityDays, stages, range } = ctx;
-  const vs = days <= 31 ? `${days} days` : range === '90d' ? '3 months' : range === '6m' ? '6 months' : 'year';
+  const vs = vsLabel(range, days);
   const drill = (to: string) => nav(to);
   const [hidden, setHidden] = useState<Set<string>>(new Set()); const pick = (k: keyof DashFilter, v: string) => setFilter((f) => toggleDim(f, k, v));
   const full = useMemo(() => scoped(data, mcs, filter), [data, mcs, filter]); const ev = useMemo(() => eventDays(full, tz), [full, tz]);
