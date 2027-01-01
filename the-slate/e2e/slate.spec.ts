@@ -988,7 +988,7 @@ test('dashboard: hovering shows exact values, the period changes the numbers, an
   const threeAgo = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10); await dateBox.fill(threeAgo); await expect(page).toHaveURL(new RegExp(`date=${threeAgo}`)); await expect(page.locator('.trend-svg')).toBeVisible();
   await expect(page.getByText(/in the previous day/).first()).toBeVisible(); await expect(page.getByText(/^On 20\d\d-\d\d-\d\d$/)).toBeVisible();
   // the six periods are the same on every chart page: the Slate's productivity charts offer them too
-  await page.goto('/slate'); await page.getByRole('button', { name: /Dashboard/ }).first().click(); const per = page.getByRole('group', { name: 'Period' }); for (const n of ['Day', 'Week', 'Month', 'Quarter', '6 months', '12 months']) await expect(per.getByRole('button', { name: n })).toBeVisible();
+  await page.goto('/slate'); await page.getByRole('button', { name: /Dashboard/ }).first().click(); const per = page.getByRole('group', { name: 'Period' }); for (const n of ['Day', 'Week', 'Month', 'Quarter', '6 months', '12 months']) await expect(per.getByRole('button', { name: n, exact: true })).toBeVisible();
   await per.getByRole('button', { name: '12 months' }).click(); await expect(page.locator('.trend-svg').first()).toBeVisible(); await per.getByRole('button', { name: 'Day' }).click(); await expect(page.locator('.trend-svg').first()).toBeVisible();
 });
 
