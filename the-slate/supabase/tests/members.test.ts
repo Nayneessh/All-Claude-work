@@ -211,3 +211,23 @@ describe('assigning a mandate to a recruiter', () => {
     await rpc(A, `select public.slate_assign_mandate($1, null)`, [mandate]);
   });
 });
+
+describe('what the assistant has learned', () => {
+  it('each person keeps their own notes; another account, and the owner vs a recruiter, never read each other\'s', async () => {
+    await rpc(A, `insert into public.ai_memory (kind, text) values ('preference', 'Always write offers as 75 percent fixed and 25 percent variable')`); await rpc(M, `insert into public.ai_memory (text) values ('Keep messages under 60 words')`);
+    expect(await count(A, 'ai_memory')).toBe(1); expect(await count(M, 'ai_memory')).toBe(1); expect(await count(B, 'ai_memory')).toBe(0);
+    expect((await rpc<{ text: string }>(A, `select text from public.ai_memory`))[0].text).toMatch(/75 percent fixed/);
+  });
+  it('a note cannot be written for someone else, is trimmed, must be a real sentence, and can be deleted only by its owner', async () => {
+    expect((await failure(rpc(M, `insert into public.ai_memory (user_id, text) values ('${A}', 'forged note for the owner')`)))?.message ?? '').toMatch(/row-level|violat/i);
+    expect((await failure(rpc(A, `insert into public.ai_memory (text) values ('no')`)))?.message ?? '').toMatch(/check|violat/i);
+    await rpc(A, `insert into public.ai_memory (text) values ('   padded note   ')`); expect((await rpc<{ text: string }>(A, `select text from public.ai_memory where text like '%padded%'`))[0].text).toBe('padded note');
+    await rpc(M, `delete from public.ai_memory where text like '%padded%'`); expect(await count(A, 'ai_memory', `text like '%padded%'`)).toBe(1);
+    await rpc(A, `delete from public.ai_memory where text like '%padded%'`); expect(await count(A, 'ai_memory', `text like '%padded%'`)).toBe(0);
+  });
+  it('at most 100 notes each, and an update is not possible (a note is replaced, not edited in place)', async () => {
+    await rpc(B, `insert into public.ai_memory (text) select 'note number ' || g from generate_series(1, 100) g`); expect(await count(B, 'ai_memory')).toBe(100);
+    expect((await failure(rpc(B, `insert into public.ai_memory (text) values ('one too many')`)))?.message ?? '').toMatch(/100 notes/);
+    expect((await failure(rpc(B, `update public.ai_memory set text = 'changed'`)))?.message ?? '').toMatch(/permission|denied/i);
+  });
+});
