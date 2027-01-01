@@ -9,6 +9,7 @@ import type { PipelineRow, StatusHistory } from '../../domain/types';
 import { fmtDate, fmtDateTime, fmtDateShort } from '../../lib/time';
 import { initials, maskEmail, maskMoney, maskPhone } from '../../lib/format';
 import { validateDocument } from '../../lib/storage';
+import { isImageFile } from '../../lib/seeing';
 import { Chip, Empty, ErrorBox, Field, Icon, Loading, Section, Select, Tabs, TextArea, TextInput } from '../../ui/kit';
 import { useConfirm } from '../../ui/Confirm';
 import { DeleteDialog, type DeleteSpec } from '../../ui/DeleteDialog';
@@ -84,9 +85,9 @@ export default function CandidateProfile() {
   }
 
   async function upload(f: File | undefined) {
-    if (!f) return; const bad = validateDocument(f); const target = primary;
+    if (!f) return; const bad = isImageFile(f) ? (f.size > 10 * 1024 * 1024 ? 'The file is larger than 10 MB.' : f.size === 0 ? 'The file is empty.' : null) : validateDocument(f); const target = primary;
     if (bad || !target) { await run(async () => { throw new Error(bad ?? 'Associate the candidate with a mandate before uploading a CV.'); }); return; }
-    const { readText } = await import('../../lib/cvImport'); const t = await readText(f); // read on this device, so the CV can be scored against job descriptions
+    const { readText } = await import('../../lib/cvImport'); const t = await readText(f, { images: true }); // read on this device, so the CV can be scored against job descriptions
     const id = await run(() => api.uploadCv(c!.id, target.mandate_id, dataUid!, f, t.ok ? t.text : null), { success: 'CV uploaded', invalidate: [...refresh, ['cv-latest'], ['cv-ids']] }); if (fileRef.current) fileRef.current.value = '';
     if (id && t.ok) { await Promise.all([['ai'], ['cv-ids'], ['cv-latest']].map((k) => qc.invalidateQueries({ queryKey: k }))); toast.ok('CV saved. Open the AI read to read it against the job description.'); }
     else if (id && !t.ok) toast.warn(`${t.message} The CV is saved, but the AI cannot read it.`);
@@ -145,7 +146,7 @@ export default function CandidateProfile() {
             {rounds(r).length === 0 ? <div className="muted small">No interviews recorded.</div> : rounds(r).map((x, i) => <div key={i} className="row wrap card pad small"><b>{x.round}</b><Chip tone={x.status === 'cleared' ? 'green' : x.status === 'rejected' ? 'red' : undefined}>{x.status}</Chip><span className="muted">{x.date ? fmtDate(x.date) : ''} {x.time}</span><span className="dim grow">{[x.panel, x.mode].filter(Boolean).join(' · ')}{x.feedback && ` — ${x.feedback}`}</span>
               <button className="btn xs" onClick={() => setRound({ row: r, idx: i })}>Edit</button></div>)}</div>)}</div>)}
         {tab === 'documents' && (
-          <div className="stack"><div className="row"><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={15} /> Upload CV</button><span className="small muted">PDF or Word, max 10 MB, stored privately</span></div>
+          <div className="stack"><div className="row"><input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png" onChange={(e) => upload(e.target.files?.[0])} /><button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}><Icon n="upload" size={15} /> Upload CV</button><span className="small muted">PDF or Word, max 10 MB, stored privately</span></div>
             {(files.data ?? []).length === 0 ? <Empty title="No documents" /> : (files.data ?? []).map((d) => <div key={d.id} className="row card pad"><Icon n="file" /><div className="grow"><div className="bold trunc">{d.file_name}</div><div className="tiny muted">{fmtDateTime(d.created_at, settings.timezone)}</div></div>
               <button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path), '_blank', 'noopener'))}>View</button><button className="btn sm" onClick={() => run(async () => window.open(await api.cvUrl(d.path, d.file_name), '_blank', 'noopener'))}><Icon n="download" size={14} /></button>{!isMember && <button className="btn sm danger-ghost" onClick={() => removeCv(d)} aria-label={`Delete ${d.file_name}`} title="Delete this CV"><Icon n="trash" size={14} /></button>}</div>)}</div>)}
         {tab === 'checklist' && <CandidateChecklist candidateId={c.id} steps={steps.data ?? []} rows={rows} invalidate={refresh} onAddToMandate={() => setAssoc(true)} />}

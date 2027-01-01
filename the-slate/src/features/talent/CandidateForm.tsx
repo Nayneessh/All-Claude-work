@@ -132,7 +132,7 @@ export function CandidateForm({ candidate, presetMandateId, startInQuick, cv, on
       {tab === 'form' && (
         <div className="stack">
           {!editing && !cvFile && <div className="cv-drop small-drop" role="region" aria-label="Fill the form from a CV"><div className="cv-txt"><b>Have the CV?</b><span className="small muted">Upload it and the details are filled in for you to check. It is read on this device and saved with the candidate{f.mandate_id ? ' against this mandate' : ''}.</span></div>
-            <input ref={cvInput} type="file" hidden aria-label="Upload a CV to fill this form" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => fillFromCv(e.target.files?.[0])} />
+            <input ref={cvInput} type="file" hidden aria-label="Upload a CV to fill this form" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png" onChange={(e) => fillFromCv(e.target.files?.[0])} />
             <button type="button" className="btn" onClick={() => cvInput.current?.click()} disabled={readingCv}>{readingCv ? <><span className="spinner" /> Reading…</> : <><Icon n="upload" size={15} /> Upload a CV</>}</button></div>}
           {cvFile && <div className="cv-file" role="status"><Icon n="file" size={16} /><span className="trunc" style={{ maxWidth: 260 }}>{cvFile.name}</span><span className="muted tiny">{fmtBytes(cvFile.size)} · saved with the candidate</span><button type="button" className="btn xs" onClick={() => setCvFile(undefined)}>Don’t attach</button></div>}
           {cv?.note && <div className="banner warn" role="status">{cv.note}</div>}

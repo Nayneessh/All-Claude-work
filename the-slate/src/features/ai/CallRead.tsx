@@ -9,6 +9,7 @@ import { Chip, Icon, TextArea } from '../../ui/kit';
 import { useToast } from '../../ui/Toast';
 import { aiHealth, runAi } from './aiClient';
 import { deepRead, type Crit } from './deepRead';
+import { imageToDataUrl, IMAGE_ACCEPT, isImageFile, scanReaderOn, seeText } from '../../lib/seeing';
 
 
 type Undo = { candidateId: string; restore: Record<string, unknown>; set: Record<string, unknown> } | null;
@@ -47,6 +48,17 @@ export function CallRead({ candidate, mandate, jdDoc, criteria, ready }: { candi
     setStep(''); await fresh();
     if (ok) { setText(''); toast.ok(ai ? 'The call was read and the AI read is up to date' : 'The call was saved as a note'); }
   }
+  const pics = useRef<HTMLInputElement>(null); const [seeing, setSeeing] = useState(false);
+  /** Photos or screenshots of notes (handwriting, a WhatsApp chat): read by the AI into the box, for the recruiter to check before anything is saved. */
+  async function addPictures(list: FileList | null) {
+    const files = [...(list ?? [])].filter(isImageFile).slice(0, 4); if (pics.current) pics.current.value = ''; if (!files.length) return;
+    if (!scanReaderOn()) { toast.warn('Switch on “Read scans and photos with AI” in Settings first — a picture of notes is sent to the AI reader to be read.'); return; }
+    setSeeing(true);
+    const got = await run(async () => seeText(await Promise.all(files.map(imageToDataUrl)), 'notes'));
+    setSeeing(false); if (!got) return;
+    if (got.unreadable) { toast.warn('Nothing legible could be read in that picture.'); return; }
+    setText((t) => `${t.trim() ? `${t.trim()}\n\n` : ''}${got.text}`); toast.ok(`Read ${files.length} picture${files.length === 1 ? '' : 's'} into the box — check it, then press the button`);
+  }
   async function revert() {
     const u = undo.current; if (!u) return;
     await run(async () => {
@@ -61,6 +73,7 @@ export function CallRead({ candidate, mandate, jdDoc, criteria, ready }: { candi
       <div className="ai-panel-h"><Icon n="phone" size={15} /> <b>After the call</b><span className="tiny muted"> · paste or type what was said — all of it is read</span></div>
       <TextArea rows={5} value={text} onChange={(e) => setText(e.target.value)} aria-label="What was said on the call" placeholder="The whole conversation, or your notes: what they said about notice, pay, why they would move, their scope, doubts…" />
       <div className="row wrap">
+        {ai && <><input ref={pics} type="file" hidden multiple accept={IMAGE_ACCEPT} aria-label="Add a photo or screenshot of the call notes" onChange={(e) => void addPictures(e.target.files)} /><button type="button" className="btn sm" onClick={() => pics.current?.click()} disabled={busy || seeing} title="A photo of handwritten notes or a screenshot of a chat; the AI reads it into the box">{seeing ? <><span className="spinner" /> Reading the picture…</> : <><Icon n="image" size={14} /> Add a photo</>}</button></>}
         <button type="button" className="btn primary sm" onClick={go} disabled={busy || text.trim().length < 20} title={ai ? 'Saves the call as a note, fills empty fields it finds, and updates the AI read (about two AI requests)' : 'Saves the call as a note'}>{busy ? <><span className="spinner" /> {step || 'Working…'}</> : ai ? 'Read the call and update' : 'Save the call'}</button>
         <span className="tiny muted">{ai ? 'It fills only fields that are empty, and shows you each one so you can undo it.' : 'The AI is off, so the call is saved as a note only.'}</span>
       </div>

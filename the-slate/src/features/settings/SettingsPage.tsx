@@ -13,6 +13,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { AiStatus } from '../ai/AiStatus';
 import { AiMemory } from '../ai/AiMemory';
 import { cvAiAvailable, cvAiEnabled, setCvAiEnabled } from '../../lib/cvAi';
+import { scanReaderOn, setScanReaderOn } from '../../lib/seeing';
 
 type Tab = 'prefs' | 'notify' | 'lists' | 'agencies' | 'data';
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'UTC'];
@@ -85,7 +86,7 @@ function Prefs() {
 }
 
 function CvReader() {
-  const [on, setOn] = useState(cvAiEnabled()); const [avail, setAvail] = useState<boolean | null>(null);
+  const [on, setOn] = useState(cvAiEnabled()); const [scan, setScan] = useState(scanReaderOn()); const [avail, setAvail] = useState<boolean | null>(null);
   useEffect(() => { let alive = true; void cvAiAvailable().then((a) => { if (alive) setAvail(a); }); return () => { alive = false; }; }, []);
   return (
     <Section title="CV reader">
@@ -93,6 +94,7 @@ function CvReader() {
         <p className="small muted" style={{ margin: 0 }}>Every CV is read on this device — the file and its text stay with you. It finds the name, phone, e-mail, current company, designation and location, and marks anything it is unsure of in amber.</p>
         <label className="check full"><input type="checkbox" checked={on && avail === true} disabled={avail !== true} onChange={(e) => { setOn(e.target.checked); setCvAiEnabled(e.target.checked); }} /><span><b>Double-check with the AI reader (optional)</b><span className="small muted"> — sends the text of each CV you upload to the AI service so it can confirm the current company, designation and location. Off by default; this device only.</span></span></label>
         {avail === false && <div className="small muted">The AI reader is not set up on this workspace yet (it needs an AI key on the server), so CVs are read on this device only.</div>}
+        <label className="check full"><input type="checkbox" checked={scan && avail === true} disabled={avail !== true} onChange={(e) => { setScan(e.target.checked); setScanReaderOn(e.target.checked); }} /><span><b>Read scans and photos with AI</b> <span className="muted small">(optional, this device only)</span><br /><span className="small muted">A scanned CV, a photo or screenshot of a CV, or a photo of your call notes has no text for this device to read. With this on, the picture of the page is sent once to the AI reader and the text it finds is used like any typed text. The picture shows the person's name, phone and e-mail, and nothing can be removed from a picture first — so it stays off until you turn it on.</span></span></label>
       </div>
     </Section>
   );

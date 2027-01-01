@@ -135,5 +135,5 @@
 
 /* ---- the page is white everywhere a screen is white: menu, top bar, dialogs, drawers ---- */
 :root[data-theme="light"] .nav { background: #FFFFFF; }
-:root[data-theme="light"] :is(.ai-panel, .ai-hero, .ai-stand, .ai-mini, .ai-jd-hero, .ai-tab, .ai-fact, .ai-bar-row) { background: #FFFFFF; }
+:root[data-theme="light"] :is(.ai-panel, .ai-hero, .ai-stand, .ai-mini, .ai-jd-hero, .ai-tab, .ai-fact, .ai-bar-row, .ai-gut) { background: #FFFFFF; }
 :root[data-theme="light"] .ai-tab.on { background: var(--gold-bg); }

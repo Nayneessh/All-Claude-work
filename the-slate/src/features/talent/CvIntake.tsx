@@ -3,7 +3,7 @@ import { useToast } from '../../ui/Toast';
 import { BulkCv, BULK_MAX } from './BulkCv';
 import { CandidateForm, type CvImport } from './CandidateForm';
 
-export const CV_ACCEPT = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const CV_ACCEPT = '.pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png'; // a photo or scan of a CV is welcome; it is read by the AI when that is switched on in Settings
 
 /**
  * Uploading CVs to create candidates, shared by the Talent Pool and a mandate page.

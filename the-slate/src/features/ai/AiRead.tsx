@@ -1,3 +1,4 @@
+import { STANCE } from './gut';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CallGuide, FitReading } from '../../../supabase/functions/slate-ai/logic';
 import { Chip, Icon } from '../../ui/kit';
@@ -103,6 +104,11 @@ export function FitReadingView({ r, who, quote }: { r: FitReading; who: string; 
       {r.capped && <div className="banner warn small">Held down: {r.capped}.</div>}
       {r.disagreement && <div className="banner warn small">The AI’s overall impression ({r.holistic_score}) and its checked rubric ({r.rubric_score}) are far apart — read the criteria before relying on either.</div>}
       <p className="ai-summary">{r.summary}</p>
+      {r.gut && <div className={`ai-gut ${STANCE[r.gut.stance].tone}`} data-testid="ai-gut" role="group" aria-label="The partner's read">
+        <div className="ai-gut-h"><span className="ai-gut-i"><Icon n={STANCE[r.gut.stance].icon} size={18} /></span><span><b data-testid="ai-gut-stance">{STANCE[r.gut.stance].word}</b><em>{STANCE[r.gut.stance].means}</em></span><span className="tiny muted ai-gut-note">the partner's read — a judgement, not part of the score</span></div>
+        <div className="ai-gut-line">{r.gut.line}</div>
+        {(r.gut.client_view || r.gut.change_my_mind) && <div className="ai-gut-two">{r.gut.client_view && <div><span className="tiny muted"><Icon n="eye" size={12} /> How the client will see them</span><div className="small">{r.gut.client_view}</div></div>}{r.gut.change_my_mind && <div><span className="tiny muted"><Icon n="bulb" size={12} /> What would change my mind</span><div className="small">{r.gut.change_my_mind}</div></div>}</div>}
+      </div>}
       <div className="ai-grid2">
         <section className="ai-panel"><div className="ai-panel-h"><Icon n="list" size={15} /> <b>Verdicts</b></div><VerdictMix criteria={r.criteria} />
           <div className="tiny muted ai-conf" data-testid="ai-confidence-note">{r.confidence_note ?? 'Confidence is how well the evidence supports this read — not how good the candidate is.'}</div></section>

@@ -1,3 +1,4 @@
+import { STANCE } from '../ai/gut';
 import type { FitReading } from '../../../supabase/functions/slate-ai/logic';
 import { buildReportPdf, type Block, type Tone } from '../../lib/reportPdf';
 import { slug } from '../../lib/scorecard/save';
@@ -41,6 +42,7 @@ export function aiBlocks(r: FitReading, o: AiOpts): Block[] {
     { t: 'h', text: 'In brief' }, { t: 'p', text: clip(r.summary, 900) },
   ];
   if (r.capped) b.push({ t: 'p', text: `Held down: ${r.capped}.`, muted: true });
+  if (r.gut) b.push({ t: 'h', text: `Partner's read: ${STANCE[r.gut.stance].word}` }, { t: 'p', text: clip(r.gut.line, 300) }, ...(r.gut.client_view ? [{ t: 'p' as const, muted: true, text: `The client will see: ${clip(r.gut.client_view, 240)}` }] : []), ...(r.gut.change_my_mind ? [{ t: 'p' as const, muted: true, text: `What would change my mind: ${clip(r.gut.change_my_mind, 240)}` }] : []));
   b.push({ t: 'gap' }, { t: 'p', muted: true, text: `★ marks a must-have. The score is worked out by code from criteria that each carry a quote checked against the CV${(r.from_call ?? 0) > 0 ? ' or the recruiter\'s call notes' : ''}; a quote that is not really there cannot raise it. It is an informed opinion, not a decision.` });
   return b;
 }

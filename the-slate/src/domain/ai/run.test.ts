@@ -211,3 +211,32 @@ describe('the extract task: only facts whose quote is really in the text, only f
   });
   it('needs some text and at least one field to look for', () => { expect(checkRequest({ task: 'extract', payload: { callNotes: ['short'], want: ['notice_period'] } })).toEqual({ ok: false, error: 'text_too_short' }); expect(checkRequest({ task: 'extract', payload: { callNotes: [notes], want: [] } })).toEqual({ ok: false, error: 'text_too_short' }); });
 });
+
+describe('the see task: pictures in, text out — only by a model that can look, never guessed', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const models = { data: [{ id: 'meta/text-only:free', context_length: 100_000, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text'], output_modalities: ['text'] } }, { id: 'nvidia/nemotron-3.5-super-vl:free', context_length: 128_000, pricing: { prompt: '0', completion: '0' }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } }, { id: 'paid/vision', context_length: 100_000, pricing: { prompt: '0.001', completion: '0.002' }, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } }] };
+  const mk = (answer: string) => { const calls: Call[] = []; const fetch = (async (url: string, init: RequestInit & { body?: string }) => { calls.push({ url: String(url), init }); if (String(url).endsWith('/models')) return new Response(JSON.stringify(models)); return new Response(JSON.stringify({ choices: [{ message: { content: answer } }], model: 'nvidia/nemotron-3.5-super-vl:free' })); }) as unknown as typeof globalThis.fetch; return { deps: { fetch, sleep: noWait } as Deps, calls, chat: () => calls.filter((c) => c.url.endsWith('/chat/completions')) }; };
+  it('asks only a free model that can see, with the pictures as image parts, and returns the text as written', async () => {
+    const f = mk('Asha Rao\nHead of Operations, Acme Steel\n2019 - Present'); const r = await runTask(env, f.deps, 'see', { images: [PNG, PNG], purpose: 'cv' });
+    expect(r.ok).toBe(true); if (!r.ok) return; expect(r.result).toEqual({ text: 'Asha Rao\nHead of Operations, Acme Steel\n2019 - Present', unreadable: false, pages: 2 });
+    const sent = JSON.parse(f.chat()[0].init.body as string); expect(sent.models).toEqual(['nvidia/nemotron-3.5-super-vl:free']); expect(sent.response_format).toBeUndefined();
+    const parts = sent.messages[1].content as { type: string; image_url?: { url: string } }[]; expect(parts.map((p) => p.type)).toEqual(['text', 'image_url', 'image_url']); expect(parts[1].image_url!.url).toBe(PNG); expect(sent.messages[0].content).toMatch(/Transcribe|transcriber/i);
+  });
+  it('a page with nothing legible comes back as unreadable, with no text for anything to build on', async () => {
+    const r = await runTask(env, mk('UNREADABLE').deps, 'see', { images: [PNG] }); expect(r.ok && r.result).toEqual({ text: '', unreadable: true, pages: 1 });
+    const r2 = await runTask(env, mk('[illegible] [illegible]').deps, 'see', { images: [PNG] }); expect(r2.ok && (r2.result as { unreadable: boolean }).unreadable).toBe(true);
+  });
+  it('with no model that can see it says so instead of asking a text model to invent the page; Claude as provider is refused plainly', async () => {
+    const none = { deps: { fetch: (async () => new Response(JSON.stringify({ data: [models.data[0]] }))) as unknown as typeof globalThis.fetch, sleep: noWait } as Deps };
+    const r = await runTask(env, none.deps, 'see', { images: [PNG] }); expect(r).toMatchObject({ ok: false, code: 'no_vision' });
+    const c = await runTask({ provider: 'anthropic', dataCollection: 'allow' }, { fetch: (async () => new Response('{}')) as unknown as typeof globalThis.fetch }, 'see', { images: [PNG] }); expect(c).toMatchObject({ ok: false, code: 'no_vision' });
+  });
+  it('the request is checked: pictures needed, at most four, real image data URLs only, and not enormous', () => {
+    expect(checkRequest({ task: 'see', payload: {} })).toEqual({ ok: false, error: 'image_missing' });
+    expect(checkRequest({ task: 'see', payload: { images: [PNG, PNG, PNG, PNG, PNG] } })).toEqual({ ok: false, error: 'too_many_images' });
+    expect(checkRequest({ task: 'see', payload: { images: ['https://evil.example/x.png'] } })).toEqual({ ok: false, error: 'image_invalid' });
+    expect(checkRequest({ task: 'see', payload: { images: ['data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='] } })).toEqual({ ok: false, error: 'image_invalid' });
+    expect(checkRequest({ task: 'see', payload: { images: ['data:image/png;base64,' + 'A'.repeat(2_700_000)] } })).toEqual({ ok: false, error: 'image_invalid' });
+    expect(checkRequest({ task: 'see', payload: { images: [PNG], purpose: 'notes' } })).toMatchObject({ ok: true, payload: { purpose: 'notes' } });
+  });
+});

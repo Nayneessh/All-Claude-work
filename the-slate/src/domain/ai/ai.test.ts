@@ -205,3 +205,27 @@ describe('confidence is how well the evidence supports the read — not how good
     expect(r.value.model_confidence).toBe('high'); expect(r.value.confidence).toBe('low'); expect(r.value.confidence_note).toMatch(/0 of 4 criteria settled/);
   });
 });
+
+describe('the partner\'s gut read', () => {
+  const base = { verdict: 'good', holistic_score: 70, confidence: 'medium', summary: 'x', criteria: [1, 2, 3, 4].map((i) => ({ criterion: `c${i}`, importance: 'important', verdict: 'unclear', evidence: '', note: '' })) };
+  it('is kept when it has a real line, with the stance limited to the four allowed and the rest as text', async () => {
+    const { checkFit } = await import('../../../supabase/functions/slate-ai/logic');
+    const r = checkFit({ ...base, gut: { stance: 'put_forward', line: 'A builder who has done this before; I would send her today.', client_view: 'Credible in five minutes.', change_my_mind: 'If the scale was a team of ten, not a plant.' } }, 'cv text long enough to count');
+    expect(r.ok && r.value.gut).toEqual({ stance: 'put_forward', line: 'A builder who has done this before; I would send her today.', client_view: 'Credible in five minutes.', change_my_mind: 'If the scale was a team of ten, not a plant.' });
+    const odd = checkFit({ ...base, gut: { stance: 'definitely!!', line: 'Not sure yet.' } }, 'cv'); expect(odd.ok && odd.value.gut).toMatchObject({ stance: 'probe_first', line: 'Not sure yet.', client_view: '', change_my_mind: '' });
+  });
+  it('is left out when there is no line, and never changes the score or the band', async () => {
+    const { checkFit } = await import('../../../supabase/functions/slate-ai/logic');
+    const none = checkFit({ ...base, gut: { stance: 'pass', line: '' } }, 'cv'); const withGut = checkFit({ ...base, gut: { stance: 'pass', line: 'No.' } }, 'cv'); const without = checkFit(base, 'cv');
+    expect(none.ok && none.value.gut).toBeUndefined(); expect(withGut.ok && without.ok && [withGut.value.rubric_score, withGut.value.band]).toEqual(without.ok && [without.value.rubric_score, without.value.band]);
+  });
+});
+
+describe('free models that can look at pictures', () => {
+  it('picks free, image-in models, nemotron vision first, and never a text-only or paid one', async () => {
+    const { pickVisionModels } = await import('../../../supabase/functions/slate-ai/logic');
+    const m = (id: string, input: string[], price = '0') => ({ id, context_length: 128_000, pricing: { prompt: price, completion: price }, architecture: { input_modalities: input, output_modalities: ['text'] } });
+    expect(pickVisionModels([m('google/gemma-4-31b:free', ['text', 'image']), m('nvidia/nemotron-3.5-super-vl:free', ['text', 'image']), m('x/text-only:free', ['text']), m('y/vision', ['text', 'image'], '0.01'), m('z/qwen3-vl-8b:free', ['text', 'image'])])).toEqual(['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b:free', 'z/qwen3-vl-8b:free']);
+  });
+});
+

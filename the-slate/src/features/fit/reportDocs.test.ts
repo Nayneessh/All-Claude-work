@@ -42,4 +42,10 @@ describe('the report you send with a candidate', () => {
     const old = { ...reading() } as Partial<FitReading>; delete old.confidence_note; delete old.from_call; delete old.settled; delete old.model_confidence;
     expect(() => aiBlocks({ ...(old as FitReading) }, { who: 'X', mandate: 'Y' })).not.toThrow();
   });
+  it('carries the partner\'s read as a short judgement after the summary — and leaves the first blocks where they were', () => {
+    const blocks = aiBlocks(reading({ gut: { stance: 'probe_first', line: 'A builder, but the scale may be a level too small; worth a call before the client sees it.', client_view: 'Credible, slightly junior.', change_my_mind: 'If the plant was the whole site, not one unit.' } }), { who: 'D', mandate: 'M' });
+    expect(blocks.slice(0, 6).map((b) => b.t)).toEqual(['title', 'tiles', 'visual', 'cols', 'h', 'p']); const h = blocks.find((b) => b.t === 'h' && /Partner/.test(b.text)); expect(h && h.t === 'h' && h.text).toBe("Partner's read: Probe first");
+    const text = JSON.stringify(blocks); expect(text).toMatch(/worth a call before the client sees it/); expect(text).toMatch(/The client will see: Credible/); expect(text).toMatch(/What would change my mind: If the plant/);
+    expect(JSON.stringify(aiBlocks(reading(), { who: 'D', mandate: 'M' }))).not.toMatch(/Partner/); // an older read has none
+  });
 });

@@ -2,7 +2,7 @@
 // documents, lets the model correct itself once, and returns a result the app can trust. All network access goes through `deps`, so every path is
 // unit-tested with stand-ins (src/domain/ai/run.test.ts). No secrets are read here: the caller passes them in.
 import { checkChat, MAX_FACTS, MAX_QUESTION, MAX_TURN, type ChatPlan } from './chat.ts';
-import { buildPrompt, callNotesText, checkCall, checkExtract, checkFit, checkJd, EXTRACT_KEYS, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task, type Extraction, type WebAnswer } from './logic.ts';
+import { buildPrompt, callNotesText, checkCall, checkExtract, checkFit, checkJd, EXTRACT_KEYS, extractJson, MAX_DOC_CHARS, MAX_NOTES_CHARS, mergeJd, pickFreeModels, pickVisionModels, repairPrompt, seen, TASKS, type Importance, type JdReading, type ModelInfo, type Payload, type Result, type Task, type Extraction, type SeenText, type WebAnswer } from './logic.ts';
 
 export interface Env { provider: 'openrouter' | 'anthropic'; openrouterKey?: string; models?: string[]; dataCollection: 'allow' | 'deny'; origin?: string }
 export interface Msg { role: 'user' | 'assistant'; content: string }
@@ -47,6 +47,13 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
     p.history = Array.isArray(b.history) ? b.history.filter(isObj).filter((h) => (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim()).slice(-8).map((h) => ({ role: h.role as 'user' | 'assistant', content: clip(h.content, MAX_TURN) })) : [];
     if (!p.question) return { ok: false, error: 'question_missing' };
   }
+  if (task === 'see') {
+    const imgs = Array.isArray(b.images) ? b.images.filter((x): x is string => typeof x === 'string') : [];
+    if (!imgs.length) return { ok: false, error: 'image_missing' }; if (imgs.length > 4) return { ok: false, error: 'too_many_images' };
+    const okImg = (s: string) => /^data:image\/(jpeg|png|webp);base64,/.test(s) && s.length < 2_600_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(s.slice(s.indexOf(',') + 1));
+    if (!imgs.every(okImg) || imgs.reduce((n, s) => n + s.length, 0) > 7_000_000) return { ok: false, error: 'image_invalid' };
+    p.images = imgs; p.purpose = b.purpose === 'notes' || b.purpose === 'jd' ? b.purpose : 'cv';
+  }
   if (task === 'web') { p.question = typeof b.question === 'string' ? b.question.trim().slice(0, 2000) : ''; if (!p.question) return { ok: false, error: 'question_missing' }; }
   if (task === 'extract' && ((p.callNotes ?? []).join('').trim().length < 40 || !(p.want ?? []).length)) return { ok: false, error: 'text_too_short' };
   if (task === 'jd' && (p.jdText ?? '').trim().length < 80) return { ok: false, error: 'jd_too_short' };
@@ -63,7 +70,7 @@ export function checkRequest(body: unknown): { ok: true; task: Task; payload: Pa
 let discovered: { at: number; ids: string[]; /** each listed model's context window, in tokens */ ctx: Record<string, number> } | null = null;
 const dead = new Map<string, number>(); // free models that just failed ("not found", an empty answer, an unusable one): left out for a while
 const markDead = (m: string | undefined, until: number) => { if (m && m !== 'openrouter/free') dead.set(m, until); };
-export const resetDiscovery = () => { discovered = null; dead.clear(); };
+export const resetDiscovery = () => { discovered = null; visionFound = null; dead.clear(); };
 const sleepDefault = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The free models in order of preference: the owner's own list if set, otherwise the live free list from OpenRouter, ranked (remembered for 6 hours). */
 export async function freeModels(env: Env, deps: Deps): Promise<string[]> {
@@ -84,6 +91,16 @@ export async function chainFor(env: Env, deps: Deps, attempt: number, needTokens
   const pick = alive.slice(0, 2).filter((m) => m !== 'openrouter/free'); // a model that failed has just been left out, so the same call picks the next ones
   if (big) { if (!pick.length) throw new AiError('too_long', 'This is longer than the AI can read in one go.', 400); return pick; }
   return attempt >= 2 || !pick.length ? ['openrouter/free'] : [...pick, 'openrouter/free'];
+}
+
+let visionFound: { at: number; ids: string[] } | null = null;
+/** The free models that can look at pictures (remembered for 6 hours). The owner's own list is used as given. */
+export async function visionModels(env: Env, deps: Deps): Promise<string[]> {
+  if (env.models?.length) return env.models.slice(0, 3);
+  const now = (deps.now ?? Date.now)(); if (visionFound && now - visionFound.at < 6 * 3_600_000 && visionFound.ids.length) return visionFound.ids.filter((m) => (dead.get(m) ?? 0) < now);
+  let ids: string[] = [];
+  try { const r = await deps.fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(8000) }); if (r.ok) ids = pickVisionModels(((await r.json()) as { data?: ModelInfo[] }).data ?? [], 3); } catch { /* none found */ }
+  visionFound = { at: now, ids }; return ids.filter((m) => (dead.get(m) ?? 0) < now);
 }
 
 const asNumber = (v: unknown): number | undefined => (typeof v === 'number' ? v : Number(v) || undefined);
@@ -177,6 +194,17 @@ export async function runTask(env: Env, deps: Deps, task: Task, payload: Payload
       }
       const text = got.text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 6000); if (!text) throw new AiError('upstream', 'The model sent an empty answer.', 502);
       return { ok: true, task, result: { reply: text, tools: [], sources: searched ? (got.cited ?? []).slice(0, 6) : [], searched: searched && (got.cited?.length ?? 0) > 0 } satisfies WebAnswer, meta: { provider: env.provider, model: got.model, unverified: 0, repaired: false, usage: got.usage } };
+    }
+    if (task === 'see') { // pictures in, text out: only a model that can see is asked; the text is then used like any typed document (and read by the same checked readers)
+      if (env.provider === 'anthropic') throw new AiError('no_vision', 'Reading pictures needs the OpenRouter key on the server.', 503);
+      const { system, user, maxTokens } = buildPrompt(task, payload); const left = deadline - now(); if (left < 20_000) throw new AiError('timeout', 'The AI took too long. Try again.', 504);
+      const models = await visionModels(env, deps); if (!models.length) throw new AiError('no_vision', 'No free model that can read pictures is available right now. Try again later.', 503);
+      const parts = [{ type: 'text', text: user }, ...(payload.images ?? []).map((url) => ({ type: 'image_url', image_url: { url } }))];
+      let got: Awaited<ReturnType<typeof openrouterOnce>>;
+      try { got = await openrouterOnce(env, deps, models, system, [{ role: 'user', content: parts as unknown as string }], maxTokens, Math.min(100_000, left - 3000), { json: false }); }
+      catch (e) { if (e instanceof AiError && e.opts.retryable && !env.models?.length) markDead(e.opts.model ?? models[0], now() + 600_000); throw e; }
+      const txt = got.text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim().slice(0, 80_000); const unreadable = /^UNREADABLE\.?$/i.test(txt) || txt.replace(/\s|\[illegible\]/gi, '').length < 20;
+      return { ok: true, task, result: { text: unreadable ? '' : txt, unreadable, pages: payload.images?.length ?? 0 } satisfies SeenText, meta: { provider: env.provider, model: got.model, unverified: 0, repaired: false, usage: got.usage } };
     }
     if (task === 'extract') {
       const notes = callNotesText(payload); const want = payload.want ?? [];
