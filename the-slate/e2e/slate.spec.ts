@@ -778,7 +778,7 @@ test('mandate page: upload CVs right there (the mandate carries through), update
   test.setTimeout(300_000);
   const db = await dbClient(); const lo = T.toLowerCase(); const TM = TA + "M";
   const { data: mid, error } = await db.rpc('slate_save_mandate', { p: { title: 'Chief Financial Officer', company: `${T} PageCo`, location: 'Mumbai', level: 'CXO / C-suite', budget: '2.5 crore' } }); expect(error).toBeNull();
-  const aiCalls: string[] = []; await page.route('**/functions/v1/slate-ai', (route) => { aiCalls.push('slate-ai'); return route.continue(); }); // a CV upload must never start an AI read by itself
+  const aiCalls: string[] = []; await page.route('**/functions/v1/slate-ai', (route) => { if (route.request().method() === 'POST') aiCalls.push('slate-ai'); return route.continue(); }); // the health check (GET) is not a request to read anything // a CV upload must never start an AI read by itself
   const cv = page.locator('input[type=file][aria-label="Upload a CV"]'); const jdIn = page.locator('input[type=file][aria-label="Upload the job description"]'); const dlg = page.getByRole('dialog');
   await page.goto(`/mandates/${mid}`); await expect(page.getByRole('button', { name: 'Upload CVs' }).first()).toBeVisible(); await jdIn.setInputFiles(FIT('jd-cfo.pdf')); await expect(page.getByText('JD uploaded', { exact: true })).toBeVisible();
   const rows = page.locator('table.t tbody tr'); const url = page.url();
