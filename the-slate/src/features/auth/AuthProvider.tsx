@@ -35,10 +35,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastUid = useRef<string | null>(null); const uid = session?.user?.id ?? null;
   useEffect(() => { if (lastUid.current !== uid) { if (lastUid.current !== null || uid === null) qc.clear(); lastUid.current = uid; } }, [uid, qc]);
 
-  // Is this account a limited-access profile? (One tiny read of the person's own row; the answer decides what the menu and every page offer.)
+  // Is this account a limited-access profile? (One tiny read of the person's own row — filtered to it, whatever the database lets this account see; the answer decides what the menu and every page offer.)
   useEffect(() => {
     if (!uid) return; let alive = true;
-    supabase.from('slate_members').select('owner_id, username').maybeSingle().then(({ data }) => {
+    supabase.from('slate_members').select('owner_id, username').eq('user_id', uid).maybeSingle().then(({ data }) => {
       if (alive) setProfile({ uid, value: data ? { ownerId: data.owner_id as string, name: String(data.username).toUpperCase() } : null });
     }, () => { if (alive) setProfile({ uid, value: null }); });
     return () => { alive = false; };

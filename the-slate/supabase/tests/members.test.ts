@@ -39,7 +39,7 @@ describe('members: what a member can read', () => {
     expect(await count(A, 'slate_tasks')).toBe(1);
   });
   it('a member cannot read the members table of anyone else, nor change it', async () => {
-    expect(await count(M, 'slate_members')).toBe(1); expect(await count(A, 'slate_members'), 'the owner sees their own recruiters (for the assignment picker)').toBe(1); expect(await count(B, 'slate_members'), 'another account sees none').toBe(0);
+    expect(await count(M, 'slate_members')).toBe(1); expect(await count(A, 'slate_members'), 'the owner must NOT see the members table: the app decides who is a profile by reading it, so an owner with one recruiter would look like that recruiter').toBe(0); expect(await count(B, 'slate_members'), 'another account sees none').toBe(0);
     for (const sql of [`insert into public.slate_members (user_id, owner_id, username) values ('${B}', '${M}', 'EVIL_01')`, `update public.slate_members set owner_id = '${B}'`, `delete from public.slate_members`])
       expect(await failure(rpc(M, sql)), sql).not.toBeNull();
   });
@@ -197,12 +197,12 @@ describe('assigning a mandate to a recruiter', () => {
     expect((await rpc<{ member_name: string }>(M, `select member_name from public.mandate_assignments`))[0].member_name).toBe('SUBJECT_01');
     expect((await rpc<{ r: { assigned: boolean } }>(A, `select public.slate_assign_mandate($1, null) r`, [mandate]))[0].r).toEqual({ assigned: false }); expect(await count(A, 'mandate_assignments')).toBe(0);
   });
-  it('a recruiter can neither assign nor write the table directly; nobody else can assign on the owner\'s mandate; the owner can list their recruiters', async () => {
+  it('a recruiter can neither assign nor write the table directly; nobody else can assign on the owner\'s mandate; the owner lists their recruiters through a function, never through the table', async () => {
     expect((await failure(rpc(M, `select public.slate_assign_mandate($1, $2)`, [mandate, M])))?.message ?? '').toMatch(/Only the owner/);
     expect((await failure(rpc(M, `insert into public.mandate_assignments (mandate_id, member_id, member_name) values ($1, $2, 'SUBJECT_01')`, [mandate, M])))?.message ?? '').toMatch(/row-level|violat|permission/i);
     expect((await failure(rpc(B, `select public.slate_assign_mandate($1, $2)`, [mandate, M])))?.message ?? '').toMatch(/Not your mandate/);
     expect((await failure(rpc(A, `select public.slate_assign_mandate($1, $2)`, [mandate, B])))?.message ?? '').toMatch(/Not one of your recruiters/);
-    expect((await rpc<{ username: string }>(A, `select username from public.slate_members`)).map((r) => r.username)).toEqual(['SUBJECT_01']); expect(await count(B, 'slate_members')).toBe(0);
+    expect((await rpc<{ username: string }>(A, `select username from public.slate_my_recruiters()`)).map((r) => r.username)).toEqual(['SUBJECT_01']); expect(await rpc(B, `select * from public.slate_my_recruiters()`)).toHaveLength(0); expect(await rpc(M, `select * from public.slate_my_recruiters()`), 'a profile has no recruiters of its own').toHaveLength(0); expect(await count(A, 'slate_members')).toBe(0); expect(await count(B, 'slate_members')).toBe(0);
   });
   it('deleting the mandate removes its assignment; the assignment never leaks to another account', async () => {
     await rpc(A, `select public.slate_assign_mandate($1, $2)`, [mandate, M]); expect(await count(B, 'mandate_assignments')).toBe(0);

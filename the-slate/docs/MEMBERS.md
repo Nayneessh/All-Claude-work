@@ -58,3 +58,7 @@ Remove (their own tasks go with them; what they added to the Talent Pool stays, 
 3. **No SOP** — it was not in your list.
 4. **The chat box is on** for a profile (it reads only what they can see). It can be hidden in `Shell.tsx` if you prefer.
 5. Adding a candidate **to** a mandate's pipeline is allowed — it is Talent Pool work, not a change to the mandate.
+
+## 1 Jan 2027 — who the owner's recruiters are
+The owner lists their recruiters with `slate_my_recruiters()` (security definer; a profile or another account gets nothing). The table `slate_members` itself is readable only by the profile it describes — never by the owner — because the app tells an owner from a profile by reading that table.
+

@@ -44,7 +44,7 @@ export const api = {
   /** Which recruiter each mandate is handed to (none = the owner's own). */
   assignments: () => all<MandateAssignment>((a, b) => supabase.from('mandate_assignments').select('mandate_id,member_id,member_name').range(a, b)),
   /** The owner's recruiters (limited-access profiles); a profile sees only itself. */
-  recruiters: async () => (await must(supabase.from('slate_members').select('user_id,username').order('username'))) as Recruiter[],
+  recruiters: async () => (await must(supabase.rpc('slate_my_recruiters'))) as Recruiter[], // by function: the members table itself is only ever readable by the profile it describes
   /** What the assistant has been asked to remember about this person (their own notes only). */
   memory: async () => (await must(supabase.from('ai_memory').select('id,kind,text,created_at').order('created_at', { ascending: false }).limit(100))) as { id: string; kind: 'preference' | 'fact' | 'correction'; text: string; created_at: string }[],
   addMemory: async (text: string, kind: 'preference' | 'fact' | 'correction' = 'preference') => { await must(supabase.from('ai_memory').insert({ text: text.trim(), kind }).select('id').single()); },
